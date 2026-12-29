@@ -15,7 +15,8 @@ namespace NSail.Harness.Jobs;
 // each one — a test the release made stale is fixed there, a rule it breaks goes to the pinned
 // repository — and the head is not sent again until it moves. Any other red is closed and goes to the
 // story that owns the adaptation, whose PR moves the pin together with it: the open stories the released
-// story blocks; else the ones an earlier red pin went to, still being built; else a new p1 in Ready. A green is of
+// story blocks; else the ones an earlier red pin went to, still being built; else a new p1 in Ready. One
+// whose branch holds merged work is not closed on it (HoldBuild). A green is of
 // the main its gate merged and is not checked for a lapse before it lands: the pin reaches every
 // project, so any later merge would lapse it, and main's own gate judges main after it. For the same
 // reason its merge, and no other PR's, is sent again when main moved during the call.
@@ -55,7 +56,8 @@ public sealed class PinBumps(JobContext ctx)
         return new JobOutcome($"pin PR #{pr.Number} closed — {summary}", Idle: true);
     }
 
-    public async Task<JobOutcome> Land(PullRequest pr, (PinOptions Pin, string Repository, string Version) bump, CiState verdict, IReadOnlyList<string> bodies, ILogger log, CancellationToken ct)
+    // worked: whether the PR's branch holds merged work (PinMeets.Worked), asked only of a red with no failed test.
+    public async Task<JobOutcome> Land(PullRequest pr, (PinOptions Pin, string Repository, string Version) bump, CiState verdict, IReadOnlyList<string> bodies, ILogger log, CancellationToken ct, Func<CancellationToken, Task<bool>>? worked = null)
     {
         if (verdict == CiState.Green)
         {
@@ -85,6 +87,7 @@ public sealed class PinBumps(JobContext ctx)
         if (TestsOf(bodies, pr.HeadSha) is { Count: > 0 } tests) return await Hold(pr, repo, reference, tests, bodies, ct);
         var title = HarnessTexts.Fill(ctx.Texts.BumpRedTitle, ("repo", repo), ("ref", reference));
         var owners = await Owners(StoryOf(pr.Body, ctx.Names.Key), TitlePrefix(ctx.Texts.BumpRedTitle, repo), ct);
+        if (Markers.PinHeldAt(bodies, pr.HeadSha) is not null || worked is not null && await worked(ct)) return await HoldBuild(pr, bump, owners, bodies, ct);
         if (owners.Count == 0)
         {
             var story = await ctx.Board.CreateStory(title, HarnessTexts.Fill(ctx.Texts.BumpRedStory, ("repo", repo)), [Labels.P1], ct);
@@ -105,19 +108,63 @@ public sealed class PinBumps(JobContext ctx)
     {
         var sha = pr.HeadSha[..Math.Min(8, pr.HeadSha.Length)];
         if (Markers.PinHeldAt(bodies, pr.HeadSha) is { } held) return new JobOutcome($"pin PR #{pr.Number} red at {sha}, with #{held} already", Idle: true);
-        var title = HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", repo));
-        var ids = (await ctx.Board.Stories(ct)).Where(i => Building.Contains(i.Stage)).Select(i => i.Number).ToHashSet();
-        var story = (await ctx.Board.OpenTitled(title, ct)).Where(o => o.Title == title && ids.Contains(o.Number)).Select(o => (int?)o.Number).FirstOrDefault();
-        if (story is null)
-        {
-            story = await ctx.Board.CreateStory(title, HarnessTexts.Fill(ctx.Texts.BumpTestsRedStory, ("repo", repo)), [Labels.P1], ct);
-            await ctx.Board.SetStage(story.Value, Stages.Ready, ct);
-        }
+        var story = await RedStory(repo, ctx.Texts.BumpTestsRedStory, ct);
         var failed = string.Join('\n', tests.Order(StringComparer.Ordinal));
         var said = HarnessTexts.Fill(ctx.Texts.BumpTestsRed, ("repo", repo), ("ref", reference), ("pr", pr.Number), ("branch", pr.HeadRef), ("sha", sha), ("failed", failed));
-        await ctx.Board.Comment(story.Value, $"{said}\n\n{ctx.Texts.Signature}");
-        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpHeld, ("sha", sha), ("story", story.Value))}\n\n{ctx.Texts.Signature}\n{Markers.PinHeld(pr.HeadSha, story.Value, DateTimeOffset.UtcNow)}");
+        await ctx.Board.Comment(story, $"{said}\n\n{ctx.Texts.Signature}");
+        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpHeld, ("sha", sha), ("story", story))}\n\n{ctx.Texts.Signature}\n{Markers.PinHeld(pr.HeadSha, story, DateTimeOffset.UtcNow)}");
         return new JobOutcome($"pin to {reference} red — held open, its tests to #{story}", Failed: true);
+    }
+
+    // A red with no failed test, a build's, on a pin whose branch holds merged work: closed, that work
+    // would stay on a closed PR's branch. It waits open as a red of its tests does, and what failed goes
+    // to the story built on its branch, so a newer version is offered over it, carrying the work, while
+    // nobody builds that story (PinOffers.Keep). The stories that own the adaptation are told as when the
+    // PR closes, and none is filed for it: a PR of theirs that moves the pin lands this one's work once it
+    // meets main (PinMeets). Once per head.
+    async Task<JobOutcome> HoldBuild(PullRequest pr, (PinOptions Pin, string Repository, string Version) bump, IReadOnlyList<int> owners, IReadOnlyList<string> bodies, CancellationToken ct)
+    {
+        var sha = pr.HeadSha[..Math.Min(8, pr.HeadSha.Length)];
+        if (Markers.PinHeldAt(bodies, pr.HeadSha) is { } held) return new JobOutcome($"pin PR #{pr.Number} red at {sha}, with #{held} already", Idle: true);
+        var repo = bump.Repository.Split('/')[^1];
+        var reference = bump.Pin.Ref.Replace("{version}", bump.Version, StringComparison.Ordinal);
+        var failed = FailedOf(bodies, pr.HeadSha);
+        var story = await RedStory(repo, ctx.Texts.BumpTestsRedStory, ct);
+        var said = HarnessTexts.Fill(ctx.Texts.BumpBuildRed, ("repo", repo), ("ref", reference), ("pr", pr.Number), ("branch", pr.HeadRef), ("sha", sha), ("failed", failed));
+        await ctx.Board.Comment(story, $"{said}\n\n{ctx.Texts.Signature}");
+        var told = HarnessTexts.Fill(ctx.Texts.BumpRed, ("repo", repo), ("ref", reference), ("pr", pr.Number), ("owns", ctx.Texts.BumpOwns), ("file", bump.Pin.File), ("failed", failed));
+        var kept = HarnessTexts.Fill(ctx.Texts.BumpRedKept, ("pr", pr.Number), ("story", story));
+        foreach (var owner in owners.Where(o => o != story)) await ctx.Board.Comment(owner, $"{told}\n\n{kept}\n\n{ctx.Texts.Signature}");
+        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpBuildHeld, ("sha", sha), ("story", story))}\n\n{ctx.Texts.Signature}\n{Markers.PinHeld(pr.HeadSha, story, DateTimeOffset.UtcNow)}");
+        return new JobOutcome($"pin to {reference} red on its build — held open with its merged work, to #{story}", Failed: true);
+    }
+
+    // A pin that holds merged work and does not merge with the default branch, its own line apart
+    // (PinMeets): the PR stays open, and the conflict goes to the story built on its branch, whose PR
+    // merges the default branch into it. Once per head, and no job is planned for the head after it.
+    internal async Task<JobOutcome> Clash(PullRequest pr, (PinOptions Pin, string Repository, string Version) bump, IReadOnlyList<string> files, IReadOnlyList<string> bodies, CancellationToken ct)
+    {
+        var main = ctx.Repo.DefaultBranch;
+        var sha = pr.HeadSha[..Math.Min(8, pr.HeadSha.Length)];
+        if (Markers.PinClashAt(bodies, pr.HeadSha) is { } told) return new JobOutcome($"pin PR #{pr.Number} does not merge with {main} at {sha}, with #{told} already", Idle: true);
+        var repo = bump.Repository.Split('/')[^1];
+        var reference = bump.Pin.Ref.Replace("{version}", bump.Version, StringComparison.Ordinal);
+        var story = await RedStory(repo, ctx.Texts.BumpClashStory, ct);
+        var said = HarnessTexts.Fill(ctx.Texts.BumpClash, ("repo", repo), ("ref", reference), ("pr", pr.Number), ("branch", pr.HeadRef), ("sha", sha), ("main", main), ("files", string.Join('\n', files)));
+        await ctx.Board.Comment(story, $"{said}\n\n{ctx.Texts.Signature}");
+        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpClashHeld, ("sha", sha), ("main", main), ("story", story))}\n\n{ctx.Texts.Signature}\n{Markers.PinClash(pr.HeadSha, story)}");
+        return new JobOutcome($"pin to {reference} does not merge with {main} — held open, its conflict to #{story}", Failed: true);
+    }
+
+    // The story built on the pin's branch: the open one, still being built, else a new p1 in Ready that says why.
+    async Task<int> RedStory(string repo, string body, CancellationToken ct)
+    {
+        var title = HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", repo));
+        var ids = (await ctx.Board.Stories(ct)).Where(i => Building.Contains(i.Stage)).Select(i => i.Number).ToHashSet();
+        if ((await ctx.Board.OpenTitled(title, ct)).Where(o => o.Title == title && ids.Contains(o.Number)).Select(o => (int?)o.Number).FirstOrDefault() is { } open) return open;
+        var story = await ctx.Board.CreateStory(title, HarnessTexts.Fill(body, ("repo", repo), ("main", ctx.Repo.DefaultBranch)), [Labels.P1], ct);
+        await ctx.Board.SetStage(story, Stages.Ready, ct);
+        return story;
     }
 
     // A whole run's red over a green that ran less, found once the PR is no longer open. Merged: its failed

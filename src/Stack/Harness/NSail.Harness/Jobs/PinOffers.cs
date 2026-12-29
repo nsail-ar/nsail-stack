@@ -12,7 +12,7 @@ namespace NSail.Harness.Jobs;
 
 // When the PR that moves the default repository's pin (PinOptions.Branch) is opened, and what it ends. A release
 // of the pinned repository offers it (Open) and closes the older open ones in its favour, but leaves one that is
-// under a verdict (Stands): its whole run under way — its lock, LockOf, held — or its head green, or its red
+// under a verdict (Stands): its gate under way — its lock, LockOf, held — or its head green, or its red
 // tests gone to a story, whose work is on the pin's branch from then on. That release opens nothing. One that
 // only waits for its window is superseded.
 // A pass then offers what those releases did not (Keep): the pinned repository's newest version, when no pin PR
@@ -24,7 +24,7 @@ namespace NSail.Harness.Jobs;
 // that supersedes it, whose branch starts there; a pin whose merged work the new one does not carry stays open.
 public static class PinOffers
 {
-    // The fleet-wide lock a pin PR's whole run holds (HarnessLoop.CutOf).
+    // The fleet-wide lock a pin PR's gate holds (HarnessLoop.CutOf).
     internal static string LockOf(int pr)
     {
         return $"pin-{pr.ToString(CultureInfo.InvariantCulture)}";

@@ -508,7 +508,12 @@ public static class WorkerPlanner
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
             if (b.Gate == CiState.Red && b.Held is { } held && !b.Conflict)
             {
-                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its red tests: #{held}");
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its red: #{held}");
+                continue;
+            }
+            if (b.Conflict && b.Clash is { } clash)
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its conflict with main: #{clash}");
                 continue;
             }
             if (b.Waits && !(b.Story is { } s && release.Contains(s)))

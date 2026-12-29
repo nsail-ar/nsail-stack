@@ -847,6 +847,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                         Based = open.Any(o => o.Base == pr.Head),
                         Held = Markers.PinHeldAt(said, pr.Sha),
                         HeldSince = Markers.PinHeldSince(said),
+                        Clash = Markers.PinClashAt(said, pr.Sha),
                     });
                 }
                 continue;

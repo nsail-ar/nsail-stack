@@ -919,11 +919,26 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:waits:{sha}:{main} -->";
     }
 
-    // A pin's head whose red tests went to the story built on its branch (PinBumps.Hold): it waits open,
-    // and is not sent again until its head moves. No verdict.
+    // A pin's head whose red went to the story built on its branch (PinBumps.Hold, HoldBuild): it waits
+    // open, and is not sent again until its head moves. No verdict.
     public static string PinHeld(string sha, int story, DateTimeOffset at)
     {
         return $"<!-- harness:pin:held:{sha}:{story}:{at.ToUnixTimeSeconds()} -->";
+    }
+
+    // A pin's head that holds merged work and does not merge with the default branch, whose conflict went
+    // to the story built on its branch (PinBumps.Clash): it waits open, and no job is planned for it until
+    // its head moves or it merges. No verdict.
+    public static string PinClash(string sha, int story)
+    {
+        return $"<!-- harness:pin:clash:{sha}:{story} -->";
+    }
+
+    // The story the head's conflict went to; null when it went to none.
+    public static int? PinClashAt(IEnumerable<string> bodies, string sha)
+    {
+        var said = bodies.SelectMany(b => Regex.Matches(b, @"^<!-- harness:pin:clash:([0-9a-f]+):(\d+) -->[ \t]*\r?$", RegexOptions.Multiline)).LastOrDefault(m => m.Groups[1].Value == sha);
+        return said is not null && int.TryParse(said.Groups[2].Value, out var story) ? story : null;
     }
 
     // The story the head's red went to; null when it went to none.

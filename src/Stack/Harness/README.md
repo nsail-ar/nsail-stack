@@ -162,11 +162,27 @@ the files it leaves.
     other red (a build's) is closed and sends what failed to the story that owns the adaptation — the open
     stories the released story (`{key}#{n}` in the PR's body) blocks, else the ones an earlier red pin went
     to (`Texts:BumpOwns` in a comment, still being built), else a new p1 in Ready (`Texts:BumpRedTitle`).
-    One main has caught up with, or that no longer merges with it, is closed. Main never takes a pin its
-    gate found red.
+    One whose branch holds merged work is not closed on such a red: it waits open as on a red of its tests, what
+    failed gone once per head to the story built on its branch (`Texts:BumpBuildRed`), so a newer version is
+    offered over it, carrying the work, while nobody builds that story; the stories that own the adaptation are
+    told as well, and none is filed for it, since a PR of theirs that moves the pin lands this one's work once it
+    meets main.
+    Main never takes a pin its gate found red.
+    A pin main moved under meets main before its gate (`PinMeets`), so that what a story's PR merged into its
+    branch does not go with it. One that conflicts with main in its pin's line alone — a PR that lands the pin
+    with its adaptation moved it — takes main into its branch: the job merges main there in its slot, the pin's
+    file as main has it with the pin at the PR's version, and pushes it, never forced, under the pin's lock
+    (`Texts:PinMeets`). The next pass gates the new head whole; it bears no hold, so a red a story was settling
+    is judged again there and goes to the same story. One main has caught up with is closed when it holds no
+    merged work; with merged work it takes main in with main's own pin (`Texts:PinMeetsBehind`), or stands as
+    it is where it already merges, and its gate lands that work alone. A conflict that is not the pin's line —
+    another file's, or merged work in the pin's own — closes a PR that holds its pin commit alone; one that
+    holds merged work stays open, the conflict goes once per head to the story built on its branch, whose PR
+    merges main into it (`Texts:BumpClash`, `harness:pin:clash:<sha>:<story>` on the PR), and no job is planned
+    for the pin until its head moves or it merges.
     A release of the pinned repository opens its pin's PR and closes an older open one in its favour
-    (`Texts:PinSuperseded`) — unless that one is under a verdict (`PinOffers.Stands`): its whole run is under way, its
-    lock `pin-<pr>` held, since a run that takes hours would never reach its verdict under a repository that
+    (`Texts:PinSuperseded`) — unless that one is under a verdict (`PinOffers.Stands`): its gate is under way, its
+    lock `pin-<pr>` held, since a whole run takes hours and would never reach its verdict under a repository that
     releases more often; its head stands green, and lands by itself; or its red tests went to a story, at this
     head or an earlier one, whose work is on the pin's branch. The release then opens nothing and its log says
     so. An older one that only waits for its window is superseded. Each pass offers what those releases did not
