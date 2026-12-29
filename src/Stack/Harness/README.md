@@ -1089,7 +1089,9 @@ the files it leaves.
     `ReleaseFiled`), wearing the release label, the product's first label and the milestone, in Backlog. It
     is filed once, however many machines and passes read the milestone bare: under the milestone's lock,
     kept until the milestone's list of issues shows the new one (asked a few times, seconds apart); one left in no column — its
-    column write failed — is put in Backlog by the next pass. A milestone of a version the
+    column write failed — is put in Backlog by the next pass. A milestone an open release issue recorded at
+    its cut (`harness:release-milestone`, with its press, its published word or its walk) has its issue,
+    whatever that issue wears since: no second one is filed for it. A milestone of a version the
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
     not, it gets no issue, holds no later line and keeps no number — a pass lists the milestones before it
     reads the releases, and asks the code host for the product's newest release again under the lock before

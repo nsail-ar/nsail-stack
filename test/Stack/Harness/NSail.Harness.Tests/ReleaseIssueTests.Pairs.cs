@@ -174,6 +174,28 @@ public partial class ReleaseIssueTests
             columnless, asked, pause ?? (_ => Task.CompletedTask));
     }
 
+    // A release pressed with its milestone, which a person then took off it: the press recorded it, so the milestone
+    // has its issue and no second one is filed for it.
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task AMilestoneAnOpenReleaseIssueRecordedAtItsCutIsOwedNoSecondIssue(bool pressed, int owed)
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Shop 1.3", stage: Stages.InProgress, labels: ["release", "area:shop"]);
+        if (pressed) release.Comments.Add(new(DateTimeOffset.UtcNow, $"Pressed.\n{Markers.ReleaseDispatched("abcdef0", "1.3.0", "shop/v1.0.0")}\n{Markers.ReleaseMilestone(plan.Number)}", "harness"));
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["get_Name"] = _ => "acme/app", ["Login"] = _ => Task.FromResult("harness") }), options.Repositories[0])]);
+        var reader = new SnapshotReader(board, repos, null!, options);
+        var issues = await board.Stories();
+        await reader.ReadDispatched(issues, []);
+
+        var snapshot = await Read(board) with { RecordedMilestones = reader.Recorded(issues) };
+
+        Assert.Equal(owed, WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Unfiled().Count);
+    }
+
     // The pass read the releases before the tag published and the milestones after its walk opened the
     // stamp: under the lock the code host is asked again, and the stamp of a tag just published gets no issue.
     [Theory]

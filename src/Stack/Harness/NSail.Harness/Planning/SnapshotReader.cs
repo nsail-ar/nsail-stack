@@ -60,6 +60,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             StampedTags = StampedAs(StampedBefore(stamped)),
             StampedMilestones = StampedIn(StampedBefore(stamped)),
             Dispatched = await ReadDispatched(issues, releases, ct),
+            RecordedMilestones = Recorded(issues),
             UnsettledReleases = Unsettled(issues),
             Milestones = milestones,
             NewestVersions = newest,
@@ -145,7 +146,13 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         if (options.Board.ReleaseLabel is not { Length: > 0 } label) return published;
         foreach (var i in issues.Where(i => i.Stage == Stages.Qa && i.Has(label)))
         {
-            if (!_published.Contains(i.Number) && !await ReleaseIssues.SaysPublished(board, i.Number, _markers, await repos.Default.Login(ct), ct)) continue;
+            if (!_published.Contains(i.Number))
+            {
+                var login = await repos.Default.Login(ct);
+                var said = await board.Comments(i.Number, ct);
+                if (!said.Any(c => _markers.Says(c, Markers.ReleasePublished, login))) continue;
+                Record(i.Number, said, login);
+            }
             _published.Add(i.Number);
             published.Add(i.Number);
         }
@@ -176,6 +183,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 var login = await repos.Default.Login(ct);
                 known = (i.TouchedAt, ReleaseDispatch.Last(said, _markers, login), said.Any(c => _markers.Says(c, Markers.ReleasePublished, login)));
                 _dispatched[i.Number] = known;
+                Record(i.Number, said, login);
             }
             if (known.Last is not { } pressed) continue;
             string? tag = null;
@@ -191,6 +199,22 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             dispatched[i.Number] = pressed with { Tag = tag };
         }
         return dispatched;
+    }
+
+    // The milestone a release issue's cut recorded (Markers.ReleaseMilestone), by its newest word that names one: it
+    // is that issue's, whatever the issue wears since.
+    readonly Dictionary<int, int> _recorded = [];
+
+    void Record(int release, IReadOnlyList<StoryComment> said, string login)
+    {
+        if (said.Where(c => _markers.Wrote(c, login)).Select(c => Markers.ReleaseMilestoneOf(c.Body)).LastOrDefault(m => m is not null) is { } milestone) _recorded[release] = milestone;
+    }
+
+    // The milestone each of these open release issues recorded at its cut, as the reads of this pass and the
+    // ones before it found their threads.
+    internal IReadOnlyDictionary<int, int> Recorded(IReadOnlyList<Issue> issues)
+    {
+        return issues.Where(i => _recorded.ContainsKey(i.Number) && ReleaseIssues.Is(i, options.Board.ReleaseLabel)).ToDictionary(i => i.Number, i => _recorded[i.Number]);
     }
 
     // The release issues In-Progress that say they published, as ReadDispatched found their thread: what

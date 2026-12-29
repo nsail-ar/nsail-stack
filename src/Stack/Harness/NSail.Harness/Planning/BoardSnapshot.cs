@@ -39,6 +39,10 @@ public sealed record BoardSnapshot(
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched).
     public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
 
+    // The milestone each open release issue recorded at its cut — with its press, its published word or its walk
+    // (SnapshotReader.Recorded).
+    public IReadOnlyDictionary<int, int> RecordedMilestones { get; init; } = new Dictionary<int, int>();
+
     // The milestone the walk of each stamped release gave to what shipped (SnapshotReader.StampedIn).
     public IReadOnlyDictionary<int, int> StampedMilestones { get; init; } = new Dictionary<int, int>();
 

@@ -131,6 +131,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // The milestone the walk of each stamped release gave to what shipped (Markers.ReleaseMilestone).
     public IReadOnlyDictionary<int, int> StampedIn { get; init; } = new Dictionary<int, int>();
 
+    // The milestone each open release issue recorded at its cut (SnapshotReader.Recorded): it has its issue,
+    // whatever that issue wears since.
+    public IReadOnlyDictionary<int, int> Recorded { get; init; } = new Dictionary<int, int>();
+
     // The tag each stamped release was cut as (Markers.ReleaseTag): the stories that shipped in a preview
     // wear the milestone titled so.
     public IReadOnlyDictionary<int, string> Tags { get; init; } = new Dictionary<int, string>();
@@ -228,7 +232,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 
     // The open milestones that read as a version of a product a Release worker cuts and that no open
-    // release issue wears: each is owed its release issue, unless a closed one wears it (ReleasePairs).
+    // release issue wears, nor recorded at its cut: each is owed its release issue, unless a closed one wears it (ReleasePairs).
     // `Published`: the product has published that version or one past it, and no issue is filed for it.
     // One of a product Harness:Products names with no label is owed none: the plan says it (Plan).
     public IReadOnlyList<(Milestone Milestone, string Product, bool Published)> Unfiled()
@@ -238,6 +242,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         foreach (var milestone in Milestones.Where(m => m.Open).OrderBy(m => m.Number))
         {
             if (VersionOf(milestone) is not { } named || !Labelled(named.Product) || Wearing[milestone.Number].Any(IsRelease)) continue;
+            if (Recorded.Any(r => r.Value == milestone.Number && _byNumber.TryGetValue(r.Key, out var cut) && IsRelease(cut))) continue;
             unfiled.Add((milestone, named.Product, Passed(named.Product, named.Version)));
         }
         return unfiled;
@@ -259,13 +264,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return label is null ? [] : [.. issues.Where(i => IsRelease(i) && i.Stage.Length == 0 && VersionOf(i.Milestone) is not null).Select(i => i.Number).Order()];
     }
 
-    // The open milestone of each of these release issues — the one its walk stamped, else the one it
-    // wears: the pass that closes the issue closes its milestone with it (ReleasePairs).
+    // The open milestone of each of these release issues — the one its walk stamped, else the one its cut
+    // recorded, else the one it wears: the pass that closes the issue closes its milestone with it (ReleasePairs).
     public IReadOnlyList<Milestone> MilestonesOf(IEnumerable<int> releases)
     {
         var open = Milestones.Concat(issues.Select(i => i.Milestone).OfType<Milestone>()).Where(m => m.Open).DistinctBy(m => m.Number).ToDictionary(m => m.Number);
         return [.. releases.Select(n => _byNumber.GetValueOrDefault(n)).OfType<Issue>().Where(IsRelease)
-            .Select(i => StampedIn.TryGetValue(i.Number, out var stamped) ? open.GetValueOrDefault(stamped) : i.Milestone).OfType<Milestone>().Where(m => m.Open).DistinctBy(m => m.Number)];
+            .Select(i => StampedIn.TryGetValue(i.Number, out var stamped) ? open.GetValueOrDefault(stamped) : Recorded.TryGetValue(i.Number, out var recorded) ? open.GetValueOrDefault(recorded) : i.Milestone).OfType<Milestone>().Where(m => m.Open).DistinctBy(m => m.Number)];
     }
 
     // A published release issue as the keeper that closes an epic reads it: done once the walk of its tag
