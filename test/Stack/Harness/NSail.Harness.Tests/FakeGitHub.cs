@@ -46,6 +46,9 @@ sealed class FakeGitHub : HttpMessageHandler
     public int Unlinked { get; init; }
     public int[] Locked { get; init; } = [];
 
+    // The version of the one open PR that moves a pin, `stack: v{version}` on `stack/v{version}`; null with none.
+    public string? Pin { get; init; }
+
     // The stories whose PR merged and a version shipped, by the merge: they wait for their walk.
     public Dictionary<int, string> Shipped { get; init; } = [];
 
@@ -276,6 +279,10 @@ sealed class FakeGitHub : HttpMessageHandler
                 {
                     number = 200 + n, title = $"chore: tidy {n}", headRefName = $"chore/tidy-{n}", headRefOid = Sha(200 + n), isDraft = false,
                     mergeable = "MERGEABLE", createdAt = "2026-11-01T00:00:00Z", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
+                })).Concat(Enumerable.Range(1, Pin is null ? 0 : 1).Select(n => new
+                {
+                    number = 300 + n, title = $"stack: v{Pin}", headRefName = $"stack/v{Pin}", headRefOid = Sha(300 + n), isDraft = false,
+                    mergeable = "MERGEABLE", createdAt = "2026-11-01T00:00:00Z", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
                 })),
             } } } as object,
             "Statuses" => new { repository = new { defaultBranchRef = new { target = new { history = new { nodes = Array.Empty<object>() } } } } },
@@ -351,13 +358,13 @@ sealed class FakeGitHub : HttpMessageHandler
 
         public Lifetime Host { get; } = new();
 
-        public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null, string? remote = null, HttpMessageHandler? tenants = null)
+        public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null, string? remote = null, HttpMessageHandler? tenants = null, IRepository? pinned = null)
         {
             var o = options ?? new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = Repo }] };
             var gh = new GitHubClient(new HttpClient(hub) { BaseAddress = new Uri("https://api.github.com/") }) { Delay = (_, _) => Task.CompletedTask };
             var board = new GitHubBoard(gh, Repo, new GitHubBoardOptions { Repository = Repo, Project = 1 });
             var repo = new GitHubRepository(gh, o.Repositories[0], o.Names(), "t");
-            var repos = new RepositorySet([(repo, o.Repositories[0])]);
+            var repos = new RepositorySet(pinned is null ? [(repo, o.Repositories[0])] : [(repo, o.Repositories[0]), (pinned, o.Repositories[1])]);
             var locks = new RefLock(gh, Repo, Key, "main");
             var leases = new BuildLeases(1);
             var workspace = new Workspace(Path.Combine(_root, "ws"), remote ?? $"https://example.com/{Repo}.git", null, 1, "Gru", "gru@example.com");

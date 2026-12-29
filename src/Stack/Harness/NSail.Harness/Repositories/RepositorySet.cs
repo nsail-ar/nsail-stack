@@ -164,6 +164,12 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
         return false;
     }
 
+    // Whether the default branch's pin holds this merge of a pinned repository.
+    public async Task<bool> PinHolds(IRepository repository, Merge merge, CancellationToken ct = default)
+    {
+        return OptionsOf(repository).Pin is not { } pin || await Pinned(repository, pin, merge, ct) is not null;
+    }
+
     // A merge of the story in a pinned repository that no release of it holds yet: the newest tag
     // named like the pin's ref does not hold it. What depends on it can move the pin once one does.
     // False with no merge in one — nothing waits.

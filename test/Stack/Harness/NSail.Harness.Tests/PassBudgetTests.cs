@@ -114,6 +114,40 @@ public sealed partial class PassBudgetTests
         }
     }
 
+    // The pass keeps the pins offered over the pin PRs it read: with none open it asks the pinned repository for
+    // its newest version, once however many passes follow; with one open and no story's red on it, nothing.
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData("0.1.5", 0)]
+    public async Task APassKeepsThePinsOfferedOverThePinPrsItRead(string? open, int asked)
+    {
+        var hub = new FakeGitHub { Pin = open };
+        var stack = new PinBumpTests.Released(null);
+        using var harness = new FakeGitHub.Harness(hub, new HarnessOptions
+        {
+            Machine = "box", Mode = HarnessMode.Live,
+            Repositories =
+            [
+                new RepositoryOptions { Name = FakeGitHub.Repo },
+                new RepositoryOptions
+                {
+                    Name = "acme/stack", Label = "area:stack",
+                    Pin = new PinOptions { File = "Directory.Build.props", Pattern = "<StackVersion>(.*)</StackVersion>", Ref = "v{version}", Branch = "stack/v{version}" },
+                },
+            ],
+            Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Enabled = false } },
+        }, pinned: stack);
+
+        var first = await harness.Start();
+        harness.Loop.Wake();
+        var second = await harness.NextPass(first);
+
+        Assert.Null(first.Error);
+        Assert.Null(second.Error);
+        Assert.Empty(second.Started);
+        Assert.Equal(asked, stack.Asked);
+    }
+
     [Fact]
     public async Task APassBillsOnlyTheReadWhoseAnswerMoved()
     {
