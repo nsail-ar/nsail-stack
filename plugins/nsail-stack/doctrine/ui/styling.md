@@ -674,12 +674,14 @@ Which channel a screen is in — state versus condition — is the core doc's
   both of its uses are: a note the staff wrote on a ticket and nobody said out loud
   (`TicketPage`), and the card the assistant draws for an action it will not carry out until
   the person clicks (`AssistantPage`, the product's assistant page).
-- **`NsText` and a table's body cells wrap an unbroken string anywhere** (`.ns-text`,
-  `overflow-wrap: anywhere`): a pasted link must never widen the column that holds it. A
-  numeric, money or `Whole` cell is exempt — `anywhere` counts in min-content and would split a
-  figure or defeat the `Whole` reserve (see [hosts.md](hosts.md)), and it weakens the
-  `fitColumns` trigger a little, since every other column's min-content falls to one character. A
-  date is not numeric: a column that must keep it whole says `Whole`. The compact lead cell gets
+- **`NsText` wraps an unbroken string anywhere** (`.ns-text`, `overflow-wrap: anywhere`): a pasted
+  link must never widen what holds it. **A table's body cell breaks only a word its row has no room
+  for**, whatever draws the text in it (see [hosts.md](hosts.md)): `anywhere` counts in min-content
+  as one character, so on its own the browser sizes a column under its own word while another has
+  room. The cells wear it while `ns.js` picks the columns — so no ordinary word hides one — and
+  then every word counts (`data-ns-words`, `break-word`) save in the cells of a column with one too
+  wide (`data-ns-wide`). A numeric, money or `Whole` cell is exempt from both. A date is not
+  numeric: a column that must keep it on one line says `Whole`. The compact lead cell gets
   the same wrap. A stacked card (phone, or a container under 740px) has no column to shed from,
   so there the exemption yields: every line, figure and `Whole` included, wraps anywhere rather
   than widen the card; the card's `data-label` echo keeps normal wrapping.

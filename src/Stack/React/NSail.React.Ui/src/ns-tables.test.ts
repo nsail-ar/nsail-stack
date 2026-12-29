@@ -350,6 +350,18 @@ describe("ns.js's column shedding", () => {
     expect(frames).toHaveLength(1);
   });
 
+  // Blazor writes a changed value into the text node already there.
+  it("re-fits a table whose cell's text was rewritten in place", async () => {
+    const grid = table(400);
+    document.body.append(grid.root);
+    await settle();
+
+    grid.root.querySelector("tbody td")!.firstChild!.nodeValue = "ARM-TEST-01-LARGO";
+    await new Promise((done) => setTimeout(done, 0));
+
+    expect(frames).toHaveLength(1);
+  });
+
   it("re-fits a table for one record that adds a comment with an element", async () => {
     const grid = table(400);
     document.body.append(grid.root);
@@ -637,7 +649,8 @@ describe("ns.js's column shedding", () => {
     await settle();
 
     expect(shed(short.root)).toEqual([1, 2, 3, 4]);
-    expect(sequence(log)).toMatch(/^w+r+w+$/);
+    // The reads at the end are the words' (breakWords), of a row that nothing makes fit.
+    expect(sequence(log)).toMatch(/^w+r+w+r+$/);
   });
 
   it("sheds the widest Breakpoint first and stops once the row fits", async () => {

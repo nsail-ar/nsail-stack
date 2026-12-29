@@ -10,4 +10,7 @@ public sealed record PullRequest(int Number, string Title, bool Open, string Hea
     public bool Merged { get; init; }
 
     public string Author { get; init; } = "";
+
+    // How many commits its head holds that its base does not.
+    public int Commits { get; init; }
 }

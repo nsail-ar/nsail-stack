@@ -2,6 +2,19 @@
     if (window.nsapp)
         return;
 
+    function frames(error, file, line, column) {
+        var text = error && typeof error.stack === "string" ? error.stack : "";
+        var kept = text.split("\n")
+            .filter(function (row) { return /^\s*at\s/.test(row) || /@.*:\d+:\d+\s*$/.test(row); })
+            .join("\n");
+
+        if (!kept && file) {
+            kept = "at " + file + ":" + (line || 0) + ":" + (column || 0);
+        }
+
+        return kept.replace(/[?#][^\s):]*/g, "").slice(0, 4000);
+    }
+
     // The page's own uncaught errors, reported through the same message the WebAssembly logger
     // sends (Telemetry.Browser.ReportBrowserErrors, api/telemetry/browser-errors): what the
     // server's telemetry receives is the error's type and frames, never its message, which is
@@ -21,19 +34,6 @@
 
         function name(value) {
             return String(value || "").replace(/[^A-Za-z0-9_.`+<>\-]/g, "_").slice(0, 200);
-        }
-
-        function frames(error, file, line, column) {
-            var text = error && typeof error.stack === "string" ? error.stack : "";
-            var kept = text.split("\n")
-                .filter(function (row) { return /^\s*at\s/.test(row) || /@.*:\d+:\d+\s*$/.test(row); })
-                .join("\n");
-
-            if (!kept && file) {
-                kept = "at " + file + ":" + (line || 0) + ":" + (column || 0);
-            }
-
-            return kept.replace(/[?#][^\s):]*/g, "").slice(0, 4000);
         }
 
         function flush() {
@@ -96,16 +96,11 @@
         window.addEventListener("unhandledrejection", function (e) {
             var reason = e.reason;
 
-            var stack = frames(reason);
-            var message = reason && typeof reason.message === "string" ? reason.message : "";
+            // What a boot's failed downloads leave: the failures themselves and Blazor's failed
+            // start. Held apart so a boot the fresh load cures can drop them.
+            var boot = isDownloadFailure(reason) || isFailedStart(reason);
 
-            // What a boot's failed downloads leave: the loader's frames in a framework file, or
-            // Blazor's failed start. Held apart so a boot the fresh load cures can drop them.
-            var boot = !(typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
-                || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
-                && (/\/_framework\//.test(stack) || /^Failed to start platform\./.test(message));
-
-            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", stack, boot);
+            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", frames(reason), boot);
         });
 
         // Posts everything held now and each error after it at once, for a page about to leave:
@@ -199,17 +194,14 @@
     //
     // A failed download is the one failure a fresh document can cure: a document a retired
     // release rendered names that release's fingerprinted files, which the current one answers
-    // with 404, and the document itself is sent no-cache. So that failure loads the document
-    // afresh, once per tab until a boot succeeds, without posting what the boot met; a second one
-    // is said on the splash like every other failure, and posted.
+    // with 404, and the document itself is sent no-cache; a connection that broke gets a second
+    // try. So that failure loads the document afresh, once per tab until a boot succeeds, without
+    // posting what the boot met; a second one is said on the splash like every other failure, and
+    // posted.
     let bootFailed = false;
 
     function isBootFailure(reason) {
-        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
-            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
-            return true;
-
-        return isDownloadFailure(reason) || /^Failed to start platform\./.test(messageOf(reason))
+        return isWebAssemblyError(reason) || isDownloadFailure(reason) || isFailedStart(reason)
             || /^Assert failed: This browser\/engine doesn't support WASM /.test(messageOf(reason));
     }
 
@@ -217,12 +209,34 @@
         return reason && typeof reason.message === "string" ? reason.message : "";
     }
 
+    function isWebAssemblyError(reason) {
+        return typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError);
+    }
+
+    function isFailedStart(reason) {
+        return /^Failed to start platform\./.test(messageOf(reason));
+    }
+
+    // The loader's own Error names the file. The browser's TypeError for a request that fails, or
+    // for a body that breaks while the runtime compiles, may name none: its frames say it.
     function isDownloadFailure(reason) {
-        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
-            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+        if (isWebAssemblyError(reason))
             return false;
 
-        return /\/_framework\//.test(messageOf(reason));
+        return /\/_framework\//.test(messageOf(reason))
+            || !!reason && reason.name === "TypeError" && isFramedInLoader(reason);
+    }
+
+    // Every frame in _framework/dotnet.js or dotnet.<fingerprint>.js. dotnet.runtime.js and
+    // dotnet.native.js sit beside it and run the app's code, so their frames are not the loader's.
+    // A row for the browser's own function or a Promise.all names no script and decides nothing.
+    function isFramedInLoader(error) {
+        const rows = frames(error).split("\n")
+            .filter(row => row && !/\((?:<anonymous>|index \d+)\)\s*$/.test(row));
+
+        return rows.length > 0 && rows.every(row =>
+            /\/_framework\/dotnet(?:\.(?!(?:runtime|native|diagnostics)\.)[^\s\/.:()]+)?\.js:\d+:\d+\)?\s*$/.test(row));
     }
 
     function loadAfresh() {
@@ -2524,7 +2538,7 @@
     // A Whole column with a Breakpoint is a candidate only after every other one, so a table
     // that fits without it keeps it. A column with no Breakpoint and the action column are never
     // candidates, and a table with no Whole cell, one drawn stacked as cards, or with a row open
-    // for editing (which frees every column) is left exactly as drawn.
+    // for editing (which frees every column) sheds none.
     var shedRungs = ["sm", "md", "lg", "xl"];
     var shedWatched = new WeakSet();
     var shedQueued = new Set();
@@ -2553,6 +2567,7 @@
     function fitColumns(root) {
         var table = root.querySelector("table");
         var head = table && table.querySelector("thead tr");
+        releaseWords(root);
         if (!head)
             return;
         var columns = head.children.length;
@@ -2605,6 +2620,144 @@
         return next > 0;
     }
 
+    function ownTable(root) {
+        return root.querySelector(":scope > .mud-table-container > table");
+    }
+
+    // Every word of a table drawn as columns weighs in its columns' widths only after the shedding,
+    // which reads the row without them: no column hides to keep a word whole.
+    function releaseWords(root) {
+        var table = ownTable(root);
+        if (!table || !root.hasAttribute("data-ns-words"))
+            return;
+        root.removeAttribute("data-ns-words");
+        Array.prototype.forEach.call(table.rows, function (row) {
+            Array.prototype.forEach.call(row.cells, function (cell) {
+                if (cell.hasAttribute("data-ns-wide")) {
+                    cell.removeAttribute("data-ns-wide");
+                    cell.style.removeProperty("--ns-word-room");
+                }
+            });
+        });
+    }
+
+    function overflows(root) {
+        var scroller = root.querySelector(".mud-table-container");
+        return !!scroller && scroller.scrollWidth > scroller.clientWidth;
+    }
+
+    // The drawn cells of the first body row that spans no columns: one per column shown. None
+    // where the rows are drawn as cards, whose lines wrap by their own rules.
+    function wordCells(root) {
+        var table = ownTable(root);
+        var row = table && Array.prototype.find.call(table.rows, function (row) {
+            return row.parentNode.tagName === "TBODY" && row.cells.length > 0
+                && !row.querySelector(":scope > [colspan]") && row.getClientRects().length > 0;
+        });
+        if (!row)
+            return [];
+        var cells = Array.prototype.filter.call(row.cells, function (cell) { return cell.getClientRects().length > 0; });
+        return cells.every(function (cell) { return getComputedStyle(cell).display === "table-cell"; }) ? cells : [];
+    }
+
+    // Keeps every word whole, and breaks only those the row has no room for. All the tables of a
+    // frame are marked before the first is read, so those that fit cost one layout together.
+    function fitWords(roots) {
+        var drawn = roots.filter(function (root) { return wordCells(root).length > 0; });
+        drawn.forEach(function (root) { root.setAttribute("data-ns-words", ""); });
+        drawn.filter(overflows).forEach(breakWords);
+    }
+
+    // The row has no room for every word: the widest break first, and no more of them than it takes
+    // for the rest to fit. A column holding one that breaks has its cells marked data-ns-wide
+    // (ns-mud.css) and keeps the width of its widest word that does not.
+    function breakWords(root) {
+        var scroller = root.querySelector(".mud-table-container");
+        var table = ownTable(root);
+        var cells = wordCells(root);
+        var measure = function () { return cells.map(function (cell) { return cell.offsetWidth; }); };
+        table.style.width = "0";
+        var whole = measure();
+        root.removeAttribute("data-ns-words");
+        var least = measure();
+        root.setAttribute("data-ns-words", "");
+        table.style.removeProperty("width");
+
+        var columns = cells.map(function (cell, i) {
+            var column = whole[i] <= least[i] ? [] : Array.prototype.map.call(table.rows, function (row) {
+                return row.cells.length === cell.parentNode.cells.length ? row.cells[cell.cellIndex] : null;
+            }).filter(function (other) { return other && other.tagName === "TD" && !other.hasAttribute("colspan"); });
+            return { first: cell, cells: column, whole: whole[i], least: least[i], words: wordWidths(column, whole[i]) };
+        });
+        // What a column needs while no word wider than the limit counts.
+        var floor = function (column, limit) {
+            return column.whole <= limit ? column.whole : column.words.reduce(function (widest, word) {
+                return word <= limit ? Math.max(widest, word) : widest;
+            }, column.least);
+        };
+        // A pixel per column for what offsetWidth rounds away.
+        var room = scroller.clientWidth - cells.length;
+        var limits = Array.from(new Set(columns.reduce(function (all, column) { return all.concat(column.words); }, [0])))
+            .sort(function (a, b) { return a - b; });
+        var low = 0;
+        for (var high = limits.length; high - low > 1;) {
+            var middle = (low + high) >> 1;
+            var needed = columns.reduce(function (sum, column) { return sum + floor(column, limits[middle]); }, 0);
+            if (needed <= room)
+                low = middle;
+            else
+                high = middle;
+        }
+
+        columns.forEach(function (column) {
+            if (!column.cells.length || column.whole <= limits[low])
+                return;
+            column.cells.forEach(function (cell) { cell.setAttribute("data-ns-wide", ""); });
+            column.first.setAttribute("data-ns-wide", "room");
+            column.first.style.setProperty("--ns-word-room", floor(column, limits[low]) + "px");
+        });
+    }
+
+    // The width each word of a column asks of it, its cell's padding included, and never more than
+    // the column's own: a word that may break at a hyphen asks for less than its whole length. A
+    // word repeated down the column in the same dress is read once.
+    function wordWidths(column, whole) {
+        var widths = new Set([whole]);
+        var read = new Set();
+        column.forEach(function (cell) {
+            var style = getComputedStyle(cell);
+            var padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+            // A transform (a dialog scaling in) scales what a range reads, never offsetWidth.
+            var scale = cell.getBoundingClientRect().width / cell.offsetWidth || 1;
+            var texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            var range = document.createRange();
+            while (texts.nextNode()) {
+                var dress = texts.currentNode.parentNode.className + " ";
+                for (var match of texts.currentNode.data.matchAll(/\S+/g)) {
+                    if (read.has(dress + match[0]))
+                        continue;
+                    read.add(dress + match[0]);
+                    range.setStart(texts.currentNode, match.index);
+                    range.setEnd(texts.currentNode, match.index + match[0].length);
+                    var drawn = Array.prototype.reduce.call(range.getClientRects(), function (sum, line) { return sum + line.width; }, 0);
+                    widths.add(Math.min(whole, Math.ceil(drawn / scale + padding)));
+                }
+            }
+        });
+        return Array.from(widths);
+    }
+
+    // Tightens a table whose width moved without giving anything back: where the row no longer
+    // fits, it sheds on and its words are measured again. Answers whether it shed.
+    function tighten(root) {
+        if (!overflows(root))
+            return false;
+        releaseWords(root);
+        var shed = shedColumns(root);
+        fitWords([root]);
+        return shed;
+    }
+
     // Runs before the frame's observers are read, so a box moved here leaves none undelivered. A
     // table let go, or fitted for its rows, can draw or drop a scrollbar and move every table under
     // it. That width is this frame's own, so a table that stood fitted takes it as fitted: it sheds
@@ -2618,22 +2771,30 @@
             return shedGauges.has(root) && (queued.indexOf(root) >= 0 || gaugeWidth(root) === shedFitted.get(root));
         });
         var held = releaseHeld();
+        queued.forEach(fitColumns);
+        fitWords(queued);
         queued.forEach(function (root) {
-            fitColumns(root);
+            tighten(root);
             shedFitted.set(root, gaugeWidth(root));
         });
-        // A shed can narrow a table already read, so the round repeats until none sheds; every
-        // round but the last hides a column, which bounds it.
-        var shedding = true;
-        while (shedding) {
-            shedding = false;
+        // A fit can narrow a table already read, so the round repeats until none sheds or meets a
+        // width narrower than every one it was fitted for. Both run out, however a scrollbar comes
+        // and goes between two tables: columns to hide, and widths to reach.
+        var narrowest = new Map(settled.map(function (root) { return [root, shedFitted.get(root)]; }));
+        var fitting = true;
+        while (fitting) {
+            fitting = false;
             settled.forEach(function (root) {
                 var width = gaugeWidth(root);
-                var moved = width !== shedFitted.get(root) || held.indexOf(root) >= 0;
+                var narrower = width < narrowest.get(root);
+                var moved = narrower || width !== shedFitted.get(root) || held.indexOf(root) >= 0;
                 shedFitted.set(root, width);
-                if (moved && shedColumns(root))
-                    shedding = true;
+                if (narrower)
+                    narrowest.set(root, width);
+                if (moved && (tighten(root) || narrower))
+                    fitting = true;
             });
+            held = [];
         }
     }
 
@@ -2661,14 +2822,14 @@
     }
 
     function shedMoves(record) {
-        if (record.type === "attributes")
+        if (record.type !== "childList")
             return !shedInert(record.target);
         return Array.prototype.some.call(record.addedNodes, function (node) { return !shedInert(node); })
             || Array.prototype.some.call(record.removedNodes, function (node) { return !shedInert(node); });
     }
 
     // A table is fitted when its own rows or a cell's content change, its editing state, its
-    // scroller's width or the window's, never for a press or a comment (shedInert) nor a node added elsewhere
+    // scroller's width, the window's or a typeface, never for a press or a comment (shedInert) nor a node added elsewhere
     // (a popover, a tooltip): the document is watched only to find the tables that appear after
     // the page loaded.
     //
@@ -2726,7 +2887,7 @@
                 return;
             shedFitted.set(root, width);
             var scroller = root.querySelector(".mud-table-container");
-            if (!scroller || !root.querySelector("td.ns-col-whole, [data-ns-shed]"))
+            if (!scroller || !root.querySelector("td"))
                 return;
             var box = root.closest(".ns-table-loading-host") || root;
             fits.push({ root: root, box: box, height: boxHeight(box), scrolls: scroller.scrollHeight > scroller.clientHeight });
@@ -2739,9 +2900,12 @@
             fit.box.setAttribute("data-ns-held", fit.scrolls ? "scrolls" : "");
             shedHeld.push(fit);
         });
-        fits.forEach(function (fit) {
-            fitColumns(fit.root);
-            shedFitted.set(fit.root, gaugeWidth(fit.root));
+        var roots = fits.map(function (fit) { return fit.root; });
+        roots.forEach(fitColumns);
+        fitWords(roots);
+        roots.forEach(function (root) {
+            tighten(root);
+            shedFitted.set(root, gaugeWidth(root));
         });
         queueFrame();
     }
@@ -2768,7 +2932,7 @@
         new MutationObserver(function (records) {
             if (records.some(shedMoves))
                 queueFit(root);
-        }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+        }).observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"] });
         queueFit(root);
     }
 
@@ -2787,12 +2951,18 @@
         });
     }).observe(document.documentElement, { childList: true, subtree: true });
     findTables(document.documentElement);
-    window.addEventListener("resize", function () {
+    function queueTables() {
         document.querySelectorAll(".ns-table").forEach(function (root) {
             watchTable(root);
             queueFit(root);
         });
-    });
+    }
+
+    window.addEventListener("resize", queueTables);
+    // A typeface that arrives after the first draw is as wide as its own letters, not the
+    // fallback's the rows were fitted with.
+    if (document.fonts && document.fonts.addEventListener)
+        document.fonts.addEventListener("loadingdone", queueTables);
 
     // A text field's camera (NsTextField.Camera): the browser's own BarcodeDetector over the
     // rear camera, with no decoder of the house's behind it, so a browser without one is

@@ -117,9 +117,9 @@ public interface IRepository
     // the files it lacks. `latest` as for CreateRelease.
     Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true);
 
-    // One file written as a new branch cut at the default branch's head, as the harness: the commit's
-    // sha back. A branch of that name already there is refused, never moved.
-    Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default);
+    // One file written as a new branch cut at the default branch's head, or at the commit `from` names, as the
+    // harness: the commit's sha back. A branch of that name already there is refused, never moved.
+    Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default, string? from = null);
 
     // The merged PRs that name a story and whose base branch starts with the prefix, each with its story.
     Task<IReadOnlyList<(int Story, PrRef Pr)>> MergedInto(string prefix, CancellationToken ct = default);

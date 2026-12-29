@@ -194,6 +194,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         {
             Merged = pr.TryGetProperty("merged", out var merged) && merged.ValueKind == JsonValueKind.True,
             Author = NestedString(pr, "user", "login"),
+            Commits = pr.TryGetProperty("commits", out var commits) && commits.ValueKind == JsonValueKind.Number ? commits.GetInt32() : 0,
         };
     }
 
@@ -647,9 +648,9 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         }
     }
 
-    public async Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default)
+    public async Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default, string? from = null)
     {
-        var head = await Head(options.DefaultBranch, ct);
+        var head = from ?? await Head(options.DefaultBranch, ct);
         await gh.Send(HttpMethod.Post, $"repos/{repo}/git/refs", new { @ref = $"refs/heads/{branch}", sha = head }, ct);
         var escaped = string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
         var current = await gh.Get($"repos/{repo}/contents/{escaped}?ref={Uri.EscapeDataString(branch)}", ct);
