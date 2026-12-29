@@ -113,7 +113,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         // `no-carry` put on a story whose merge into its line waited for its carry is honoured then: that merge is
         // its landing, settled as it is said, and no seat runs. A QA bug since the merge is new work, built as any.
-        if (Item.Pr is null && ctx.Repos.Lined && labels.Contains(Labels.NoCarry) && await Waived(n, log, ct) is { } waived) return waived;
+        // An open carry is closed with it, as it stands: a round asked for its red or its conflict mends nothing.
+        if (ctx.Repos.Lined && labels.Contains(Labels.NoCarry) && await Waived(n, log, ct) is { } waived) return waived;
 
         // A fix of a line is built on the line's branch, made at the line's newest tag where a line cut before
         // has none: with neither on the remote there is nowhere to build it.
@@ -344,12 +345,19 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
     async Task<JobOutcome?> Waived(int n, ILogger log, CancellationToken ct)
     {
-        if ((await ctx.Repos.PrsOf(n, "open", ct)).Count > 0) return null;
+        // An open PR that is no carry is the story's own work, built as any.
+        var open = await ctx.Repos.PrsOf(n, "open", ct);
+        if (open.Any(pr => pr.Repo != ctx.Repo.Name || !ctx.Names.IsCarry(pr.Head) || !pr.OntoDefault(ctx.Repo.DefaultBranch))) return null;
+        if (Item.Pr is { } round && open.All(pr => pr.Number != round)) return null;
         var owed = await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
         if (owed.Count == 0) return null;
         var login = await ctx.Repo.Login(ct);
         var comments = (await ctx.Board.Comments(n, ct)).Where(c => ctx.Markers.Says(c, WorkerTypes.QaBugMarker, login) || !c.Body.Contains(WorkerTypes.QaBugMarker, StringComparison.Ordinal)).ToList();
         if (Landing.Evidence([], [owed[^1]], 0, comments, WorkerTypes.QaBugMarker) is null || await Carries.Waived(ctx, n, ct) is not { } settled) return null;
+        foreach (var carry in open)
+        {
+            await ctx.Repo.ClosePr(carry.Number, $"{HarnessTexts.Fill(ctx.Texts.CarryClosed, ("story", ctx.Names.Ref(n)), ("default", ctx.Repo.DefaultBranch))} {ctx.Texts.Signature}", ct);
+        }
         await ctx.Board.Comment(n, settled);
         await ctx.Board.RemoveLabel(n, Labels.Claimed);
         await ctx.Fire(Item, "Landed", n, log, ct);

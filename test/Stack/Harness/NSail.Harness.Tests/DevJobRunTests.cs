@@ -930,6 +930,29 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
     }
 
+    // The label put on while the carry is open and red: the round asked for the red mends nothing — the carry is
+    // closed as it stands, and the merge into the line is the story's landing.
+    [Fact]
+    public async Task AFixThatTakesNoCarryWhileItsCarryIsRedHasItClosedByTheRoundAskedForTheRed()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "push", "-q", "origin", "main:refs/heads/story/app-1-carry");
+        Repo.Open.Add(new PrRef(7, "app#1: fix: the price", "story/app-1-carry", null, "acme/app"));
+        board.Cards[1].Stage = Stages.InProgress;
+        board.Cards[1].Labels.Add(Labels.NoCarry);
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases, item: Round(await RemoteHead("story/app-1-carry")));
+
+        Assert.Equal("no-carry: its merge into release/acme/1.3 is its landing", outcome.Summary);
+        Assert.Equal(0, seat.Runs);
+        Assert.Equal(7, Assert.Single(Repo.Closed).Pr);
+        Assert.Equal(Stages.Merged, board.Cards[1].Stage);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.EndsWith(Markers.Carried([8]), StringComparison.Ordinal));
+    }
+
     // A line cut before lines had branches: its branch is made where its newest version was tagged, whatever main and later lines hold.
     [Fact]
     public async Task AStoryOfAFixReleaseWhoseLineWasCutBeforeItHadABranchIsBuiltOnOneMadeAtTheLinesNewestTag()

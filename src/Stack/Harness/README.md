@@ -1170,7 +1170,9 @@ the files it leaves.
     the release that waits for it (`ReleaseLacks`, `harness:release-lacks:<n>`). Only its carry or `no-carry`
     settles it. A fix main must not get wears `no-carry`, a hand's label with
     the reason on the story: its merge into the line is then its landing, and nothing is carried. The label counts
-    whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`), and a
+    whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`) by
+    whichever job comes for it — its review, or the builder's round asked for its red or its conflict, which
+    mends nothing —, and a
     story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). Taken off a story already
     Merged it brings nothing back: the story stays landed and no carry is opened. A carry a hand closes with no
     merge is not opened again: the story takes `hand`, said once (`CarryShut`, `harness:carry-shut:<pr>`; the
