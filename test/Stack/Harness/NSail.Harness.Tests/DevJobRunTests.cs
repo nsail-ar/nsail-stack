@@ -141,6 +141,11 @@ public partial class DevJobRunTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public Task<IReadOnlyList<int>> PrsFrom(string branch, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<int>>([.. Open.Concat(Merged).Concat(Shut).Where(p => p.Head == branch).Select(p => p.Number)]);
+        }
+
         public virtual Task Merge(int pr, string sha, CancellationToken ct = default)
         {
             throw new NotSupportedException();

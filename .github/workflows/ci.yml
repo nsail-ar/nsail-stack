@@ -276,7 +276,11 @@ jobs:
       # that passes opens the bump as a PR, `stack/v<version>`, never a push to main: the monorepo's
       # Harness gates it like any PR, lands it green with no read, and sends a red to the story that
       # owns the adaptation the same way. Only forward: a slower run, a newer bump already open, or a
-      # PR that moved the pin already, is left alone; an older bump still open is closed.
+      # PR that moved the pin already, is left alone; an older bump still open is closed - unless the
+      # Harness is running its suites: that run takes hours and holds the lock `pin-<pr>`, a ref of
+      # the monorepo, and no release ends it. Nothing is offered then, and the Harness offers the
+      # newest version once that verdict is in. A bump that only waits, for its window or on its red
+      # tests, is superseded.
       - name: Bump the monorepo
         env:
           VERSION: ${{ needs.build.outputs.released }}
@@ -340,6 +344,13 @@ jobs:
           if [ "$NEWEST" != "$VERSION" ]; then
             echo "a bump to $NEWEST is open already - nothing to offer"; exit 0
           fi
+          TESTING=$(gh api "repos/nsail-ar/nsail/git/matching-refs/locks/nsail-pin-" --jq '.[].ref | ltrimstr("refs/locks/nsail-pin-")')
+          while read -r number version; do
+            [ -n "$number" ] && [ "$version" != "$VERSION" ] || continue
+            if grep -qx "$number" <<< "$TESTING"; then
+              echo "the bump to $version (#$number) is under test - nothing is offered until its verdict is in"; exit 0
+            fi
+          done <<< "$OPEN"
           if ! grep -q " $VERSION\$" <<< "$OPEN"; then
             git checkout --quiet -b "$BRANCH"
             git commit --quiet -m "stack: v$VERSION" -- Directory.Build.props

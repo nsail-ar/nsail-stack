@@ -53,6 +53,31 @@ public class GitHubMergeTests
         Assert.DoesNotContain(sent, s => s.StartsWith("DELETE"));
     }
 
+    // A branch's PRs are asked for in every state, by the branch as the repository's own.
+    [Fact]
+    public async Task TheBranchsPrsAreAskedForInEveryState()
+    {
+        var handler = new Listing("""[{"number":6913,"state":"closed"},{"number":6926,"state":"open"}]""");
+        var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });
+        var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
+
+        var prs = await repo.PrsFrom("stack/v0.1.5");
+
+        Assert.Equal([6913, 6926], prs);
+        Assert.StartsWith("/repos/o/r/pulls?state=all&head=o%3Astack%2Fv0.1.5&per_page=100", Assert.Single(handler.Asked));
+    }
+
+    sealed class Listing(string body) : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Asked.Add(request.RequestUri!.PathAndQuery);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
     sealed class MovedHead : HttpMessageHandler
     {
         public List<string> Sent { get; } = [];

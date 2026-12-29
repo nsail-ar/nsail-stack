@@ -251,6 +251,12 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         await gh.Send(HttpMethod.Patch, $"repos/{repo}/pulls/{pr}", new { state = "closed" }, ct);
     }
 
+    public async Task<IReadOnlyList<int>> PrsFrom(string branch, CancellationToken ct = default)
+    {
+        var prs = await gh.GetAll($"repos/{repo}/pulls?state=all&head={Uri.EscapeDataString($"{Owner}:{branch}")}&per_page=100", ct: ct);
+        return [.. prs.Select(pr => pr.GetProperty("number").GetInt32())];
+    }
+
     // gh is the credential with the harness's own token; the empty helper first resets the list, so no
     // machine-wide helper (a window waiting for a click) is asked. The lease names its expected head
     // outright: the remote-tracking refs live in a clone other slots fetch into. The push names the

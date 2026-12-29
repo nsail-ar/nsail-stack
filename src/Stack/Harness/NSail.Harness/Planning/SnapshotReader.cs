@@ -836,6 +836,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                     var said = await Bodies(repo, pr, ct);
                     bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Jobs.PinBumps.Standing(options, Markers.GateAt(said, pr.Sha, main), said, pr.Sha), pr.Ci == CiState.Conflict, waits, released)
                     {
+                        Repository = bump.Repository,
                         Held = Markers.PinHeldAt(said, pr.Sha),
                         HeldSince = Markers.PinHeldSince(said),
                     });

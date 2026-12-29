@@ -714,41 +714,18 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     // The PR that moves the default repository's pin to this release (RepositoryOptions.Pin with a
-    // Branch), opened once; an older one still open is closed in its favour. A pin already at or past
-    // the version opens nothing. Its body names the story the released commit's subject names, the
-    // one PinBumps sends a red pin's adaptation from. Null when it is open or nothing was due; else what failed.
+    // Branch), offered as PinOffers.Open says: an older one still open is closed in its favour, and one
+    // under test is left to its verdict, with nothing opened. Its body names the story the released commit's
+    // subject names. Null when it is open or nothing was due; else what failed.
     async Task<string?> OpenPin(string version, string sha, string dir, TextWriter w, CancellationToken ct)
     {
-        if (ctx.Repos.IsDefault(Repo.Name) || ctx.Repos.OptionsOf(Repo).Pin is not { Branch: { } head } pin) return null;
-        var home = ctx.Repo;
-        var reference = pin.Ref.Replace("{version}", version, StringComparison.Ordinal);
+        if (ctx.Repos.IsDefault(Repo.Name) || ctx.Repos.OptionsOf(Repo).Pin is not { Branch: not null }) return null;
+        var subject = await Shell.Run("git", ["log", "-1", "--format=%s", sha], dir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(1), ct: ct, stdoutOnly: true);
         try
         {
-            if (await home.FileAt(pin.File, home.DefaultBranch, ct) is not { } text) return $"the pin's file {pin.File} is not on {home.DefaultBranch}";
-            if (Regex.Match(text, pin.Pattern) is not { Success: true } m) return $"{pin.File} holds no pin matching {pin.Pattern}";
-            var at = m.Groups[1].Value;
-            if (PinBumps.AtOrPast(at, version))
-            {
-                await w.WriteLineAsync($"the pin stands at {at}: no PR for {version}");
-                return null;
-            }
-            var branch = head.Replace("{version}", version, StringComparison.Ordinal);
-            var name = ctx.Repos.OptionsOf(Repo).BranchPrefix;
-            var moved = text[..m.Groups[1].Index] + version + text[(m.Groups[1].Index + m.Groups[1].Length)..];
-            await home.Commit(branch, pin.File, moved, $"{name}: {reference}", ct);
-            var body = HarnessTexts.Fill(ctx.Texts.PinPr, ("repo", Repo.Name), ("ref", reference), ("from", at), ("version", version));
-            var subject = await Shell.Run("git", ["log", "-1", "--format=%s", sha], dir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(1), ct: ct, stdoutOnly: true);
-            if (subject.ExitCode == 0 && PinBumps.StoryOf(subject.Output, ctx.Names.Key) is { } story)
-            {
-                body += "\n\n" + HarnessTexts.Fill(ctx.Texts.PinStory, ("story", $"{ctx.Names.Key}#{story}"));
-            }
-            var pr = await home.CreatePr(branch, $"{name}: {reference}", $"{body}\n\n{ctx.Texts.Signature}", ct);
-            await w.WriteLineAsync($"opened PR #{pr}: the pin from {at} to {version}");
-            foreach (var older in await home.OpenPrs(ct))
-            {
-                if (older.Number == pr || ctx.Repos.BumpOf(older.Head) is not { } bump || bump.Repository != Repo.Name || PinBumps.AtOrPast(bump.Version, version)) continue;
-                await home.ClosePr(older.Number, $"{HarnessTexts.Fill(ctx.Texts.PinSuperseded, ("ref", reference), ("pr", pr.ToString(CultureInfo.InvariantCulture)))} {ctx.Texts.Signature}", ct);
-            }
+            var offer = await PinOffers.Open(ctx.Repos, Repo, version, subject.ExitCode == 0 ? PinBumps.StoryOf(subject.Output, ctx.Names.Key) : null, ctx.Locks, ctx.Texts, ctx.Names.Key, ct);
+            if (offer.Failed) return offer.Said;
+            await w.WriteLineAsync(offer.Said);
             return null;
         }
         catch (ProviderException e)

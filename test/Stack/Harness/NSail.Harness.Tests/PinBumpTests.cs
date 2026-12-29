@@ -4,6 +4,7 @@
 using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
+using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 
@@ -815,5 +816,321 @@ public partial class PinBumpTests
         Assert.True(outcome.Idle);
         Assert.Contains("dropped", outcome.Summary);
         Assert.Single(repo.Said);
+    }
+
+    // The fleet's named locks: the ones held when the test begins, and what a pass takes and gives back.
+    internal sealed class PinLocks(params string[] held) : IStoryLock
+    {
+        readonly HashSet<string> _held = [.. held];
+
+        public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<LockHolder?> Holder(int story, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
+        {
+            return Task.FromResult(_held.Add(name));
+        }
+
+        public Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
+        {
+            return Task.FromResult(_held.Remove(name));
+        }
+
+        public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyDictionary<string, LockHolder>>(_held.ToDictionary(n => n, _ => Box));
+        }
+    }
+
+    static readonly LockHolder Box = new("box-a", PinOffers.Lock, "Pins", DateTimeOffset.UnixEpoch, "aaaa");
+
+    // The default repository as an offer reaches it: main's pin, and no commit of main that moved it since.
+    sealed class OfferHome(string mainPin) : DevJobRunTests.FileRepository("unused"), IRepository
+    {
+        public override Task<string?> FileAt(string path, string reference, CancellationToken ct = default)
+        {
+            return Task.FromResult<string?>(string.Format(System.Globalization.CultureInfo.InvariantCulture, Pin, mainPin));
+        }
+
+        public new Task<IReadOnlyList<Merge>> Changes(string path, DateTimeOffset since, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<Merge>>([]);
+        }
+
+        public List<string> Left { get; } = [];
+
+        public new Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<string>>([.. Left.Where(b => b.StartsWith(prefix, StringComparison.Ordinal))]);
+        }
+    }
+
+    // The pinned repository as a pass asks it: its newest tag, counted, and which tag holds which commit.
+    sealed class Released(string? newest) : DevJobRunTests.FileRepository("unused"), IRepository
+    {
+        public override string Name => "acme/stack";
+
+        public int Asked { get; private set; }
+
+        public HashSet<(string Tag, string Sha)> Holding { get; } = [];
+
+        public new Task<string?> NewestTag(string prefix, CancellationToken ct = default)
+        {
+            Asked++;
+            return Task.FromResult(newest);
+        }
+
+        public new Task<bool> Holds(string reference, string sha, CancellationToken ct = default)
+        {
+            return Task.FromResult(Holding.Contains((reference, sha)));
+        }
+    }
+
+    static (RepositorySet Repos, OfferHome Home, Released Stack) Offering(string mainPin, string? newest, int? open = null)
+    {
+        var options = Options();
+        options.Repositories[1].BranchPrefix = "stack";
+        var home = new OfferHome(mainPin);
+        if (open is { } pr) home.Open.Add(new PrRef(pr, $"stack: v{Version}", $"stack/v{Version}", null, "acme/app"));
+        var stack = new Released(newest);
+        return (new RepositorySet([(home, options.Repositories[0]), (stack, options.Repositories[1])]), home, stack);
+    }
+
+    static IReadOnlyList<PinBump> OpenPin(int? held = null)
+    {
+        return [new PinBump(Pr, Sha, Version, null) { Repository = "acme/stack", Held = held }];
+    }
+
+    static Task Keep(RepositorySet repos, IReadOnlyList<PinBump> open, HashSet<string> asked, IStoryLock? locks = null, params int[] lit)
+    {
+        return PinOffers.Keep(repos, locks ?? new PinLocks(), Box, open, lit.ToHashSet(), asked, new HarnessTexts(), "nsail", Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+    }
+
+    // A release that finds an older pin's whole run under way — the lock its gate holds — opens nothing and ends
+    // nothing: the run reaches its verdict.
+    [Fact]
+    public async Task ANewerReleaseOpensNothingOverAPinUnderTestAndSaysSo()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
+
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", null, new PinLocks(PinOffers.LockOf(Pr)), new HarnessTexts(), "nsail", CancellationToken.None);
+
+        Assert.Null(offer.Pr);
+        Assert.Equal($"pin PR #{Pr} (to {Version}) is under test: no PR for 0.1.1660 — the newest version is offered once its verdict is in", offer.Said);
+        Assert.Empty(home.Committed);
+        Assert.Empty(home.Opened);
+        Assert.Empty(home.Closed);
+    }
+
+    // One that only waits, with no run of its own — outside its window, or held on its red tests — is superseded.
+    [Fact]
+    public async Task ANewerReleaseSupersedesAPinThatWaitsWithNoRun()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
+
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", 12, new PinLocks("pin-9", "release-shop"), new HarnessTexts(), "nsail", CancellationToken.None);
+
+        Assert.Equal(101, offer.Pr);
+        Assert.Equal("opened PR #101: the pin from 0.1.1650 to 0.1.1660", offer.Said);
+        Assert.Equal("stack/v0.1.1660", Assert.Single(home.Opened).Branch);
+        Assert.Contains("Story: nsail#12.", home.Opened[0].Body);
+        Assert.Equal(Pr, Assert.Single(home.Closed).Pr);
+        Assert.Contains("Superseded by the pin to `v0.1.1660` (#101).", home.Closed[0].Why);
+    }
+
+    // A release slower than a newer one's opens nothing under the newer pin.
+    [Fact]
+    public async Task AnOlderReleaseOpensNothingUnderANewerPin()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
+
+        var offer = await PinOffers.Open(repos, stack, "0.1.1652", null, new PinLocks(), new HarnessTexts(), "nsail", CancellationToken.None);
+
+        Assert.Equal($"pin PR #{Pr} (to {Version}) is open: no PR for 0.1.1652", offer.Said);
+        Assert.Empty(home.Opened);
+        Assert.Empty(home.Closed);
+    }
+
+    // The version a pass offers names the failed release's story whose fix it brings, so it goes at once.
+    [Fact]
+    public async Task TheVersionAPassOffersNamesTheFailedReleasesFixItBrings()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660");
+        stack.Merges[50] = new Merge("f1f1f1f1", DateTimeOffset.UtcNow.AddHours(-1));
+        stack.Holding.Add(("v0.1.1660", "f1f1f1f1"));
+
+        await Keep(repos, [], new HashSet<string>(), null, 49, 50);
+
+        Assert.Contains("Story: nsail#50.", Assert.Single(home.Opened).Body);
+    }
+
+    // With no pin PR open a pass offers the pinned repository's newest version, and asks for it once: the passes
+    // after it send nothing until a pin PR was open again.
+    [Fact]
+    public async Task WithNoPinPrOpenAPassOffersTheNewestVersionAndAsksOnce()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660");
+        var asked = new HashSet<string>();
+
+        await Keep(repos, [], asked);
+        await Keep(repos, [], asked);
+
+        Assert.Equal(("stack/v0.1.1660", "Directory.Build.props", string.Format(System.Globalization.CultureInfo.InvariantCulture, Pin, "0.1.1660")), Assert.Single(home.Committed));
+        Assert.Equal("stack: v0.1.1660", Assert.Single(home.Opened).Title);
+        Assert.Equal(1, stack.Asked);
+
+        await Keep(repos, OpenPin(), asked);
+        await Keep(repos, [], asked);
+
+        Assert.Equal(2, stack.Asked);
+    }
+
+    // A version that ever had a PR — merged, closed on its red build, or closed by a person — is not offered
+    // again; nor is one the pin already stands at.
+    [Theory]
+    [InlineData("0.1.1650", true)]
+    [InlineData("0.1.1660", false)]
+    public async Task AVersionThatHadItsPrOrThatThePinStandsAtIsNotOffered(string mainPin, bool closed)
+    {
+        var (repos, home, stack) = Offering(mainPin, "v0.1.1660");
+        if (closed) home.Shut.Add(new PrRef(4700, "stack: v0.1.1660", "stack/v0.1.1660", null, "acme/app"));
+        var asked = new HashSet<string>();
+
+        await Keep(repos, [], asked);
+        await Keep(repos, [], asked);
+
+        Assert.Empty(home.Committed);
+        Assert.Empty(home.Opened);
+        Assert.Equal(1, stack.Asked);
+    }
+
+    // A pin held on its red tests waits for a newer version: the one the releases did not offer while it was under
+    // test is offered then, in its place, and with none newer the held pin stays, asked after once.
+    [Theory]
+    [InlineData("v0.1.1660", true)]
+    [InlineData("v0.1.1655", false)]
+    public async Task AHeldPinIsSupersededByTheNewestVersion(string newest, bool superseded)
+    {
+        var (repos, home, stack) = Offering("0.1.1650", newest, open: Pr);
+        var asked = new HashSet<string>();
+
+        await Keep(repos, OpenPin(held: 77), asked);
+        await Keep(repos, OpenPin(held: 77), asked);
+
+        Assert.Equal(1, stack.Asked);
+        Assert.Equal(superseded ? ["stack/v0.1.1660"] : [], home.Opened.Select(o => o.Branch));
+        Assert.Equal(superseded ? [Pr] : [], home.Closed.Select(c => c.Pr));
+    }
+
+    // A branch left with no PR is said once, and nothing is sent after it.
+    [Fact]
+    public async Task ABranchLeftWithNoPrIsNotCommittedOver()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660");
+        home.Left.Add("stack/v0.1.1660");
+        var asked = new HashSet<string>();
+
+        await Keep(repos, [], asked);
+        await Keep(repos, [], asked);
+
+        Assert.Empty(home.Committed);
+        Assert.Empty(home.Opened);
+        Assert.Equal(1, stack.Asked);
+    }
+
+    // A pass with a pin PR open asks the pinned repository nothing.
+    [Fact]
+    public async Task APassWithAPinPrOpenAsksNothing()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660", open: Pr);
+
+        await Keep(repos, OpenPin(), new HashSet<string>());
+
+        Assert.Equal(0, stack.Asked);
+        Assert.Empty(home.Opened);
+        Assert.Empty(home.Closed);
+    }
+
+    // The offer is one harness's at a time: a pass that finds the lock taken offers nothing and asks again on the next.
+    [Fact]
+    public async Task APassThatFindsTheOffersLockTakenLeavesItToTheNext()
+    {
+        var (repos, home, _) = Offering("0.1.1650", "v0.1.1660");
+        var asked = new HashSet<string>();
+
+        await Keep(repos, [], asked, new PinLocks(PinOffers.Lock));
+        Assert.Empty(home.Opened);
+
+        await Keep(repos, [], asked);
+        Assert.Single(home.Opened);
+    }
+
+    // A failed release's fix, merged in the pinned repository and released in a version newer than the open pin's:
+    // that version is offered at once, naming the story, and the open pin is closed in its favour — under test or
+    // not. An open pin that carries the fix is left alone.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedReleasesFixInANewerVersionSupersedesTheOpenPin(bool carried)
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660", open: Pr);
+        stack.Merges[50] = new Merge("f1f1f1f1", DateTimeOffset.UtcNow.AddHours(-1));
+        stack.Holding.Add(("v0.1.1660", "f1f1f1f1"));
+        if (carried) stack.Holding.Add(($"v{Version}", "f1f1f1f1"));
+        var asked = new HashSet<string>();
+
+        await Keep(repos, OpenPin(), asked, new PinLocks(PinOffers.LockOf(Pr)), 50);
+        await Keep(repos, OpenPin(), asked, new PinLocks(PinOffers.LockOf(Pr)), 50);
+
+        if (carried)
+        {
+            Assert.Empty(home.Opened);
+            Assert.Empty(home.Closed);
+            return;
+        }
+        var opened = Assert.Single(home.Opened);
+        Assert.Equal("stack/v0.1.1660", opened.Branch);
+        Assert.Contains("Story: nsail#50.", opened.Body);
+        Assert.Equal(Pr, Assert.Single(home.Closed).Pr);
+    }
+
+    // A fix no version holds yet jumps nothing: the open pin goes on.
+    [Fact]
+    public async Task AFailedReleasesFixNotReleasedYetLeavesTheOpenPin()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660", open: Pr);
+        stack.Merges[50] = new Merge("f1f1f1f1", DateTimeOffset.UtcNow.AddHours(-1));
+
+        await Keep(repos, OpenPin(), new HashSet<string>(), null, 50);
+
+        Assert.Empty(home.Opened);
+        Assert.Empty(home.Closed);
     }
 }

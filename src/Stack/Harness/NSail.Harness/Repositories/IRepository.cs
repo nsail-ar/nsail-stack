@@ -40,6 +40,9 @@ public interface IRepository
 
     Task ClosePr(int pr, string why, CancellationToken ct = default);
 
+    // The number of every PR ever opened from this branch of the repository, whatever became of it.
+    Task<IReadOnlyList<int>> PrsFrom(string branch, CancellationToken ct = default);
+
     // Pushes the checked-out work to this branch of the remote, as the harness (never as a seat),
     // replacing the head it started from (null: the branch is new) and refused if the remote moved
     // past it: a rewritten branch goes up, work the voyage never saw is never overwritten. A refusal is the
