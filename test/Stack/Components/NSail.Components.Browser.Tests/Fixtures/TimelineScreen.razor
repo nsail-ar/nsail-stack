@@ -56,6 +56,7 @@
 
     readonly Brand _brand = new();
     DateOnly _from = new(2026, 8, 30);
+    DateOnly _to = new(2027, 1, 31);
     DateOnly _first = new(2026, 12, 26);
     bool _filters;
     bool _line;
@@ -70,6 +71,11 @@
 
     [Parameter]
     public string Now { get; set; } = "";
+
+    /// <summary>The rows under named groups, one name longer than the names' column, with a solid
+    /// and a dashed link that cross a group's row.</summary>
+    [Parameter]
+    public bool Named { get; set; }
 
     // Plain boxes stand between the timeline and its surface, as on the products' screens.
     RenderFragment Surface => @<text>
@@ -87,14 +93,21 @@
         </section>
     </text>;
 
-    RenderFragment Timeline => @<NsTimeline From="_from" To="new DateOnly(2027, 1, 31)" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)"
-                                            Groups="Groups()" Links="_links" OnMove="Move" />;
+    RenderFragment Timeline => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)"
+                                            Groups="@(Named ? NamedGroups() : Groups())" Links="@(Named ? _namedLinks : _links)" OnMove="Move" />;
 
     readonly NsTimelineLink[] _links = [new("0", "1")];
+    readonly NsTimelineLink[] _namedLinks = [new("0", "1"), new("2", "3", NsTimelineLinkStyle.Dashed)];
 
     protected override void OnInitialized()
     {
         _rows = Rows;
+
+        // Days enough past the lines to scroll them behind the names in any window.
+        if (Named)
+        {
+            _to = new DateOnly(2027, 4, 30);
+        }
     }
 
     // The first item moves and ends where the second, joined to it, starts.
@@ -114,6 +127,23 @@
                 }),
             ]),
         ];
+    }
+
+    NsTimelineGroup[] NamedGroups()
+    {
+        return
+        [
+            new NsTimelineGroup("Walls", [Item("0", 26, 2)]),
+            new NsTimelineGroup("Waterproofing and thermal insulation of the roof", [Item("1", 30, 4), Item("2", 28, 2)]),
+            new NsTimelineGroup("Roof", [Item("3", 31, 2), .. Enumerable.Range(4, _rows).Select(i => Item(i.ToString(CultureInfo.InvariantCulture), 30, 4))]),
+        ];
+
+        static NsTimelineItem Item(string id, int day, int days)
+        {
+            var start = new DateOnly(2026, 12, day);
+
+            return new NsTimelineItem(id, $"Task {id}", start, start.AddDays(days - 1));
+        }
     }
 
     void Move(NsTimelineMove move)

@@ -6,9 +6,10 @@ using NSail.Components.Browser.Tests.Fixtures;
 
 namespace NSail.Components.Browser.Tests;
 
-/// <summary>How tall the timeline's box is and where it opens, laid out by a real browser: how
-/// much of a panel its header, filters and footer take, and whether a tab's content has a size,
-/// is nothing the markup or the stylesheet says.</summary>
+/// <summary>How tall the timeline's box is, where it opens and what its pinned names cover, laid
+/// out and painted by a real browser: how much of a panel its header, filters and footer take,
+/// whether a tab's content has a size, and which of two things is drawn on top, is nothing the
+/// markup or the stylesheet says.</summary>
 public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<BrowserHost>, IAsyncLifetime
 {
     // The box, the scroller around it (the page where there is none) and what stands in the box.
@@ -49,7 +50,97 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         }
         """;
 
+    static readonly string[] Lines = [".ns-timeline-now", ".ns-timeline-link:not(.ns-timeline-link-dashed)", ".ns-timeline-link-dashed"];
+
+    // Every pinned name in view, a group's and a task's: the names' column over the row's whole
+    // height, and the rest of a name longer than it. With them, what each line is behind.
+    const string Names = """
+        lines => {
+            const box = document.querySelector('.ns-timeline');
+            const rect = e => e.getBoundingClientRect();
+            const corner = rect(box.querySelector('.ns-timeline-corner'));
+            const behind = lines.map(line => rect(box.querySelector(line)));
+            const floor = rect(box).top + box.clientHeight;
+            const start = rect(box).left, end = start + box.clientWidth;
+            return [...box.querySelectorAll('.ns-timeline-group, .ns-timeline-label')].map(row => {
+                const group = row.matches('.ns-timeline-group');
+                const name = rect(group ? row.firstElementChild : row);
+                const top = Math.max(rect(row).top, corner.bottom), bottom = Math.min(rect(row).bottom, floor);
+                const left = Math.max(start, Math.min(corner.left, name.left));
+                const right = Math.min(end, Math.max(corner.right, name.right));
+                return {
+                    text: row.textContent.trim(), group, left, right, top, bottom, boxLeft: start, boxRight: end,
+                    past: Math.max(corner.left - name.left, name.right - corner.right),
+                    behind: behind.map(l => l.left >= left && l.right <= right && l.top < bottom && l.bottom > top),
+                };
+            }).filter(n => n.bottom - n.top >= 1);
+        }
+        """;
+
+    const string Hidden = ".ns-timeline-now, .ns-timeline-links { visibility: hidden !important; }";
+
+    const string ReadPicture = """
+        const read = async png => {
+            const image = new Image();
+            image.src = 'data:image/png;base64,' + png;
+            await image.decode();
+            const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+            context.drawImage(image, 0, 0);
+            return context.getImageData(0, 0, image.width, image.height);
+        };
+        """;
+
+    // The pixels, inside each area, where two pictures of the window differ.
+    const string Differences = $$"""
+        async ([one, other, areas]) => {
+            {{ReadPicture}}
+            const a = await read(one), b = await read(other);
+            return areas.map(([left, top, right, bottom]) => {
+                let count = 0;
+                for (let y = Math.round(top); y < Math.round(bottom); y++)
+                    for (let x = Math.round(left); x < Math.round(right); x++) {
+                        const i = (y * a.width + x) * 4;
+                        if ([0, 1, 2].some(c => a.data[i + c] !== b.data[i + c])) count++;
+                    }
+                return count;
+            });
+        }
+        """;
+
+    // The pixels, inside each area, that are not the color its line of pixels starts with.
+    const string Unevenness = $$"""
+        async ([png, areas]) => {
+            {{ReadPicture}}
+            const { data, width } = await read(png);
+            return areas.map(([left, top, right, bottom]) => {
+                let count = 0;
+                for (let y = Math.round(top); y < Math.round(bottom); y++)
+                    for (let x = Math.round(left); x < Math.round(right); x++)
+                        if ([0, 1, 2].some(c => data[(y * width + x) * 4 + c] !== data[(y * width + Math.round(left)) * 4 + c])) count++;
+                return count;
+            });
+        }
+        """;
+
     IPage _page = null!;
+
+    public sealed record Name
+    {
+        public string Text { get; init; } = "";
+        public bool Group { get; init; }
+        public double Left { get; init; }
+        public double Right { get; init; }
+        public double Top { get; init; }
+        public double Bottom { get; init; }
+        public double BoxLeft { get; init; }
+        public double BoxRight { get; init; }
+
+        // How far the name runs past the names' column.
+        public double Past { get; init; }
+
+        // By line, in the order of Lines: whether it passes behind this name.
+        public bool[] Behind { get; init; } = [];
+    }
 
     public sealed record Read
     {
@@ -348,6 +439,140 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
             """);
 
         Assert.All(off, gap => Assert.InRange(gap, -4, 4));
+    }
+
+    // Read from the picture, because the lines answer no hit test: whatever changes over a name
+    // when the lines are taken away is a line drawn over it.
+    [Theory]
+    [InlineData(1280, 720, false)]
+    [InlineData(390, 844, false)]
+    [InlineData(1280, 720, true)]
+    [InlineData(390, 844, true)]
+    public async Task NoLine_IsDrawnOverAPinnedName(int width, int height, bool rightToLeft)
+    {
+        await OpenNamed(width, height, rightToLeft);
+        await NamesCoverTheLines();
+
+        // Each line behind the column and then behind the part of the long name that runs past it,
+        // with the rows at the top and moved.
+        var seen = new HashSet<(int Line, bool Group)>();
+        var past = new HashSet<int>();
+
+        foreach (var down in new[] { 0, 40 })
+        {
+            for (var line = 0; line < Lines.Length; line++)
+            {
+                foreach (var beyond in new[] { false, true })
+                {
+                    await Bring(line, beyond, down);
+
+                    foreach (var name in await NamesCoverTheLines())
+                    {
+                        if (name.Behind[line])
+                        {
+                            seen.Add((line, name.Group));
+
+                            if (beyond && name.Past > 0)
+                            {
+                                past.Add(line);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(2 * Lines.Length, seen.Count);
+        Assert.Equal(Lines.Length, past.Count);
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(390, 844)]
+    public async Task AGroupsRow_IsOneColor_AndTheLinesCrossTheDaysItsNameLeavesFree(int width, int height)
+    {
+        await OpenNamed(width, height, rightToLeft: false);
+        var groups = (await _page.EvaluateAsync<Name[]>(Names, Lines)).Where(n => n.Group).ToArray();
+        Assert.Equal(3, groups.Length);
+
+        // Past the short name, the today line is there at every height of the row.
+        var last = groups[^1];
+        var free = await Changed([[last.Right, last.Top, last.BoxRight, last.Bottom]]);
+        Assert.True(free[0] >= Math.Floor(last.Bottom - last.Top), $"{free[0]} pixels of the lines over the free days");
+
+        // Without its text and the lines, each height of a row is one color from end to end.
+        await _page.AddStyleTagAsync(new() { Content = Hidden + ".ns-timeline-group { color: transparent !important; }" });
+        await Settled();
+        var picture = await Picture();
+        var uneven = await _page.EvaluateAsync<int[]>(
+            Unevenness,
+            new object[] { picture, groups.Select(n => new[] { n.BoxLeft, n.Top, n.BoxRight, n.Bottom }).ToArray() });
+        Assert.All(uneven, count => Assert.Equal(0, count));
+    }
+
+    async Task OpenNamed(int width, int height, bool rightToLeft)
+    {
+        await Open("/?host=panel&named=true", width, height);
+
+        if (rightToLeft)
+        {
+            await _page.EvaluateAsync("() => document.documentElement.dir = 'rtl'");
+            await Press("Earlier");
+        }
+
+        await Until(r => r.NowInView && r.Fills);
+        await Settled();
+    }
+
+    // Scrolls the line to the middle of the names' column, or of what the long name has past it.
+    async Task Bring(int line, bool beyond, int down)
+    {
+        await _page.EvaluateAsync("""
+            ([line, beyond, down]) => {
+                const box = document.querySelector('.ns-timeline');
+                const middle = (a, b) => (a + b) / 2;
+                const corner = box.querySelector('.ns-timeline-corner').getBoundingClientRect();
+                const names = [...box.querySelectorAll('.ns-timeline-group > span')].map(e => e.getBoundingClientRect());
+                const long = names.reduce((a, b) => b.width > a.width ? b : a);
+                const rtl = getComputedStyle(box).direction === 'rtl';
+                const to = !beyond ? middle(corner.left, corner.right)
+                    : rtl ? middle(long.left, corner.left) : middle(corner.right, long.right);
+                const rect = box.querySelector(line).getBoundingClientRect();
+                box.scrollTop = down;
+                box.scrollLeft += Math.round(middle(rect.left, rect.right) - to);
+            }
+            """, new object[] { Lines[line], beyond, down });
+        await Settled();
+    }
+
+    async Task<Name[]> NamesCoverTheLines()
+    {
+        var names = await _page.EvaluateAsync<Name[]>(Names, Lines);
+        var changed = await Changed(names.Select(n => new[] { n.Left, n.Top, n.Right, n.Bottom }).ToArray());
+
+        Assert.Contains(names, n => n.Group);
+        Assert.Contains(names, n => !n.Group);
+        Assert.All(names.Zip(changed), pair => Assert.True(pair.Second == 0, $"{pair.Second} pixels of a line over '{pair.First.Text}'"));
+
+        return names;
+    }
+
+    // How many pixels of each area the lines paint.
+    async Task<int[]> Changed(double[][] areas)
+    {
+        var with = await Picture();
+        var style = await _page.AddStyleTagAsync(new() { Content = Hidden });
+        await Settled();
+        var without = await Picture();
+        await style.EvaluateAsync("e => e.remove()");
+        await Settled();
+
+        return await _page.EvaluateAsync<int[]>(Differences, new object[] { with, without, areas });
+    }
+
+    async Task<string> Picture()
+    {
+        return Convert.ToBase64String(await _page.ScreenshotAsync());
     }
 
     async Task Open(string address, int width = 1280, int height = 720)

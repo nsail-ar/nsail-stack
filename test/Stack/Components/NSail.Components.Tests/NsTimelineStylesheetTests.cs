@@ -9,7 +9,8 @@ namespace NSail.Components.Tests;
 
 /// <summary>The timeline's height bound and its pinned dates are stylesheet mechanisms bUnit
 /// paints nothing of: the ceiling that stands until ns.js measures the surface's room, one scroller
-/// for both axes, and the dates opaque above everything that scrolls under them.</summary>
+/// for both axes, the dates opaque above everything that scrolls under them, and the names above
+/// the bars and the lines.</summary>
 public sealed class NsTimelineStylesheetTests
 {
     static readonly string Css = Regex.Replace(HouseStylesheet.Read(), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
@@ -73,6 +74,16 @@ public sealed class NsTimelineStylesheetTests
     {
         Assert.True(Layer(".ns-timeline-month") > Layer(selector));
         Assert.True(Layer(".ns-timeline-day") > Layer(selector));
+    }
+
+    [Theory]
+    [InlineData(".ns-timeline-label")]
+    [InlineData(".ns-timeline-group > span")]
+    public void TheNames_StackAboveWhatScrollsBehindThem(string selector)
+    {
+        Assert.All(
+            [".ns-timeline-links", ".ns-timeline-now", ".ns-timeline-bar", ".ns-timeline-mark"],
+            behind => Assert.True(Layer(selector) > Layer(behind), behind));
     }
 
     // Any overflow but visible and clip makes a box the scroller its sticky content answers to.

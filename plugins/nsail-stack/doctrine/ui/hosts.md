@@ -597,6 +597,9 @@ the surface has after everything else on it: `ns.js` measures it against the scr
 timeline and follows it as that changes. Under the dates and five rows it stops giving way and the
 surface scrolls the rest; on a surface that does not scroll of its own the ceiling is the window's,
 under the app bar (cases).
+**A pinned name covers the today line and the links**, a group's as a task's: over the label
+column at the row's full height, and over the rest of a group's name longer than it, which is
+never cut. Past the name, the lines cross the group's row.
 The caller computes every date: working days, holidays and scheduling are not the timeline's.
 
 **It opens on `Now`**, centred beside the labels, or on `From` when `Now` is null or outside the
