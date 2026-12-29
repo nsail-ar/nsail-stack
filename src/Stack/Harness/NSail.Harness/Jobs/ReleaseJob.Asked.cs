@@ -296,7 +296,8 @@ public sealed partial class ReleaseJob
     // the product's newest on that very commit. What is missing is done — the release's page, the word,
     // the issue's move — and nothing is cut or numbered again. Null with no such tag, and where a workflow
     // publishes. A machine of a worker that ships and that cannot publish here leaves it to one that can: it
-    // refuses nothing, and its outcome says what this machine lacks.
+    // refuses nothing, and its outcome says what this machine lacks — and so does the issue, once, where none
+    // that can took it in the worker's PublishMinutes.
     async Task<JobOutcome?> Unsaid(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login, string dir, CancellationToken ct)
     {
         var worker = ctx.StepOf(Item).Worker;
@@ -304,6 +305,15 @@ public sealed partial class ReleaseJob
         if (cannot is not null && !worker.Ships) return null;
         if (await Stopped(brief, comments, login, dir, ct) is not { } stopped) return null;
         if (cannot is null) return await Finish(brief, stopped.Tag, stopped.Sha, dir, ct);
+        // Past the worker's PublishMinutes since the cut said it started, no machine that can took it: said once on the issue.
+        var marker = Markers.ReleaseStands(stopped.Tag);
+        if (comments.LastOrDefault(c => ctx.Markers.Wrote(c, login) && Markers.ReleaseStartedOf(c.Body) is not null) is { } began
+            && DateTimeOffset.UtcNow - began.At >= worker.PublishWait && !comments.Any(c => ctx.Markers.Says(c, marker, login)))
+        {
+            var said = HarnessTexts.Fill(ctx.Texts.ReleaseStands, ("tag", stopped.Tag), ("sha", stopped.Sha[..Math.Min(8, stopped.Sha.Length)]), ("product", brief.Product),
+                ("minutes", $"{worker.PublishWait.TotalMinutes:0}"), ("cannot", cannot));
+            await ctx.Board.Comment(brief.Issue.Number, $"{said} {ctx.Texts.Signature}\n{marker}");
+        }
         return new JobOutcome($"release #{brief.Issue.Number}: {stopped.Tag} stands at {stopped.Sha[..Math.Min(8, stopped.Sha.Length)]} with nothing said — its page and its word are left to a machine that publishes {brief.Product}'s cut, which this one does not: {cannot}", Idle: true);
     }
 

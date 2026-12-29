@@ -1334,7 +1334,9 @@ the files it leaves.
     release's page where it is missing, says the word and moves the issue; it refuses no tag that is the
     issue's own and numbers no preview twice. A machine of that worker that cannot publish (no registry token)
     leaves it to one that can: it refuses nothing, and its outcome names what the machine lacks (`... stands at
-    {sha} with nothing said — its page and its word are left to a machine that publishes {product}'s cut`). One armed again after it published is never cut again: said once, `hand`.
+    {sha} with nothing said — its page and its word are left to a machine that publishes {product}'s cut`); past
+    the worker's `PublishMinutes` since the cut started with none that can having taken it, the issue says so
+    once (`ReleaseStands`, `harness:release-stands:<tag>`). One armed again after it published is never cut again: said once, `hand`.
   - **Where a workflow cuts** (the worker's `Workflow`), pressing it publishes nothing yet. The job says the
     press on the issue before it presses (`HarnessTexts.ReleaseDispatched`; `harness:release-dispatched`
     with the commit, the version asked of the workflow and the release the product stood at), so a job that

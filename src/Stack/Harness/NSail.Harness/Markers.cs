@@ -409,6 +409,12 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:born-off-line:{head} -->";
     }
 
+    // On a release issue: its tag stands with nothing said, and no machine that publishes its product's cut took it.
+    public static string ReleaseStands(string tag)
+    {
+        return $"<!-- harness:release-stands:{tag} -->";
+    }
+
     // On a release issue that opens a line: nothing was published from its cut, for the story whose fix entered an
     // earlier line since the cut began. Said once per story.
     public static string ReleaseOvertaken(int story)

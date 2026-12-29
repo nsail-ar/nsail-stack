@@ -1035,6 +1035,15 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.InProgress, issue.Stage);
         Assert.Empty(rig.Repo.Dispatched);
 
+        // Past the wait with no machine that can: the issue says so, once.
+        var began = issue.Comments.FindLastIndex(c => Markers.ReleaseStartedOf(c.Body) is not null);
+        issue.Comments[began] = issue.Comments[began] with { At = DateTimeOffset.UtcNow.AddMinutes(-61) };
+        await Publishes(rig, feed);
+        await Publishes(rig, feed);
+        var stands = Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseStands(tag), StringComparison.Ordinal)).Body;
+        Assert.StartsWith($"`{tag}` stands at `{head[..8]}` and this release was never said published", stands);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+
         File.Move(token + ".away", token);
         var outcome = await Publishes(rig, feed);
 
