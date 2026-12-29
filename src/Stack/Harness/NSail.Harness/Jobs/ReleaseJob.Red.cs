@@ -481,6 +481,13 @@ public sealed partial class ReleaseJob
             await w.WriteLineAsync($"no release branch of {p} holds the red's commit: nothing is carried or cut");
             return await Closed("");
         }
+        // A day branch opened before the carry of an earlier line's fix landed does not hold it, and never will:
+        // the red closes on the default branch's green, and the release is cut there by its own job.
+        if (_asked is { } opens && await Lacks(opens, $"origin/{branch}", dir, ct) is { } lacks)
+        {
+            await w.WriteLineAsync($"{branch} does not hold the fix #{lacks.Story} merged into {lacks.Line}: nothing is carried to it or cut from it");
+            return await Closed($"; {branch} does not hold the fix #{lacks.Story} merged into {lacks.Line}, and release #{opens.Issue.Number} is cut from {Repo.DefaultBranch}");
+        }
 
         await Shell.Git(ct, dir, "checkout", "-q", "--detach", "-f", $"origin/{branch}");
         var bas = (await Shell.Git(ct, dir, "merge-base", "HEAD", $"origin/{Repo.DefaultBranch}")).Trim();
@@ -550,7 +557,7 @@ public sealed partial class ReleaseJob
     // was built at, or dispatched when this machine ships nothing.
     async Task<JobOutcome> CutBranch(string p, string product, string? version, string tip, string dir, JobStep step, TextWriter w, string summary, CancellationToken ct)
     {
-        if (await Overtaken(ct) is { } overtaken) return overtaken;
+        if (await Overtaken(tip, dir, ct) is { } overtaken) return overtaken;
         _cut = true;
         if (version is not null) return await Publish(p, product, version, tip, dir, step, w, summary, ct);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry)}");

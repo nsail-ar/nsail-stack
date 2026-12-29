@@ -257,7 +257,7 @@ public sealed class HarnessTexts
     public string ReleaseStamped { get; set; } = "The walk of `{tag}` is done: what shipped in it wears this release's milestone.{kept}";
     public string ReleasePreviewStamped { get; set; } = "The walk of `{tag}`, this preview's cut, is done: what shipped in it and wore no milestone wears `{tag}`'s.";
     // What a release that opens a line says once when a fix entered an earlier line (`{line}`) after its cut began.
-    public string ReleaseOvertaken { get; set; } = "Nothing is published from this cut: #{story} merged a fix into the line {line} since it began, and `{default}` does not hold it. Once its carry lands, or the story wears `no-carry`, this release is cut again from `{default}` and its suite runs there.";
+    public string ReleaseOvertaken { get; set; } = "Nothing is published from this cut: it does not hold the fix #{story} merged into the line {line}. Once `{default}` holds its carry, or the story wears `no-carry`, this release is cut again from `{default}` and its suite runs there.";
     // What a release that opens a line says once of a closed story it waits for: its merge into an earlier line's
     // branch (`{branch}`) is still owed to the default branch.
     public string ReleaseLacks { get; set; } = "This release waits for #{story}, which is closed: its fix merged into `{branch}` and the default branch does not hold it. Only its carry settles that, or `no-carry` on the story: reopened to Ready, the story is carried.";

@@ -613,10 +613,101 @@ public partial class ReleaseIssueTests
         var outcome = await rig.Run(Asked());
         await rig.Run(Asked());
 
-        Assert.StartsWith("release #7 is not published from this cut: #41 merged a fix into 1.0 since it began", outcome.Summary);
+        Assert.Equal("release #7 is not published from this cut: it does not hold the fix #41 merged into 1.0 — cut again from main once that holds its carry", outcome.Summary);
         Assert.Empty(rig.Repo.Dispatched);
         Assert.Equal(Stages.InProgress, issue.Stage);
         Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(41), StringComparison.Ordinal));
+    }
+
+    // A fix of 1.0 merged into its line and carried to the default branch by a commit of `branch`: nothing is owed.
+    static async Task<string> Carried(RedRig rig, string branch = "main")
+    {
+        rig.Board.Add(41, "a fix of 1.0", stage: Stages.Merged, labels: ["area:shop"]);
+        await rig.Write("shop/carried.txt", "fixed\n");
+        var carry = await rig.Commit("app#41: fix(shop): the price (#89)", branch);
+        rig.Repo.Merged.Add(new PrRef(88, "app#41: fix(shop): the price", "story/app-41", DateTimeOffset.UtcNow.AddMinutes(-10), "acme/app", "abc", Line));
+        rig.Repo.Merged.Add(new PrRef(89, "app#41: fix(shop): the price", "story/app-41-carry", DateTimeOffset.UtcNow, "acme/app", carry));
+        rig.Repo.Bodies[89] = Markers.Carried([88]);
+        return carry;
+    }
+
+    // A carry that lands while the suite runs settles the debt, and the commit the suite ran on still lacks the
+    // fix: nothing is published from it, and the next job cuts the head that holds it.
+    [FactOn("linux")]
+    public async Task ACarryThatLandsWhileALaterVersionIsCutKeepsThatCutFromPublishing()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 45);
+        var issue = Issue(rig, "shop/v1.1", scope: 45);
+        var carry = await Carried(rig, "later");
+        await Shell.Git(rig.Seed, "reset", "-q", "--hard", "HEAD~1");
+        var landed = rig.Repo.Merged.Where(pr => pr.Number is 88 or 89).ToList();
+        rig.Repo.Merged.RemoveAll(landed.Contains);
+        rig.Repo.Marking = context =>
+        {
+            if (context.EndsWith("/held", StringComparison.Ordinal) && !rig.Repo.Merged.Contains(landed[0])) rig.Repo.Merged.AddRange(landed);
+        };
+
+        var outcome = await rig.Run(Asked());
+        var early = rig.Repo.Dispatched.Count;
+        await rig.Push(carry, "main");
+        await rig.Run(Asked());
+
+        Assert.Equal("release #7 is not published from this cut: it does not hold the fix #41 merged into 1.0 — cut again from main once that holds its carry", outcome.Summary);
+        Assert.Equal(0, early);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {carry}, version = 1.1.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(41), StringComparison.Ordinal));
+    }
+
+    // The check a cut needs stands green on a commit from before the carry landed: the release is not cut there,
+    // the check is asked for on the head, and its green there cuts it.
+    [FactOn("linux")]
+    public async Task AReleaseIsNotCutWhereItsCheckStoodGreenBeforeTheCarryOfAnEarlierLinesFixLanded()
+    {
+        using var rig = await Rig();
+        var green = await Lands(rig, 45);
+        Issue(rig, "shop/v1.1", scope: 45);
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(green, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var head = await Carried(rig);
+
+        var outcome = await rig.Run(Asked());
+        var early = rig.Repo.Dispatched.Count;
+        rig.Repo.Marks.Add(new StatusMark(head, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        await rig.Run(Asked());
+
+        Assert.Equal($"Integration's suite stands green at {green[..8]}, which does not hold the carry of #41, a fix of 1.0: asked for at {head[..8]} — shop's cut waits for its green", outcome.Summary);
+        Assert.Equal(0, early);
+        Assert.Equal(head, Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration")).Sha);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.1.0 }}"), Assert.Single(rig.Repo.Dispatched));
+    }
+
+    // A day branch opened before the carry landed never holds it: the red's fix is not carried to it and nothing
+    // is cut from it — the red closes on main's green and the release is cut from main, which holds the carry.
+    [FactOn("linux")]
+    public async Task ADayBranchOpenedBeforeTheCarryOfAnEarlierLinesFixLandedIsNotCut()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 45);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        var red = rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
+        var issue = Issue(rig, "shop/v1.1", stage: Stages.InProgress, scope: 45);
+        issue.Children.Add(5);
+        issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
+        await Carried(rig);
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        var head = await rig.Land();
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+        var early = rig.Repo.Dispatched.Count;
+        await rig.Run(Asked());
+
+        Assert.EndsWith("; release/shop/20261222 does not hold the fix #41 merged into 1.0, and release #7 is cut from main — #5 closed", outcome.Summary);
+        Assert.Equal(0, early);
+        Assert.NotNull(red.ClosedAt);
+        Assert.Equal(broken, await rig.Head("release/shop/20261222"));
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.1.0 }}"), Assert.Single(rig.Repo.Dispatched));
     }
 
     // A product that has a line's branch publishes by its release issues alone: the plan says so on every pass,

@@ -150,6 +150,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             }
             at = said.Sha;
         }
+        if (_asked is { } opens && await Behind(opens, p, step.Worker.Needs, at ?? head, head, dir, ct) is { } behind) return behind;
         if (_asked is { Version: not null } named && !Fix && await AlreadyOut(named, p, step, at ?? head, head, dir, ct) is { } already) return already;
         // The claim keeps the fleet's other harnesses off the cut while this one works, renewed while
         // the job lives (a wait for a build turn has no bound); the cut mark, written once the cut
@@ -318,7 +319,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             await w.WriteLineAsync(_unasked);
             return new JobOutcome($"suite green at {head[..8]} — {_unasked}");
         }
-        if (await Overtaken(ct) is { } overtaken) return overtaken;
+        if (await Overtaken(head, dir, ct) is { } overtaken) return overtaken;
         if (version is not null) return await Publish(p, product, version, head, dir, step, w, $"suite green at {head[..8]}", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"suite green at {head[..8]} — this machine cannot ship it and no workflow does: {unpublished}", Failed: true);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {unpublished}");

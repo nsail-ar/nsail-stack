@@ -1048,10 +1048,14 @@ the files it leaves.
     line's branch of the product (`release #N waits for #S: main lacks the fix of 1.3`): the story's carry
     lands, or it wears `no-carry` (*A fix's stories*). The job asks the code host the same under its lock, for
     real and whatever this machine has seen of lines: before anything is cut, where it waits the same way, and
-    again right before the release leaves the machine — its publication, or the press of its workflow. A fix
-    that entered an earlier line since the cut began is not in it: nothing is published from that cut, the
+    again right before the release leaves the machine — its publication, or the press of its workflow. The
+    commit it is cut at must hold the carry of every such fix, too: where the check its cut needs stands green
+    on a commit from before a carry landed, the check is asked for on the default branch's head; a day branch
+    opened before one landed takes no fix of a red and is not cut — the red closes on the default branch's
+    green and the release is cut there. A fix that entered an earlier line since the cut began is not in it,
+    and neither is one whose carry landed while the suite ran: nothing is published from that cut, the
     issue says so once (`ReleaseOvertaken`, `harness:release-overtaken:<n>`) and stays armed, and once the
-    carry lands the release is cut again from the default branch, its suite run there. While an open
+    default branch holds the carry the release is cut again from it, its suite run there. While an open
     milestone of a product names a version past its newest tag — its release issue filed or not — no automatic
     number — the day's cut's, a preview's, a
     red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is

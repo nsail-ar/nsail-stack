@@ -33,6 +33,11 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
         _lines = true;
     }
 
+    // The merges into a line's branch found settled, by their PR, each with its story, that branch and the merge
+    // commit of the carry that settled it on the default branch — none where the harness's word waived it. They
+    // stay so: none is asked for again.
+    public ConcurrentDictionary<int, (int Story, string Line, string? Carry)> Settled { get; } = new();
+
     // Every repository, the default first.
     public IEnumerable<IRepository> All => repositories.OrderBy(r => r.Options.Label is null ? 0 : 1).Select(r => r.Repository);
 

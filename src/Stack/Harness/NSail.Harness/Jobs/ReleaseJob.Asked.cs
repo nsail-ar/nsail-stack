@@ -109,7 +109,7 @@ public sealed partial class ReleaseJob
         {
             return new JobOutcome($"release #{n} waits for #{unpinned}: {Repo.DefaultBranch} does not hold yet the pin that carries its merge", Idle: true);
         }
-        if (await Lacks(brief, ct) is { } lacks) return new JobOutcome($"release #{n} waits for #{lacks.Story}: main lacks the fix of {lacks.Line}", Idle: true);
+        if (await Lacks(brief, null, dir, ct) is { } lacks) return new JobOutcome($"release #{n} waits for #{lacks.Story}: main lacks the fix of {lacks.Line}", Idle: true);
         _asked = brief;
         _before = await LastRelease(p, brief.Prefix, dir, "HEAD", ct);
         return null;
@@ -118,32 +118,57 @@ public sealed partial class ReleaseJob
     // The story that owes the default branch a fix merged into an earlier line of the product, and that line, asked
     // of the code host now, whatever line's work this process has seen (Carries.Debts): a release that opens a line
     // is cut from the default branch, and would publish without that fix. One that wears `no-carry` owes nothing.
-    async Task<(int Story, string Line)?> Lacks(ReleaseBrief release, CancellationToken ct)
+    // `sha`: the commit the release is cut at, which must hold the carry of every such fix a carry settled — the
+    // first it does not hold is answered with that carry's commit.
+    async Task<(int Story, string Line, string? Carry)?> Lacks(ReleaseBrief release, string? sha, string dir, CancellationToken ct)
     {
         if (release.Version is not { } version || !ReleaseVersion.OpensLine(version)) return null;
         var prefix = BranchPrefix(release.Product.ToLowerInvariant());
+        string? Earlier(string branch)
+        {
+            return branch.StartsWith(prefix, StringComparison.Ordinal) && ReleaseVersion.Read(branch[prefix.Length..]) is { } line && ReleaseVersion.LineBefore(line, version) ? ReleaseVersion.LineOf(line) : null;
+        }
         foreach (var (story, branch, _) in await Carries.Debts(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, ct))
         {
-            if (!branch.StartsWith(prefix, StringComparison.Ordinal) || ReleaseVersion.Read(branch[prefix.Length..]) is not { } line || !ReleaseVersion.LineBefore(line, version)) continue;
-            if ((await ctx.Board.Labels(story, ct)).Contains(Labels.NoCarry)) continue;
-            return (story, ReleaseVersion.LineOf(line));
+            if (Earlier(branch) is not { } line || (await ctx.Board.Labels(story, ct)).Contains(Labels.NoCarry)) continue;
+            return (story, line, null);
+        }
+        if (sha is null) return null;
+        foreach (var (story, branch, carry) in ctx.Repos.Settled.Values.OrderBy(s => s.Story))
+        {
+            if (carry is null || Earlier(branch) is not { } line || await Holds(dir, sha, carry)) continue;
+            return (story, line, carry);
         }
         return null;
     }
 
-    // Asked again right before the release leaves this machine: a fix that entered an earlier line since the cut
-    // began is not in what was cut. Nothing is published from it, said once on the issue, which stays armed: the
-    // plan holds it until the carry lands, and it is cut again from the default branch, its suite run there.
-    async Task<JobOutcome?> Overtaken(CancellationToken ct)
+    // The commit chosen for the cut does not hold the carry of a fix of an earlier line: where it is an older green
+    // of the check the cut needs, the check is asked for on the default branch's head; else the next job cuts at a
+    // head that holds it. Null where it holds every carry.
+    async Task<JobOutcome?> Behind(ReleaseBrief release, string p, string? needs, string cut, string head, string dir, CancellationToken ct)
     {
-        if (_asked is not { } release || await Lacks(release, ct) is not { } lacks) return null;
+        if (await Lacks(release, cut, dir, ct) is not { Carry: not null } behind) return null;
+        var n = release.Issue.Number;
+        if (needs is null || cut == head) return new JobOutcome($"release #{n} is not cut at {cut[..8]}, which does not hold the carry of #{behind.Story}, a fix of {behind.Line}: cut at the next head that does", Idle: true);
+        var check = needs.ToLowerInvariant();
+        if (!ReleaseIssues.Asked(await Repo.Statuses(ct: ct), check)) await Repo.SetStatus(head, Markers.AskedContext(check), "success", $"release #{n} asks for {needs}'s suite", ct);
+        return new JobOutcome($"{needs}'s suite stands green at {cut[..8]}, which does not hold the carry of #{behind.Story}, a fix of {behind.Line}: asked for at {head[..8]} — {p}'s cut waits for its green", Idle: true);
+    }
+
+    // Asked again right before the release leaves this machine, of the commit it is cut at: a fix that entered an
+    // earlier line since the cut began is not in what was cut, and neither is one whose carry landed after that
+    // commit. Nothing is published from it, said once on the issue, which stays armed: the plan holds it until the
+    // carry lands, and it is cut again from the default branch, its suite run there.
+    async Task<JobOutcome?> Overtaken(string sha, string dir, CancellationToken ct)
+    {
+        if (_asked is not { } release || await Lacks(release, sha, dir, ct) is not { } lacks) return null;
         var n = release.Issue.Number;
         var marker = Markers.ReleaseOvertaken(lacks.Story);
         if (!await SaidOnIssue(n, marker, ct))
         {
             await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseOvertaken, ("story", lacks.Story), ("line", lacks.Line), ("default", Repo.DefaultBranch))} {ctx.Texts.Signature}\n{marker}");
         }
-        return new JobOutcome($"release #{n} is not published from this cut: #{lacks.Story} merged a fix into {lacks.Line} since it began, and main lacks it — cut again from main once its carry lands");
+        return new JobOutcome($"release #{n} is not published from this cut: it does not hold the fix #{lacks.Story} merged into {lacks.Line} — cut again from {Repo.DefaultBranch} once that holds its carry");
     }
 
     // The release issue a red hangs from, for the job that takes the red on: the one of the product that

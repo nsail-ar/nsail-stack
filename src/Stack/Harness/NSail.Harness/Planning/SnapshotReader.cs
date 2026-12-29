@@ -572,9 +572,6 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return result;
     }
 
-    // The merges into a line's branch that nothing settled, which stay settled once found so.
-    readonly HashSet<int> _carried = [];
-
     // The stories whose merge into a line's branch the default branch is still owed (Carries.Debts), each with
     // that branch, whatever became of the story: the debt is the merge's, and a story closed, split or landed
     // still owes it. One that wears `no-carry` owes nothing. Lines are cut only where release issues are: with
@@ -585,12 +582,15 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || lineBranches.Count == 0) return owes;
         repos.Lines();
         var open = issues.ToDictionary(i => i.Number);
-        foreach (var (story, line, owed) in await Jobs.Carries.Debts(repos, board, _markers, options.Names(), ct, _carried))
+        foreach (var (story, line, owed) in await Jobs.Carries.Debts(repos, board, _markers, options.Names(), ct))
         {
             if (open.TryGetValue(story, out var issue) ? issue.Has(Labels.NoCarry) : (await board.Labels(story, ct)).Contains(Labels.NoCarry))
             {
                 // On a closed story the label is the last word: nothing lands it, and nothing is carried.
-                if (issue is null) _carried.UnionWith(owed.Select(pr => pr.Number));
+                if (issue is null)
+                {
+                    foreach (var pr in owed) repos.Settled.TryAdd(pr.Number, (story, line, null));
+                }
                 continue;
             }
             owes[story] = line;
