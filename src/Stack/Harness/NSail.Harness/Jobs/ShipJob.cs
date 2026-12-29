@@ -212,7 +212,9 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
 
     // The previews of the product no walk has stamped and whose cut the tag holds: a preview wears no
     // milestone and its cut numbers it, so the commit it published at is what ties it to a tag — or, for
-    // one a workflow cuts that has not said it published yet, the commit it pressed the workflow at.
+    // one a workflow cuts that has not said it published yet, the commit it pressed the workflow at. One a
+    // machine cuts says nothing between the start of its cut and its word: the tag that stands on the commit it
+    // said its cut started at is that cut (ReleaseJob.Unsaid), whose word the release job says when it finds it.
     async Task<IReadOnlyList<int>> Previews(string tag, string p, IReadOnlyList<Issue> open, string dir, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return [];
@@ -225,10 +227,28 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             if (said.Any(c => ctx.Markers.Says(c, Markers.ReleaseStamped, login))) continue;
             var cut = said.Where(c => ctx.Markers.Says(c, Markers.ReleasePublished, login)).Select(c => Markers.ReleaseCutOf(c.Body)).LastOrDefault(sha => sha is not null)
                 ?? ReleaseDispatch.Last(said, ctx.Markers, login)?.Sha;
-            if (cut is null) continue;
+            if (cut is null)
+            {
+                if (ctx.StepOf(Item).Worker.Ships && await StartedAt(said, login, tag, dir, ct)) previews.Add(issue.Number);
+                continue;
+            }
             if ((await Shell.Run("git", ["merge-base", "--is-ancestor", cut, tag], dir)).ExitCode == 0) previews.Add(issue.Number);
         }
         return previews;
+    }
+
+    // Whether the tag stands on a commit the issue said its cut started at, since it last closed with nothing published.
+    async Task<bool> StartedAt(IReadOnlyList<Board.StoryComment> said, string login, string tag, string dir, CancellationToken ct)
+    {
+        var started = new List<string>();
+        foreach (var c in said.Where(c => ctx.Markers.Wrote(c, login)))
+        {
+            if (ctx.Markers.Says(c, Markers.ReleaseNothingNew, login)) started.Clear();
+            else if (Markers.ReleaseStartedOf(c.Body) is { } at) started.Add(at);
+        }
+        if (started.Count == 0) return false;
+        var tip = await Shell.Run("git", ["rev-parse", "--verify", "-q", $"{tag}^{{commit}}"], dir, ct: ct, stdoutOnly: true);
+        return tip.ExitCode == 0 && tip.Output.Trim() is { Length: > 0 } stood && started.Any(sha => stood.StartsWith(sha, StringComparison.Ordinal));
     }
 
     async Task<bool> Holds(PrRef pr, string tag, string log, string dir, CancellationToken ct)

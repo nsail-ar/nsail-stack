@@ -61,7 +61,7 @@ public sealed class ShipTests : IDisposable
     DevJobRunTests.FileRepository? _repo;
 
     async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null,
-        bool releases = false, Action<MemoryBoard>? arrange = null, bool lined = false)
+        bool releases = false, Action<MemoryBoard>? arrange = null, bool lined = false, bool ships = false)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -88,7 +88,7 @@ public sealed class ShipTests : IDisposable
             Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", BranchPrefix = "stack", Label = "area:stack" }],
             Workers =
             {
-                ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" },
+                ["release-shop"] = ships ? new WorkerOptions { Type = "Release", Product = "Shop", Image = new ImageOptions() } : new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" },
                 ["release-clinic"] = new WorkerOptions { Type = "Release", Product = "Clinic", Workflow = "release-clinic.yml", Enabled = clinicHere },
             },
         };
@@ -307,6 +307,31 @@ public sealed class ShipTests : IDisposable
         Assert.Equal("shop/v1.1.0", Markers.ReleaseTagOf(board.Cards[9].Comments[1].Body));
         Assert.Contains(Markers.ReleaseStamped, board.Cards[9].Comments[1].Body);
         Assert.Single(board.Cards[10].Comments);
+    }
+
+    // A machine's own cut died between the release's page and its word: the tag is walked with the preview still
+    // In-Progress and nothing said but that its cut started. The tag stands on that commit, so the walk tells the
+    // preview, and once the release job says its word it closes with what shipped in it.
+    [Fact]
+    public async Task APreviewWhoseCutDiedBeforeItsWordIsToldTheWalkOfTheTagThatStandsWhereItStarted()
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, releases: true, ships: true, arrange: b =>
+        {
+            b.Add(9, "Shop, as it is", stage: Stages.InProgress, labels: ["release", "area:shop"])
+                .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Cutting.\n{Markers.ReleaseStarted(_cut)}", "harness"));
+            b.Add(10, "Shop, started elsewhere", stage: Stages.InProgress, labels: ["release", "area:shop"])
+                .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Cutting.\n{Markers.ReleaseStarted(new string('1', 40))}", "harness"));
+        });
+
+        Assert.Equal("shop/v1.1.0", Markers.ReleaseTagOf(board.Cards[9].Comments[1].Body));
+        Assert.Contains(Markers.ReleaseStamped, board.Cards[9].Comments[1].Body);
+        Assert.Single(board.Cards[10].Comments);
+
+        board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(_cut)}\n{Markers.ReleaseTag("shop/v1.1.0")}", "harness"));
+        board.Cards[9].Stage = Stages.Qa;
+        board.Cards[7].ClosedAt = DateTimeOffset.UtcNow;
+
+        Assert.True(await ReleaseIssueTests.Closes(board, 9));
     }
 
     // A preview wears no milestone and its cut numbers it: the commit it said it published at ties it to

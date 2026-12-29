@@ -1324,7 +1324,8 @@ the files it leaves.
     the issue closes: what says the tag was walked is the walk's word on the issue
     (`HarnessTexts.ReleaseStamped`, `harness:release-stamped`), said once with the tag and that milestone. Any other cut — the day's, a preview's — stamps the milestone
     titled as its tag, closed once walked; a preview whose cut the tag holds — the commit it published at, or
-    pressed its workflow at — is told the walk and
+    pressed its workflow at; for one a machine cuts that died before its word, the tag standing on the commit it
+    said its cut started at — is told the walk and
     the tag (`HarnessTexts.ReleasePreviewStamped`, `harness:release-tag`), and waits for the stories that wear
     that milestone. A story fixed on a line wears its fix's milestone, and these rules keep it there: the walk
     of a later version, which names it by its carry, stamps nothing over it; one that holds the carry and is
