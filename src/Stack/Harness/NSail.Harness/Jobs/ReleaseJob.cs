@@ -215,9 +215,9 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         // A fix is cut at the tip of its line's branch, whatever the default branch holds.
         if (Fix)
         {
-            _line = await LineOn(Workspace, ctx.Options, product, _asked!.Version!, dir, ct) ?? throw new InvalidOperationException($"{p} has no branch for the line of {_asked.Version}, and no tag to make it at");
-            head = await Shell.Git(ct, dir, "rev-parse", $"refs/remotes/origin/{_line}^{{commit}}");
-            ctx.Repos.Lines();
+            var line = await LineAt(ctx.Options, product, _asked!.Version!, dir, ct) ?? throw new InvalidOperationException($"{p} has no branch for the line of {_asked.Version}, and no tag to make it at");
+            (_line, head, _lineThere) = line;
+            if (_lineThere) ctx.Repos.Lines();
             if (await Astray(_asked, head, dir, ct) is { } astray) return await Refused(_asked, astray, await ctx.Board.Comments(_asked.Issue.Number, ct), await Repo.Login(ct));
         }
         var marks = await Repo.Statuses(ct: ct);
@@ -296,6 +296,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
 
         if (Fix && step.Worker.Needs is { } on && await CheckOnLine(product, on, head, dir, version, w, logPath, ct) is { } held) return held;
+        // The line's branch is made only now, with nothing left that refuses the fix: a product that has one
+        // publishes by its release issues alone from then on.
+        if (Fix && !_lineThere)
+        {
+            await OpenLine(Workspace, _line!, head, dir, ct);
+            ctx.Repos.Lines();
+        }
         if (check)
         {
             // A head already found green has nothing new to say: a red story it still cannot close
@@ -839,13 +846,22 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     // line's newest tag. Null: the line has neither, and nothing says where its branch would stand.
     internal static async Task<string?> LineOn(Workspace workspace, HarnessOptions options, string product, string version, string dir, CancellationToken ct)
     {
+        if (await LineAt(options, product, version, dir, ct) is not { } line) return null;
+        if (!line.There) await OpenLine(workspace, line.Branch, line.Sha, dir, ct);
+        return line.Branch;
+    }
+
+    // Where the line's branch stands, or would: its tip as the checkout's remote refs hold it (`There`), else the
+    // commit of the line's newest tag. Nothing is pushed. Null: the line has neither.
+    internal static async Task<(string Branch, string Sha, bool There)?> LineAt(HarnessOptions options, string product, string version, string dir, CancellationToken ct)
+    {
         var branch = LineBranch(product.ToLowerInvariant(), version);
-        if ((await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir)).ExitCode == 0) return branch;
+        var tip = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}^{{commit}}"], dir, ct: ct, stdoutOnly: true);
+        if (tip.ExitCode == 0) return (branch, tip.Output.Trim(), true);
         var prefix = TagPrefixOf(options, product);
         var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{prefix}v{ReleaseVersion.LineOf(version)}.*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (ReleaseVersion.Last(prefix, tags) is not { } newest) return null;
-        await OpenLine(workspace, branch, (await Shell.GitOut(ct, dir, "rev-parse", $"refs/tags/{newest}^{{commit}}")).Trim(), dir, ct);
-        return branch;
+        return (branch, (await Shell.GitOut(ct, dir, "rev-parse", $"refs/tags/{newest}^{{commit}}")).Trim(), false);
     }
 
     // The line's branch pushed at the commit where the remote has none; one already there stands where it is.

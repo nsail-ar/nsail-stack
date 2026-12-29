@@ -39,8 +39,10 @@ public sealed partial class ReleaseJob
     // (LineBranch), never from the default one.
     bool Fix => _asked?.Version is { } version && !ReleaseVersion.OpensLine(version);
 
-    // The line's branch a fix is cut from, once its cut began.
+    // The line's branch a fix is cut from, once its cut began, and whether the remote has it: one that is
+    // missing is made at the line's newest tag once nothing refuses the fix.
     string? _line;
+    bool _lineThere;
 
     // The release a cut follows. A fix follows its line's newest tag under it. Any other cut follows the
     // product's newest published release that is no fix on a line's branch the cut's head does not hold: such a

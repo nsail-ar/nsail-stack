@@ -92,6 +92,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // Each product's newest published version (`X.Y.Z`), where the read holds one.
     public IReadOnlyDictionary<string, string> Newest { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+    // The lines' branches of the default repository as the code host lists them (BoardSnapshot.LineBranches).
+    public IReadOnlyList<string> LineBranches { get; init; } = [];
+
     // The stories whose fix merged into a line's branch and is still owed to the default one, each with that
     // branch (BoardSnapshot.OwesMain).
     public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
@@ -558,6 +561,14 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var due = new Dictionary<string, Issue>();
         var notes = new List<string>();
         if (label is null) return (due, notes);
+        foreach (var product in Prefixes.Keys.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            var start = ReleaseJob.BranchPrefix(product.ToLowerInvariant());
+            if (LineBranches.Where(b => b.StartsWith(start, StringComparison.Ordinal)).ToList() is { Count: > 0 } lines)
+            {
+                notes.Add($"{product} has a line's branch ({string.Join(", ", lines.Select(l => $"`{l}`"))}): only a release issue that names its version publishes {product} — the day's cut, a red's cut and a preview publish nothing");
+            }
+        }
         foreach (var milestone in Milestones.Where(m => m.Open).OrderBy(m => m.Number))
         {
             if (VersionOf(milestone) is { } named && !Labelled(named.Product) && !Wearing[milestone.Number].Any(IsRelease) && !Passed(named.Product, named.Version))

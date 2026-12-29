@@ -667,6 +667,7 @@ public partial class ReleaseIssueTests
         var options = Scheduleless(label: true, check: true);
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
+            ["Branches"] = _ => Task.FromResult<IReadOnlyList<string>>([]),
             ["get_Name"] = _ => "acme/app",
             ["get_DefaultBranch"] = _ => "main",
             ["RunningWorkflows"] = _ => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()),
@@ -804,6 +805,7 @@ public partial class ReleaseIssueTests
         var options = Scheduleless(label: true, check: true);
         var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
+            ["Branches"] = _ => Task.FromResult<IReadOnlyList<string>>([]),
             ["get_Name"] = _ => "acme/app",
             ["Login"] = _ => Task.FromResult("harness"),
             ["Holds"] = args =>
@@ -842,6 +844,7 @@ public partial class ReleaseIssueTests
         var options = Scheduleless(label: true, check: true);
         var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
+            ["Branches"] = _ => Task.FromResult<IReadOnlyList<string>>([]),
             ["get_Name"] = _ => "acme/app",
             ["LatestRelease"] = a =>
             {

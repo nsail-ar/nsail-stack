@@ -225,16 +225,15 @@ public partial class ReleaseIssueTests
         Assert.Single(rig.Repo.Dispatched);
     }
 
-    // A line cut before lines had branches gets one at the line's newest tag. A story of the fix whose work merged on
-    // main alone, or in another repository, is not in that branch: the fix is not cut without it, nothing runs, and the
-    // release waits for a hand with the story named.
+    // A line cut before lines had branches gets one at the line's newest tag, from a fix nothing refuses. A story of
+    // the fix whose work merged on main alone, or in another repository, is not in what that branch would hold: the
+    // fix is not cut without it, nothing runs, no branch is made, and the release waits for a hand with the story named.
     [TheoryOn("linux")]
     [InlineData("acme/app", "`release/shop/1.0` does not hold the work of #41 (merged: `main`), which is in this release's scope")]
     [InlineData("acme/lib", "`release/shop/1.0` does not hold the work of #41 (merged: acme/lib), which is in this release's scope")]
     public async Task AFixWhoseStoryIsNotOnItsLineIsNotCutAndWaitsForAHand(string repo, string why)
     {
         using var rig = await Rig();
-        var first = (await rig.Head("main"))!;
         if (repo == "acme/app") await Lands(rig, 41);
         else
         {
@@ -247,7 +246,8 @@ public partial class ReleaseIssueTests
         await rig.Run(Asked());
 
         Assert.True(outcome.Failed);
-        Assert.Equal(first, await rig.Head(Line));
+        Assert.Null(await rig.Head(Line));
+        Assert.False(rig.Ctx.Repos.Lined);
         Assert.Contains(why, Assert.Single(issue.Comments).Body);
         Assert.Contains(Labels.Hand, issue.Labels);
         Assert.Equal(issue.Milestone, rig.Board.Cards[41].Milestone);
@@ -489,6 +489,17 @@ public partial class ReleaseIssueTests
         Assert.Equal(cut, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
         Assert.Equal(!cut, plan.Notes.Any(n => n.EndsWith(" waits for #3", StringComparison.Ordinal)));
         Assert.DoesNotContain(plan.Notes, n => n.Contains("never had the line", StringComparison.Ordinal));
+    }
+
+    // A product that has a line's branch publishes by its release issues alone: the plan says so on every pass,
+    // with the branch, and of no product that has none.
+    [Fact]
+    public void AProductThatHasALinesBranchIsSaidInThePlanWithTheBranch()
+    {
+        var plan = Plan(new Fixture().Story(3, "Ready", "area:shop").Branch("release/shop/1.3").Branch("release/shop/1.4").Branch("release/pos/2.0"));
+
+        Assert.Contains("Shop has a line's branch (`release/shop/1.3`, `release/shop/1.4`): only a release issue that names its version publishes Shop — the day's cut, a red's cut and a preview publish nothing", plan.Notes);
+        Assert.Single(plan.Notes, n => n.Contains("has a line's branch", StringComparison.Ordinal));
     }
 
     // What QA finds in a fix hangs from its release issue. Wearing the fix's milestone it is the fix's scope and holds

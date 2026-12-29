@@ -370,6 +370,7 @@ public static class WorkerPlanner
         {
             Newest = NewestReleases(board, prefixes),
             NewestOfLine = NewestOfLines(board, prefixes),
+            LineBranches = board.LineBranches,
             OwesMain = board.OwesMain,
             Above = board.Above,
             Worn = board.WornAbove,

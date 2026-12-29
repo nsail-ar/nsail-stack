@@ -62,6 +62,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Milestones = milestones,
             NewestVersions = newest,
             Lines = await ReadLines(releases, milestones, newest, ct),
+            LineBranches = await ReadLineBranches(ct),
             HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct, flight.ShipTags, givenUp, issues, stamped),
             WalksGivenUp = givenUp,
@@ -285,6 +286,19 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     internal IReadOnlyDictionary<int, int> StampedIn(IReadOnlySet<int> stamped)
     {
         return stamped.Where(n => _stamped.GetValueOrDefault(n).Milestone is not null).ToDictionary(n => n, n => _stamped[n].Milestone!.Value);
+    }
+
+    (DateTimeOffset At, IReadOnlyList<string> Names)? _lineBranches;
+
+    // The lines' branches of the default repository, read only where an issue may be a release and listed again
+    // as the milestones are: a product that has one publishes by its release issues alone, which the plan says.
+    internal async Task<IReadOnlyList<string>> ReadLineBranches(CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || Prefixes().Count == 0) return [];
+        if (_lineBranches is { } listed && DateTimeOffset.UtcNow - listed.At < TimeSpan.FromMinutes(options.Board.MilestonesMinutes)) return listed.Names;
+        IReadOnlyList<string> names = [.. (await repos.Default.Branches("release/", ct)).Where(Jobs.ReleaseJob.IsLineBranch).Order(StringComparer.Ordinal)];
+        _lineBranches = (DateTimeOffset.UtcNow, names);
+        return names;
     }
 
     (DateTimeOffset At, IReadOnlyList<Milestone> Open)? _milestones;

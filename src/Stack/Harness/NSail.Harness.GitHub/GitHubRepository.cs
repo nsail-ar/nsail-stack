@@ -650,6 +650,18 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         return written.GetProperty("commit").GetProperty("sha").GetString()!;
     }
 
+    public async Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
+    {
+        try
+        {
+            return [.. (await gh.GetAll($"repos/{repo}/git/matching-refs/heads/{prefix}", ct: ct)).Select(r => (r.GetProperty("ref").GetString() ?? "")["refs/heads/".Length..])];
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return [];
+        }
+    }
+
     public async Task<string?> NewestTag(string prefix, CancellationToken ct = default)
     {
         // The query matches anywhere in the name: the prefix is checked here.

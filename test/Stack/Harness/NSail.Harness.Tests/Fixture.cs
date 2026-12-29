@@ -36,6 +36,14 @@ sealed class Fixture
     readonly HashSet<int> _waived = [];
     readonly List<string> _givenUp = [];
     readonly Dictionary<string, string> _lines = [];
+    readonly List<string> _lineBranches = [];
+
+    // The repository has this line's branch.
+    public Fixture Branch(string name)
+    {
+        _lineBranches.Add(name);
+        return this;
+    }
     readonly List<Milestone> _milestones = [];
     readonly HashSet<int> _stamped = [];
     readonly Dictionary<int, string> _stampedTags = [];
@@ -279,6 +287,7 @@ sealed class Fixture
             StampedTags = _stampedTags,
             WornAbove = _wornAbove,
             Lines = _lines,
+            LineBranches = _lineBranches,
             Milestones = _milestones,
             Published = _published,
             OwesMain = _owesMain,

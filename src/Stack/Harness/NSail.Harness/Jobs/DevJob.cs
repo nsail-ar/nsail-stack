@@ -118,6 +118,12 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // A fix of a line is built on the line's branch, made at the line's newest tag where a line cut before
         // has none: with neither on the remote there is nowhere to build it.
         var patch = await PatchOf(n, labels, ct);
+        // The line's branch is made only for a fix that has its release issue: the pass files it for the milestone.
+        if (patch is { Release: null } && await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct) is not { There: true })
+        {
+            await board.RemoveLabel(n, Labels.Claimed);
+            return new JobOutcome($"waits for the release issue of {patch.Version}: {patch.Branch} is made once its milestone has it", Idle: true);
+        }
         if (patch is not null && await ReleaseJob.LineOn(ctx.Workspace, ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct) is null)
         {
             await board.RemoveLabel(n, Labels.Claimed);

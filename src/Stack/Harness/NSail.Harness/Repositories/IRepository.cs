@@ -114,6 +114,9 @@ public interface IRepository
     // sha back. A branch of that name already there is refused, never moved.
     Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default);
 
+    // The branches whose name starts with the prefix.
+    Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default);
+
     // The newest tag whose name starts with the prefix, by its commit's date; null with none.
     Task<string?> NewestTag(string prefix, CancellationToken ct = default);
 

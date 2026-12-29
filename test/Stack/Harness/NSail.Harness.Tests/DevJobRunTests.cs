@@ -222,6 +222,12 @@ public partial class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
+        public async Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
+        {
+            if (!Directory.Exists(remote)) return [];
+            return [.. (await Shell.Git(remote, "for-each-ref", "--format=%(refname:short)", $"refs/heads/{prefix}")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        }
+
         // The newest tag the code host answers with, whatever prefix is asked for.
         public string? Newest { get; set; }
 
@@ -938,6 +944,26 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("Opened", outcome.Event);
         Assert.Null(Assert.Single(Repo.Onto));
         Assert.Null(await RemoteHead("release/acme/1.3"));
+    }
+
+    // A line's branch switches its product to release issues alone: it is made for a fix that has its release issue,
+    // which the pass files for the milestone, and a story taken before that waits with nothing pushed.
+    [Fact]
+    public async Task AStoryOfAFixWhoseReleaseIssueIsNotFiledYetWaitsAndNoBranchIsMade()
+    {
+        var (board, first) = await UnderARelease("1.3.1", branch: false);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "tag", "acme/v1.3.0", first);
+        await Shell.Git(seed, "push", "-q", "origin", "acme/v1.3.0");
+        board.Cards.Remove(7);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("waits for the release issue of 1.3.1: release/acme/1.3 is made once its milestone has it", outcome.Summary);
+        Assert.Equal(0, seat.Runs);
+        Assert.Null(await RemoteHead("release/acme/1.3"));
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
     }
 
     [Fact]

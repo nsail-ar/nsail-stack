@@ -1126,7 +1126,9 @@ the files it leaves.
     finished by the next one; a push that fails is said on the issue once (`LineNotOpened`,
     `harness:line-not-opened`), the release published all the same. Pressing a workflow opens none — the
     version is not there yet, and may never be. A line with a version and no branch gets one at the line's newest tag
-    (`{prefix}vX.Y.*`) when the first story of a fix of that line is taken, or the fix is cut.
+    (`{prefix}vX.Y.*`) when the first story of a fix of that line is taken — of a fix that has its release
+    issue: a story taken before the pass filed it waits, and nothing is pushed —, or when the fix is cut, once
+    nothing refuses it: a fix that is refused leaves no branch behind.
   - **A fix's stories.** A story a fix's milestone places (*The release of a story*) is built on its line's branch: its voyage starts from that
     branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
     own even where main's gate found the same red: neither the gate, nor the builder's guards, nor a round that
@@ -1201,7 +1203,9 @@ the files it leaves.
     Once a product has a line's branch, only a release issue that names its version publishes it. A cut no
     version was asked for — the day's cut, a red's cut of its day's branch, the last green sent after a red —
     still runs its suite and mends its red, and publishes nothing, numbers nothing and presses no workflow; its
-    outcome says so (`nothing is published: {Product} has a line's branch ...`). An issue with no version, a
+    outcome says so (`nothing is published: {Product} has a line's branch ...`), and the plan's notes say it on
+    every pass with the branches, as the code host lists them (`{Product} has a line's branch (...): only a
+    release issue that names its version publishes {Product} ...`). An issue with no version, a
     preview, is not cut there either: said once, `hand`. What main holds is released by an issue that names
     its version, which waits for the fixes main still lacks.
   - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to

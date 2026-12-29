@@ -125,6 +125,10 @@ public sealed record BoardSnapshot(
     // goes on to the ones after them, whose walk ends theirs too.
     public IReadOnlyList<string> WalksGivenUp { get; init; } = [];
 
+    // The lines' branches of the default repository (`release/{product}/{X.Y}`), as the code host lists them
+    // (SnapshotReader.ReadLineBranches).
+    public IReadOnlyList<string> LineBranches { get; init; } = [];
+
     // The stories not yet landed whose fix merged into a line's branch and is still owed to the default one, each
     // with that branch (SnapshotReader.ReadOwesMain): its builder's next voyage is the carry.
     public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
