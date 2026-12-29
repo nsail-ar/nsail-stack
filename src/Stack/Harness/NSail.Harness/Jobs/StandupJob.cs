@@ -274,12 +274,13 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return new StandupMilestones(said, others);
     }
 
-    // When a milestone is due, as the mail says it: its day and how far today is from it, both read in
-    // the mail's zone. `Days`: under zero once it is late; null with no date.
+    // When a milestone is due, as the mail says it: its day and how far today is from it. The day is
+    // the date as the board keeps it, a moment in UTC that stands for a date, never moved to the mail's zone;
+    // today is the mail's zone's. `Days`: under zero once it is late; null with no date.
     internal static (string Said, int? Days) Due(DateTimeOffset? due, DateTimeOffset now, TimeZoneInfo zone)
     {
         if (due is not { } at) return ("sin fecha", null);
-        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
+        var day = DateOnly.FromDateTime(at.UtcDateTime);
         var days = day.DayNumber - DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime).DayNumber;
         var far = days switch
         {
