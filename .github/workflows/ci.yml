@@ -283,7 +283,9 @@ jobs:
       # held on its red tests (`harness:pin:held:`): a story is built on its branch, and closing it
       # here would delete that branch under the story's PR. Nothing is offered then, and the Harness,
       # which reads the story, offers the newest version when that bump is settled. A bump that only
-      # waits for its window is superseded.
+      # waits for its window is superseded - unless its branch holds more than its own commit: a
+      # story's PR merged there, which closing it here would drop. When that bump gives way the Harness
+      # cuts the newer one's branch at its head.
       - name: Bump the monorepo
         env:
           VERSION: ${{ needs.build.outputs.released }}
@@ -360,6 +362,10 @@ jobs:
             HEAD=$(gh pr view "$number" -R nsail-ar/nsail --json headRefOid --jq .headRefOid)
             if [ "$(grep -o "harness:gate:\(whole\|lapsed\):$HEAD" <<< "$SAID" | tail -1 | cut -d: -f3)" = whole ]; then
               echo "the bump to $version (#$number) stands green - it lands by itself, and the Harness offers the newest version after it"; exit 0
+            fi
+            COMMITS=$(gh api "repos/nsail-ar/nsail/pulls/$number" --jq .commits)
+            if [ "$COMMITS" -gt 1 ]; then
+              echo "the bump to $version (#$number) holds work merged into its branch - the Harness offers the newest version on top of it"; exit 0
             fi
           done <<< "$OPEN"
           if ! grep -q " $VERSION\$" <<< "$OPEN"; then

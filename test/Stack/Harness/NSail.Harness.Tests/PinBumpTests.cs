@@ -875,9 +875,24 @@ public partial class PinBumpTests
     // The default repository as an offer reaches it: main's pin, and no commit of main that moved it since.
     sealed class OfferHome(string mainPin) : DevJobRunTests.FileRepository("unused"), IRepository
     {
+        // The pin's file at a commit, when it is not the default branch's.
+        public Dictionary<string, string> Files { get; } = [];
+
         public override Task<string?> FileAt(string path, string reference, CancellationToken ct = default)
         {
-            return Task.FromResult<string?>(string.Format(System.Globalization.CultureInfo.InvariantCulture, Pin, mainPin));
+            return Task.FromResult<string?>(Files.GetValueOrDefault(reference, string.Format(System.Globalization.CultureInfo.InvariantCulture, Pin, mainPin)));
+        }
+
+        // How many commits an open PR's branch holds, its pin's alone when none is given; and the head a PR's
+        // branch moves to once it was read.
+        public Dictionary<int, int> Commits { get; } = [];
+        public Dictionary<int, string> MovesTo { get; } = [];
+
+        public override async Task<PullRequest> Pr(int number, CancellationToken ct = default)
+        {
+            var pr = await base.Pr(number, ct) with { HeadSha = Heads.GetValueOrDefault(number, Sha), Commits = Commits.GetValueOrDefault(number, 1) };
+            if (MovesTo.Remove(number, out var moved)) Heads[number] = moved;
+            return pr;
         }
 
         public new Task<IReadOnlyList<Merge>> Changes(string path, DateTimeOffset since, CancellationToken ct = default)
@@ -1211,6 +1226,99 @@ public partial class PinBumpTests
 
         Assert.Equal(based, Assert.Single(bumps).Based);
         Assert.Equal(orphan ? [(4900, "acme/stack")] : [], orphans);
+    }
+
+    const string Fixed = "<Project><PropertyGroup><NSailStackVersion>{0}</NSailStackVersion><Fixed /></PropertyGroup></Project>";
+
+    static string At(string file, string version)
+    {
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture, file, version);
+    }
+
+    // What a story's PR merged into a pin's branch goes with the pin that supersedes it: the new branch is cut at
+    // the older one's head, the pin's commit on top, and its PR says where it starts. A pin whose branch holds its
+    // own commit alone is superseded from the default branch. The pass's offer and a release's alike.
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    public async Task ThePinThatSupersedesCarriesWhatWasMergedIntoTheOlderPinsBranch(int commits, bool release)
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660", open: Pr);
+        home.Commits[Pr] = commits;
+        home.Files[Sha] = At(Fixed, Version);
+
+        if (release) await PinOffers.Open(repos, stack, "0.1.1660", null, AsARelease(repos), new HarnessTexts(), "nsail", CancellationToken.None);
+        else await Keep(repos, OpenPin(held: 77), new HashSet<string>());
+
+        var carried = commits > 1;
+        Assert.Equal(("stack/v0.1.1660", "Directory.Build.props", At(carried ? Fixed : Pin, "0.1.1660")), Assert.Single(home.Committed));
+        Assert.Equal(carried ? Sha : null, home.CutAt.GetValueOrDefault("stack/v0.1.1660"));
+        Assert.Equal(carried, Assert.Single(home.Opened).Body.Contains($"It starts at `stack/v{Version}` (#{Pr}) and carries what was merged there.", StringComparison.Ordinal));
+        Assert.Equal(Pr, Assert.Single(home.Closed).Pr);
+        Assert.Empty(home.Said);
+    }
+
+    // With several older pins open the new one starts at the newest that holds merged work. One whose branch holds
+    // its own commit alone is closed with it; another that holds merged work stays open and is told, never closed
+    // over work the new pin does not carry.
+    [Fact]
+    public async Task OfSeveralOlderPinsTheNewestWithMergedWorkIsCarriedAndAnotherWithWorkStaysOpen()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", null);
+        (int Number, string Version, int Commits, string Head)[] older = [(4801, "0.1.1653", 2, "a1a1a1a1"), (4802, "0.1.1657", 3, "b2b2b2b2"), (4803, "0.1.1658", 1, "c3c3c3c3")];
+        foreach (var o in older)
+        {
+            home.Open.Add(new PrRef(o.Number, $"stack: v{o.Version}", $"stack/v{o.Version}", null, "acme/app"));
+            home.Commits[o.Number] = o.Commits;
+            home.Heads[o.Number] = o.Head;
+            home.Files[o.Head] = At(Fixed, o.Version);
+        }
+
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", null, _ => Task.FromResult<string?>(null), new HarnessTexts(), "nsail", CancellationToken.None);
+
+        Assert.Equal("opened PR #101: the pin from 0.1.1650 to 0.1.1660, on what was merged into stack/v0.1.1657 (#4802); #4801 stays open, its merged work not carried", offer.Said);
+        Assert.Equal("b2b2b2b2", home.CutAt["stack/v0.1.1660"]);
+        Assert.Equal([4802, 4803], home.Closed.Select(c => c.Pr).Order());
+        Assert.Equal([4801], home.Open.Select(p => p.Number));
+        var told = Assert.Single(home.Said);
+        Assert.Equal(4801, told.Pr);
+        Assert.StartsWith("The pin to `v0.1.1660` (#101) does not carry what was merged here: this PR stays open.", told.Body);
+    }
+
+    // A merge into the older pin's branch while the new one was being opened is not in it: that PR stays open.
+    [Fact]
+    public async Task AnOlderPinWhoseBranchMovedWhileItWasSupersededStaysOpen()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
+        home.MovesTo[Pr] = "0e0e0e0e0e0e0e0e";
+
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", null, AsARelease(repos), new HarnessTexts(), "nsail", CancellationToken.None);
+
+        Assert.Equal(101, offer.Pr);
+        Assert.Contains($"#{Pr} stays open, its merged work not carried", offer.Said);
+        Assert.Empty(home.Closed);
+        Assert.Equal(Pr, Assert.Single(home.Said).Pr);
+    }
+
+    // Merged work that cannot be carried — the pin is not where the older branch's file should hold it — opens
+    // nothing and closes nothing, and the offer says so.
+    [Fact]
+    public async Task MergedWorkThatCannotBeCarriedLeavesTheOlderPinOpen()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
+        home.Commits[Pr] = 2;
+        home.Files[Sha] = "<Project />";
+
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", null, AsARelease(repos), new HarnessTexts(), "nsail", CancellationToken.None);
+
+        Assert.True(offer.Failed);
+        Assert.Contains($"on stack/v{Version} (#{Pr}) holds no pin matching", offer.Said);
+        Assert.Contains("its merged work is not carried, no PR for 0.1.1660", offer.Said);
+        Assert.Empty(home.Committed);
+        Assert.Empty(home.Opened);
+        Assert.Empty(home.Closed);
     }
 
     // A branch left with no PR is said once, and nothing is sent after it.
