@@ -2524,7 +2524,7 @@
     // A Whole column with a Breakpoint is a candidate only after every other one, so a table
     // that fits without it keeps it. A column with no Breakpoint and the action column are never
     // candidates, and a table with no Whole cell, one drawn stacked as cards, or with a row open
-    // for editing (which frees every column) is left exactly as drawn.
+    // for editing (which frees every column) sheds none.
     var shedRungs = ["sm", "md", "lg", "xl"];
     var shedWatched = new WeakSet();
     var shedQueued = new Set();
@@ -2553,6 +2553,7 @@
     function fitColumns(root) {
         var table = root.querySelector("table");
         var head = table && table.querySelector("thead tr");
+        releaseWords(root);
         if (!head)
             return;
         var columns = head.children.length;
@@ -2605,6 +2606,144 @@
         return next > 0;
     }
 
+    function ownTable(root) {
+        return root.querySelector(":scope > .mud-table-container > table");
+    }
+
+    // Every word of a table drawn as columns weighs in its columns' widths only after the shedding,
+    // which reads the row without them: no column hides to keep a word whole.
+    function releaseWords(root) {
+        var table = ownTable(root);
+        if (!table || !root.hasAttribute("data-ns-words"))
+            return;
+        root.removeAttribute("data-ns-words");
+        Array.prototype.forEach.call(table.rows, function (row) {
+            Array.prototype.forEach.call(row.cells, function (cell) {
+                if (cell.hasAttribute("data-ns-wide")) {
+                    cell.removeAttribute("data-ns-wide");
+                    cell.style.removeProperty("--ns-word-room");
+                }
+            });
+        });
+    }
+
+    function overflows(root) {
+        var scroller = root.querySelector(".mud-table-container");
+        return !!scroller && scroller.scrollWidth > scroller.clientWidth;
+    }
+
+    // The drawn cells of the first body row that spans no columns: one per column shown. None
+    // where the rows are drawn as cards, whose lines wrap by their own rules.
+    function wordCells(root) {
+        var table = ownTable(root);
+        var row = table && Array.prototype.find.call(table.rows, function (row) {
+            return row.parentNode.tagName === "TBODY" && row.cells.length > 0
+                && !row.querySelector(":scope > [colspan]") && row.getClientRects().length > 0;
+        });
+        if (!row)
+            return [];
+        var cells = Array.prototype.filter.call(row.cells, function (cell) { return cell.getClientRects().length > 0; });
+        return cells.every(function (cell) { return getComputedStyle(cell).display === "table-cell"; }) ? cells : [];
+    }
+
+    // Keeps every word whole, and breaks only those the row has no room for. All the tables of a
+    // frame are marked before the first is read, so those that fit cost one layout together.
+    function fitWords(roots) {
+        var drawn = roots.filter(function (root) { return wordCells(root).length > 0; });
+        drawn.forEach(function (root) { root.setAttribute("data-ns-words", ""); });
+        drawn.filter(overflows).forEach(breakWords);
+    }
+
+    // The row has no room for every word: the widest break first, and no more of them than it takes
+    // for the rest to fit. A column holding one that breaks has its cells marked data-ns-wide
+    // (ns-mud.css) and keeps the width of its widest word that does not.
+    function breakWords(root) {
+        var scroller = root.querySelector(".mud-table-container");
+        var table = ownTable(root);
+        var cells = wordCells(root);
+        var measure = function () { return cells.map(function (cell) { return cell.offsetWidth; }); };
+        table.style.width = "0";
+        var whole = measure();
+        root.removeAttribute("data-ns-words");
+        var least = measure();
+        root.setAttribute("data-ns-words", "");
+        table.style.removeProperty("width");
+
+        var columns = cells.map(function (cell, i) {
+            var column = whole[i] <= least[i] ? [] : Array.prototype.map.call(table.rows, function (row) {
+                return row.cells.length === cell.parentNode.cells.length ? row.cells[cell.cellIndex] : null;
+            }).filter(function (other) { return other && other.tagName === "TD" && !other.hasAttribute("colspan"); });
+            return { first: cell, cells: column, whole: whole[i], least: least[i], words: wordWidths(column, whole[i]) };
+        });
+        // What a column needs while no word wider than the limit counts.
+        var floor = function (column, limit) {
+            return column.whole <= limit ? column.whole : column.words.reduce(function (widest, word) {
+                return word <= limit ? Math.max(widest, word) : widest;
+            }, column.least);
+        };
+        // A pixel per column for what offsetWidth rounds away.
+        var room = scroller.clientWidth - cells.length;
+        var limits = Array.from(new Set(columns.reduce(function (all, column) { return all.concat(column.words); }, [0])))
+            .sort(function (a, b) { return a - b; });
+        var low = 0;
+        for (var high = limits.length; high - low > 1;) {
+            var middle = (low + high) >> 1;
+            var needed = columns.reduce(function (sum, column) { return sum + floor(column, limits[middle]); }, 0);
+            if (needed <= room)
+                low = middle;
+            else
+                high = middle;
+        }
+
+        columns.forEach(function (column) {
+            if (!column.cells.length || column.whole <= limits[low])
+                return;
+            column.cells.forEach(function (cell) { cell.setAttribute("data-ns-wide", ""); });
+            column.first.setAttribute("data-ns-wide", "room");
+            column.first.style.setProperty("--ns-word-room", floor(column, limits[low]) + "px");
+        });
+    }
+
+    // The width each word of a column asks of it, its cell's padding included, and never more than
+    // the column's own: a word that may break at a hyphen asks for less than its whole length. A
+    // word repeated down the column in the same dress is read once.
+    function wordWidths(column, whole) {
+        var widths = new Set([whole]);
+        var read = new Set();
+        column.forEach(function (cell) {
+            var style = getComputedStyle(cell);
+            var padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+            // A transform (a dialog scaling in) scales what a range reads, never offsetWidth.
+            var scale = cell.getBoundingClientRect().width / cell.offsetWidth || 1;
+            var texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            var range = document.createRange();
+            while (texts.nextNode()) {
+                var dress = texts.currentNode.parentNode.className + " ";
+                for (var match of texts.currentNode.data.matchAll(/\S+/g)) {
+                    if (read.has(dress + match[0]))
+                        continue;
+                    read.add(dress + match[0]);
+                    range.setStart(texts.currentNode, match.index);
+                    range.setEnd(texts.currentNode, match.index + match[0].length);
+                    var drawn = Array.prototype.reduce.call(range.getClientRects(), function (sum, line) { return sum + line.width; }, 0);
+                    widths.add(Math.min(whole, Math.ceil(drawn / scale + padding)));
+                }
+            }
+        });
+        return Array.from(widths);
+    }
+
+    // Tightens a table whose width moved without giving anything back: where the row no longer
+    // fits, it sheds on and its words are measured again. Answers whether it shed.
+    function tighten(root) {
+        if (!overflows(root))
+            return false;
+        releaseWords(root);
+        var shed = shedColumns(root);
+        fitWords([root]);
+        return shed;
+    }
+
     // Runs before the frame's observers are read, so a box moved here leaves none undelivered. A
     // table let go, or fitted for its rows, can draw or drop a scrollbar and move every table under
     // it. That width is this frame's own, so a table that stood fitted takes it as fitted: it sheds
@@ -2618,22 +2757,30 @@
             return shedGauges.has(root) && (queued.indexOf(root) >= 0 || gaugeWidth(root) === shedFitted.get(root));
         });
         var held = releaseHeld();
+        queued.forEach(fitColumns);
+        fitWords(queued);
         queued.forEach(function (root) {
-            fitColumns(root);
+            tighten(root);
             shedFitted.set(root, gaugeWidth(root));
         });
-        // A shed can narrow a table already read, so the round repeats until none sheds; every
-        // round but the last hides a column, which bounds it.
-        var shedding = true;
-        while (shedding) {
-            shedding = false;
+        // A fit can narrow a table already read, so the round repeats until none sheds or meets a
+        // width narrower than every one it was fitted for. Both run out, however a scrollbar comes
+        // and goes between two tables: columns to hide, and widths to reach.
+        var narrowest = new Map(settled.map(function (root) { return [root, shedFitted.get(root)]; }));
+        var fitting = true;
+        while (fitting) {
+            fitting = false;
             settled.forEach(function (root) {
                 var width = gaugeWidth(root);
-                var moved = width !== shedFitted.get(root) || held.indexOf(root) >= 0;
+                var narrower = width < narrowest.get(root);
+                var moved = narrower || width !== shedFitted.get(root) || held.indexOf(root) >= 0;
                 shedFitted.set(root, width);
-                if (moved && shedColumns(root))
-                    shedding = true;
+                if (narrower)
+                    narrowest.set(root, width);
+                if (moved && (tighten(root) || narrower))
+                    fitting = true;
             });
+            held = [];
         }
     }
 
@@ -2661,14 +2808,14 @@
     }
 
     function shedMoves(record) {
-        if (record.type === "attributes")
+        if (record.type !== "childList")
             return !shedInert(record.target);
         return Array.prototype.some.call(record.addedNodes, function (node) { return !shedInert(node); })
             || Array.prototype.some.call(record.removedNodes, function (node) { return !shedInert(node); });
     }
 
     // A table is fitted when its own rows or a cell's content change, its editing state, its
-    // scroller's width or the window's, never for a press or a comment (shedInert) nor a node added elsewhere
+    // scroller's width, the window's or a typeface, never for a press or a comment (shedInert) nor a node added elsewhere
     // (a popover, a tooltip): the document is watched only to find the tables that appear after
     // the page loaded.
     //
@@ -2726,7 +2873,7 @@
                 return;
             shedFitted.set(root, width);
             var scroller = root.querySelector(".mud-table-container");
-            if (!scroller || !root.querySelector("td.ns-col-whole, [data-ns-shed]"))
+            if (!scroller || !root.querySelector("td"))
                 return;
             var box = root.closest(".ns-table-loading-host") || root;
             fits.push({ root: root, box: box, height: boxHeight(box), scrolls: scroller.scrollHeight > scroller.clientHeight });
@@ -2739,9 +2886,12 @@
             fit.box.setAttribute("data-ns-held", fit.scrolls ? "scrolls" : "");
             shedHeld.push(fit);
         });
-        fits.forEach(function (fit) {
-            fitColumns(fit.root);
-            shedFitted.set(fit.root, gaugeWidth(fit.root));
+        var roots = fits.map(function (fit) { return fit.root; });
+        roots.forEach(fitColumns);
+        fitWords(roots);
+        roots.forEach(function (root) {
+            tighten(root);
+            shedFitted.set(root, gaugeWidth(root));
         });
         queueFrame();
     }
@@ -2768,7 +2918,7 @@
         new MutationObserver(function (records) {
             if (records.some(shedMoves))
                 queueFit(root);
-        }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+        }).observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"] });
         queueFit(root);
     }
 
@@ -2787,12 +2937,18 @@
         });
     }).observe(document.documentElement, { childList: true, subtree: true });
     findTables(document.documentElement);
-    window.addEventListener("resize", function () {
+    function queueTables() {
         document.querySelectorAll(".ns-table").forEach(function (root) {
             watchTable(root);
             queueFit(root);
         });
-    });
+    }
+
+    window.addEventListener("resize", queueTables);
+    // A typeface that arrives after the first draw is as wide as its own letters, not the
+    // fallback's the rows were fitted with.
+    if (document.fonts && document.fonts.addEventListener)
+        document.fonts.addEventListener("loadingdone", queueTables);
 
     // A text field's camera (NsTextField.Camera): the browser's own BarcodeDetector over the
     // rear camera, with no decoder of the house's behind it, so a browser without one is

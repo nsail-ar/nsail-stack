@@ -1,0 +1,151 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Web
+@using MudBlazor
+@using NSail.Components
+@using NSail.Exporting
+@using NSail.Icons
+
+@* A list as the products draw one: texts of several words that want more than the row has, a
+   state of one word, and an action column that reserves four icons and draws two. The header's
+   buttons change the room and the content. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Content>
+        <div style="@(_aside ? "width: 960px" : null)" class="d-flex flex-column flex-grow-1 min-h-0">
+            <NsPanel>
+                <Header>
+                    <h1>Projects</h1>
+                    <button type="button" @onclick="() => _aside = !_aside">Aside</button>
+                    <button type="button" @onclick="Retitle">Text</button>
+                    <button type="button" @onclick="Grow">Row</button>
+                </Header>
+                <Content>
+                    <NsTable TRow="TableRow" Rows="_rows" Exportable="false">
+                        <HeaderContent>
+                            <NsTh For="() => context.Name">Nombre</NsTh>
+                            <NsTh For="() => context.State">Estado</NsTh>
+                            <NsTh For="() => context.Place">Lugar</NsTh>
+                            @if (Whole)
+                            {
+                                <NsTh For="() => context.Code" Whole="true">Código</NsTh>
+                                <NsTh For="() => context.Client" Breakpoint="NsSize.Sm">Cliente</NsTh>
+                                <NsTh For="() => context.Owner" Breakpoint="NsSize.Md">Responsable</NsTh>
+                                <NsTh For="() => context.Kind" Breakpoint="NsSize.Lg">Tipo</NsTh>
+                            }
+                            <NsTh For="() => context.Notes">Notas</NsTh>
+                            <NsTh For="() => context.Total" Format="ExportFormat.Money">Total</NsTh>
+                            <NsTh />
+                        </HeaderContent>
+                        <RowTemplate Context="row">
+                            <NsTd For="() => row.Name">@Said(row.Name)</NsTd>
+                            <NsTd For="() => row.State">@Said(row.State)</NsTd>
+                            <NsTd For="() => row.Place">@Said(row.Place)</NsTd>
+                            @if (Whole)
+                            {
+                                <NsTd For="() => row.Code">@row.Code</NsTd>
+                                <NsTd For="() => row.Client">@Said(row.Client)</NsTd>
+                                <NsTd For="() => row.Owner">@Said(row.Owner)</NsTd>
+                                <NsTd For="() => row.Kind">@Said(row.Kind)</NsTd>
+                            }
+                            <NsTd For="() => row.Notes">@Said(row.Notes)</NsTd>
+                            <NsTd For="() => row.Total">@Said(row.Total.ToString("N2", System.Globalization.CultureInfo.InvariantCulture))</NsTd>
+                            <NsTd>
+                                <span class="ns-action-toolbar d-inline-flex" style="--ns-action-slots: 5">
+                                    <NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Icon="@NsIcons.Edit" Label="Editar" />
+                                    <NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Icon="@NsIcons.Delete" Label="Borrar" />
+                                </span>
+                            </NsTd>
+                        </RowTemplate>
+                    </NsTable>
+                </Content>
+            </NsPanel>
+        </div>
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    public static readonly string Url = "https://maps.example.com/" + new string('x', 175);
+
+    const string Sentence = "Relevamiento de las instalaciones existentes con el personal de mantenimiento, entrega del informe y presupuesto de las reparaciones pendientes antes del verano. ";
+
+    readonly Brand _brand = new();
+    List<TableRow> _rows = [];
+    bool _aside;
+
+    /// <summary>What draws a cell's value: text, status, or the plain string.</summary>
+    [Parameter]
+    public string Cell { get; set; } = "";
+
+    [Parameter]
+    public bool Whole { get; set; }
+
+    [Parameter]
+    public bool Link { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _rows =
+        [
+            Row("Ampliación del Polideportivo Municipal", "Deshecho", "Polideportivo Municipal"),
+            Row("Reparación", "Pendiente", Link ? Url : "Rosario"),
+        ];
+    }
+
+    static TableRow Row(string name, string state, string place)
+    {
+        return new()
+        {
+            Name = name,
+            State = state,
+            Place = place,
+            Code = "ARM-TEST-01",
+            Client = "Cooperativa Eléctrica",
+            Owner = "Administración",
+            Kind = "Mantenimiento",
+            Notes = Sentence + Sentence + Sentence,
+            Total = 1234567.89m,
+        };
+    }
+
+    RenderFragment Said(string value)
+    {
+        return Cell switch
+        {
+            "text" => @<NsText>@value</NsText>,
+            "status" => @<NsStatusText>@value</NsStatusText>,
+            _ => @<text>@value</text>,
+        };
+    }
+
+    // The same row and the same cell: only the text inside it changes.
+    void Retitle()
+    {
+        _rows[0].State = "Desaprobado";
+        _rows[0].Place = Url;
+    }
+
+    void Grow()
+    {
+        _rows = [.. _rows, Row("Internacionalización", "Reprogramado", Url)];
+    }
+
+    public sealed class TableRow
+    {
+        public string Name { get; set; } = "";
+        public string State { get; set; } = "";
+        public string Place { get; set; } = "";
+        public string Code { get; set; } = "";
+        public string Client { get; set; } = "";
+        public string Owner { get; set; } = "";
+        public string Kind { get; set; } = "";
+        public string Notes { get; set; } = "";
+        public decimal Total { get; set; }
+    }
+}

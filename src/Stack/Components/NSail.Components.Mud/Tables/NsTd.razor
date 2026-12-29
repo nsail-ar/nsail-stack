@@ -52,7 +52,7 @@
     [Parameter]
     public NsCompact Compact { get; set; } = NsCompact.Shown;
 
-    /// <summary>Keeps this cell's value on one line. The cell adds to what the column's NsTh
+    /// <summary>Keeps this cell's value on one line, never broken at a hyphen or a space. The cell adds to what the column's NsTh
     /// declared, never removes it; a cell with no column behind it — a computed one, named by
     /// DataLabel — says it here.</summary>
     [Parameter]
