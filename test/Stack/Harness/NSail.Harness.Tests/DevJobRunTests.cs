@@ -620,6 +620,48 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal(onMain ? line : old, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^")).Trim());
         Assert.Equal(onMain ? old : null, await RemoteHead("rescue/app-1"));
         Assert.Equal(onMain, board.Cards[1].Comments.Any(c => c.Body.Contains("was born on `main`, not on `release/acme/1.3`", StringComparison.Ordinal) && c.Body.Contains("kept at `rescue/app-1`", StringComparison.Ordinal)));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("was born on", StringComparison.Ordinal) && c.Body.Contains(Markers.Voyage, StringComparison.Ordinal));
+    }
+
+    // The seat of a voyage that did not go on from the old branch leaves its PR's words and no commit: the branch on
+    // the remote is still the one born on main, and no PR is opened from it.
+    [Fact]
+    public async Task AVoyageThatLeftNoCommitOpensNoPrFromABranchItDidNotGoOnFrom()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "story/app-1", "main");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "earlier work");
+        await Shell.Git(seed, "push", "-q", "origin", "story/app-1");
+        await Shell.Git(seed, "checkout", "-q", "main");
+
+        await Run(new Seat(null, null, "fix: the price\n\nWords."), board, new Lines(), configure: Releases);
+
+        Assert.Empty(Repo.Opened);
+    }
+
+    // Work a refused voyage left on this machine while the story was built on main, with no branch on the remote: once
+    // the story takes a fix's milestone and the screen is lifted it is not delivered into the line. It waits at the
+    // rescue ref, said once, and a seat builds on the line.
+    [Fact]
+    public async Task WorkKeptOnThisMachineAndBornOnMainIsNotDeliveredIntoTheLine()
+    {
+        var (board, line) = await UnderARelease("1.3.1");
+        var fix = board.Cards[1].Milestone;
+        board.Cards[1].Milestone = null;
+        var refused = new Seat(Workflow, null, "fix(stack): a workflow edit\n\nThe first builder's words.");
+        await Run(refused, board, new Lines(), configure: Releases);
+        board.Cards[1].Milestone = fix;
+        Allow(board);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Equal(line, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
+        Assert.Equal(refused.Committed.Trim(), await RemoteHead("rescue/app-1"));
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("was born on `main`, not on `release/acme/1.3`", StringComparison.Ordinal));
     }
 
     // What belongs to a fix is what wears its milestone. A story hung from the fix's release issue — the red its cut
@@ -1095,10 +1137,13 @@ public partial class DevJobRunTests : IDisposable
         Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
     }
 
-    [Fact]
-    public async Task AStoryOfAFixReleaseWhoseLineHasNoBranchIsNotBuiltAndSaysSoOnce()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStoryOfAFixReleaseWhoseLineHasNoBranchIsNotBuiltAndSaysSoOnce(bool filed)
     {
         var (board, _) = await UnderARelease("1.3.1", branch: false);
+        if (!filed) board.Cards.Remove(7);
         var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
 
         var outcome = await Run(seat, board, new Lines(), configure: Releases);

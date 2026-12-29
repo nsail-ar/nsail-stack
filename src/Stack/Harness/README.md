@@ -1179,9 +1179,12 @@ the files it leaves.
     holds from before it took the milestone, born on main, is not continued — its PR would bring into the line
     commits that line never took: the voyage starts from the line's tip and its push replaces the branch, the
     earlier work kept at `rescue/<key>-<n>` and said once on the story (`BornOffItsLine`,
-    `harness:born-off-line:<head>`). While the repository has neither that branch nor a tag of
+    `harness:born-off-line:<head>`); a seat that then leaves its PR's words and no commit opens no PR from
+    that branch. Work a refused voyage left on this machine, born on main the same way, is not delivered into
+    the line once the screen is lifted: it goes to that same ref, said the same, and a seat builds on the line.
+    While the repository has neither that branch nor a tag of
     the line no builder takes
-    the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
+    the story, said once on it (`LineMissing`, `harness:line-missing`), its release issue filed or not. A story routed to another repository is
     built there as ever. Until a patch has a ring of its own, a patch of an older line cannot be walked on a
     test tenant that follows the newest version: its stories wait for a hand.
     The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with

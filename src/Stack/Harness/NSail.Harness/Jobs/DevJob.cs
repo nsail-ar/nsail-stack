@@ -129,7 +129,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // has none: with neither on the remote there is nowhere to build it.
         var patch = await PatchOf(n, labels, ct);
         // The line's branch is made only for a fix that has its release issue: the pass files it for the milestone.
-        if (patch is { Release: null } && await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct) is not { There: true })
+        // A line with no tag to make it at has no release issue coming: it is said below.
+        if (patch is { Release: null } && await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct) is { There: false })
         {
             await board.RemoveLabel(n, Labels.Claimed);
             return new JobOutcome($"waits for the release issue of {patch.Version}: {patch.Branch} is made once its milestone has it", Idle: true);
@@ -507,22 +508,34 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // Whether the story's branch on the remote was born on the default branch and not on the line the story is now
     // built on: where it left the default branch is a commit the line does not hold, and continued, its PR would
     // bring into the line what that line never took. Its work is kept on a ref of its own (Rescue) and said once
-    // on the story, for the builder to pick from.
+    // on the story, for the builder to pick from. The work a refused voyage left on this machine (Keep) is judged
+    // the same way once the screen is lifted, and is not delivered: it waits at that ref alone.
     async Task<bool> BornOffItsLine(int n, IRepository repo, string dir, string branch, string line, ILogger log, CancellationToken ct)
     {
-        var remote = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}^{{commit}}"], dir, ct: ct);
-        if (remote.ExitCode != 0) return false;
-        var old = remote.Output.Trim();
-        var born = await Shell.Run("git", ["merge-base", old, ctx.WorkspaceOf(repo).Tip], dir, ct: ct);
-        if (born.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", born.Output.Trim(), $"origin/{line}"], dir, ct: ct)).ExitCode == 0) return false;
-        var marker = Markers.BornOffItsLine(old);
-        var login = await repo.Login(ct);
-        if ((await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login))) return true;
-        await Shell.Git(ct, dir, "checkout", "-q", "--detach", old);
-        var kept = await RescueRef(repo, dir, $"origin/{line}", $"rescue/{ctx.Names.Key}-{n}", [], "");
-        log.LogWarning("#{Story}: {Branch} was born off {Line}; its work is kept at {Ref}", n, branch, line, kept);
-        await ctx.Board.Comment(n, $"{Said(HarnessTexts.Fill(ctx.Texts.BornOffItsLine, ("branch", branch), ("line", line), ("default", repo.DefaultBranch), ("kept", kept)))}\n{marker}");
-        return true;
+        var local = (await KeptOf(dir, branch)).Ref;
+        var lifted = (await ScreenOf(ctx.Options, ctx.Board, n)).Count == 0;
+        var off = false;
+        foreach (var at in lifted ? new[] { $"refs/remotes/origin/{branch}", local } : [$"refs/remotes/origin/{branch}"])
+        {
+            var work = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"{at}^{{commit}}"], dir, ct: ct);
+            if (work.ExitCode != 0) continue;
+            var old = work.Output.Trim();
+            var born = await Shell.Run("git", ["merge-base", old, ctx.WorkspaceOf(repo).Tip], dir, ct: ct);
+            if (born.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", born.Output.Trim(), $"origin/{line}"], dir, ct: ct)).ExitCode == 0) continue;
+            off = true;
+            var marker = Markers.BornOffItsLine(old);
+            var login = await repo.Login(ct);
+            if (!(await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login)))
+            {
+                await Shell.Git(ct, dir, "checkout", "-q", "--detach", old);
+                var kept = await RescueRef(repo, dir, $"origin/{line}", $"rescue/{ctx.Names.Key}-{n}", [], "");
+                log.LogWarning("#{Story}: {Branch} was born off {Line}; its work is kept at {Ref}", n, branch, line, kept);
+                // No voyage ended here: the notice carries no voyage marker.
+                await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.BornOffItsLine, ("branch", branch), ("line", line), ("default", repo.DefaultBranch), ("kept", kept))} {ctx.Texts.Signature}\n{marker}");
+            }
+            if (at == local) await Shell.Run("git", ["update-ref", "-d", local], dir, ct: ct);
+        }
+        return off;
     }
 
     // Where a refused voyage's work waits: a ref and a folder in the machine's own git directory, never
@@ -1254,7 +1267,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
 
-        if (Out("pr.md") is { Length: > 0 } words && (pushed || remote.ExitCode == 0))
+        // A branch on the remote this voyage did not go on from is not its work: no PR is opened from it.
+        if (Out("pr.md") is { Length: > 0 } words && (pushed || remote.ExitCode == 0 && (await Shell.Run("git", ["merge-base", "--is-ancestor", remote.Output.Trim(), "HEAD"], dir, ct: ct)).ExitCode == 0))
         {
             var open = (await repo.PrsOf(n, "open", ct)).FirstOrDefault(p => p.Head == branch);
             if (open is null)
