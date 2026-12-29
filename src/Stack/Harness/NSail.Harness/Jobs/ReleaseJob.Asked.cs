@@ -653,6 +653,11 @@ public sealed partial class ReleaseJob
     {
         if (_asked is not { } release) return;
         var n = release.Issue.Number;
+        var marker = Markers.ReleaseRed(red);
+        if (!await SaidOnIssue(n, marker, ct))
+        {
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseRed, ("sha", sha[..Math.Min(8, sha.Length)]), ("red", red))} {ctx.Texts.Signature}\n{marker}");
+        }
         try
         {
             await ctx.Board.AddChild(n, red, ct);
@@ -661,9 +666,6 @@ public sealed partial class ReleaseJob
         {
             // The comment names it.
         }
-        var marker = Markers.ReleaseRed(red);
-        if (await SaidOnIssue(n, marker, ct)) return;
-        await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseRed, ("sha", sha[..Math.Min(8, sha.Length)]), ("red", red))} {ctx.Texts.Signature}\n{marker}");
     }
 
     // The red a fix's own cut found on its line's branch: a `bug` story of the release, built on that branch as

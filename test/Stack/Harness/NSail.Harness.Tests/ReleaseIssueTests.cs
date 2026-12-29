@@ -812,6 +812,28 @@ public partial class ReleaseIssueTests
         Assert.Contains(rig.Repo.Marks, m => m.Sha == broken && m.Context == Markers.SuiteContext("shop") && !m.Ok);
     }
 
+    // The job dies right after the red's story is filed — here the code host refuses the suite's mark: the issue
+    // names its red already, so the job that takes the red on finds its release and publishes no automatic number.
+    [FactOn("linux")]
+    public async Task ARedWhoseJobDiedAtItsMarkIsNamedOnItsReleaseAlready()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        var issue = Issue(rig, M13, scope: 41);
+        rig.Repo.Marking = context =>
+        {
+            if (context == Markers.SuiteContext("shop")) throw new ProviderException("the code host refused the mark", 502);
+        };
+
+        var died = await Record.ExceptionAsync(() => rig.Run(Asked()));
+
+        Assert.IsType<ProviderException>(died);
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title == ShopRed).Key;
+        Assert.Contains(Markers.ReleaseRed(red), Said(issue));
+        Assert.Contains($"Its suite went red at `{broken[..8]}`: the red is #{red}", Said(issue));
+    }
+
     // The job that takes a release's red on from another's finds the issue by what was said on it.
     [FactOn("linux")]
     public async Task TheJobThatTakesItsRedOnPublishesItsVersion()

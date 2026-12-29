@@ -282,11 +282,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             // The red's story before its mark: a job that dies between the two leaves a head with no verdict, whose
             // suite the next job runs and reports again — never a red mark no story answers for.
             int? reported = result.ExitCode != 0 ? await ReportRed(product, head, where, why, result.Output, logPath, dir: dir, timedOut: result.TimedOut) : null;
+            // The issue names its red before anything else is written: the job that takes the red on finds its release by that word.
+            if (reported is { } hung) await Hang(hung, head, ct);
             if (!Fix) await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
             if (reported is { } red)
             {
                 var said = $"suite {why} at {head[..8]}";
-                await Hang(red, head, ct);
                 // A cut no workflow takes up has no last green to send: what it ships next is a green head.
                 // Nor has a release issue's: what it publishes is its scope, on a green head.
                 if (!check && step.Worker.Workflow is not null && _asked is null && _unasked is null) said = (await CutLastGreen(p, dir, last, StatusMark.Newest(marks, Markers.SuiteContext(p), ok: true)?.Sha, said, ct)).Summary;
