@@ -404,24 +404,39 @@ public class PlannerTests
 
     static string? Order(Plan plan)
     {
-        return plan.Notes.SingleOrDefault(n => n.StartsWith("milestones by the pace they need", StringComparison.Ordinal));
+        return plan.Notes.SingleOrDefault(n => n.StartsWith("milestones, the furthest behind first", StringComparison.Ordinal));
     }
 
-    // Five stories in ten days need more a day than one in three: the far milestone goes first. What landed
-    // is not counted, nor the epic above two of the stories, which are counted themselves.
+    // The share of its time gone over the share of its stories landed: half the time with nothing landed is
+    // further behind than nearly all of it with most landed, whatever the dates. The epic above two of the
+    // stories is not counted, they are; nor is a closed one lost, though the board reads the open ones alone.
     [Fact]
-    public void TheMilestoneThatNeedsTheHighestPaceIsBuiltFirst()
+    public void TheMilestoneFurthestBehindItsTimeIsBuiltFirst()
     {
-        var f = new Fixture().At(Noon).Planned("clinic/v2.0", Day(3)).Planned("shop/v1.3", Day(10))
+        var f = new Fixture().At(Noon).Planned("clinic/v2.0", Day(3), Noon.AddDays(-17.5), issues: 5).Planned("shop/v1.3", Day(20), Noon.AddDays(-20))
             .Story(1, "Ready").Wears(1, "clinic/v2.0")
-            .Story(11, "Merged").Wears(11, "clinic/v2.0").Story(12, "QA").Wears(12, "clinic/v2.0").Story(13, "Released").Wears(13, "clinic/v2.0").Story(14, "Merged").Wears(14, "clinic/v2.0")
+            .Story(11, "Merged").Wears(11, "clinic/v2.0").Story(12, "QA").Wears(12, "clinic/v2.0")
             .Story(20, "Backlog", subs: 2).Wears(20, "shop/v1.3").Story(2, "Ready", parent: 20).Story(3, "Ready", parent: 20)
-            .Story(4, "Ready").Wears(4, "shop/v1.3").Story(5, "Ready").Wears(5, "shop/v1.3").Story(6, "Ready").Wears(6, "shop/v1.3");
+            .Story(4, "Ready").Wears(4, "shop/v1.3");
 
         var plan = SampleWorkers.Plan(f.Build(), Paced);
 
-        Assert.Equal([2, 3, 4, 5, 6, 1], Built(plan));
-        Assert.Equal("milestones by the pace they need: shop/v1.3 (5 left, 10 days), clinic/v2.0 (1 left, 3 days)", Order(plan));
+        Assert.Equal([2, 3, 4, 1], Built(plan));
+        Assert.Equal("milestones, the furthest behind first: shop/v1.3 (50% of its time, 0 of 3 landed), clinic/v2.0 (87% of its time, 4 of 5 landed)", Order(plan));
+    }
+
+    // A milestone of ten stories weighs as one of two: at half of each the two are alike, and the one with
+    // more left a day goes first; with one more of the big one landed, the small one does.
+    [Theory]
+    [InlineData(5, 3)]
+    [InlineData(6, 1)]
+    public void ABigMilestoneWeighsNoMoreThanASmallOne(int landed, int first)
+    {
+        var f = new Fixture().At(Noon).Planned("clinic/v2.0", Day(10), Noon.AddDays(-9.5), issues: 2).Planned("shop/v1.3", Day(10), Noon.AddDays(-9.5), issues: 10)
+            .Story(1, "Ready").Wears(1, "clinic/v2.0");
+        foreach (var n in Enumerable.Range(3, 10 - landed)) f.Story(n, "Ready").Wears(n, "shop/v1.3");
+
+        Assert.Equal(first, Built(SampleWorkers.Plan(f.Build(), Paced))[0]);
     }
 
     // Past its date with stories left a milestone goes before every other, the one furthest past first; a
@@ -438,7 +453,7 @@ public class PlannerTests
         var plan = SampleWorkers.Plan(f.Build(), Paced);
 
         Assert.Equal([7, 9, 8, 1, 2, 3], Built(plan));
-        Assert.Equal("milestones by the pace they need: clinic/v2.0 (1 left, 5 days late), admin/v0.5 (1 left, 2 days late), shop/v1.3 (3 left, 1 day)", Order(plan));
+        Assert.Equal("milestones, the furthest behind first: clinic/v2.0 (5 days late, 0 of 1 landed), admin/v0.5 (2 days late, 0 of 1 landed), shop/v1.3 (1 day left, 0 of 3 landed)", Order(plan));
     }
 
     // With no date a milestone goes after the dated ones, and what no milestone places after them all: the
@@ -455,7 +470,7 @@ public class PlannerTests
         var plan = SampleWorkers.Plan(f.Build(), Paced);
 
         Assert.Equal([4, 3, 2, 1], Built(plan));
-        Assert.Equal("milestones by the pace they need: shop/v1.3 (2 left, 30 days), clinic/v2.0 (1 left, no date)", Order(plan));
+        Assert.Equal("milestones, the furthest behind first: shop/v1.3 (30 days left, 0 of 2 landed), clinic/v2.0 (no date, 0 of 1 landed)", Order(plan));
     }
 
     // One milestone alone is no order to say, and a version the product already published places nothing:
@@ -476,8 +491,8 @@ public class PlannerTests
     // The milestone's day is the board's and today the schedules' zone's: at 22:00 in Buenos Aires the day
     // has not turned, and a milestone due the next day has two days left, not one.
     [Theory]
-    [InlineData("America/Argentina/Buenos_Aires", 4, "clinic/v2.0 (5 left, 3 days), shop/v1.3 (3 left, 2 days)")]
-    [InlineData("UTC", 1, "shop/v1.3 (3 left, 1 day), clinic/v2.0 (5 left, 2 days)")]
+    [InlineData("America/Argentina/Buenos_Aires", 4, "clinic/v2.0 (3 days left, 0 of 5 landed), shop/v1.3 (2 days left, 0 of 3 landed)")]
+    [InlineData("UTC", 1, "shop/v1.3 (1 day left, 0 of 3 landed), clinic/v2.0 (2 days left, 0 of 5 landed)")]
     public void TodayIsTheSchedulesZones(string zone, int first, string order)
     {
         var f = new Fixture().At(new DateTimeOffset(2026, 12, 2, 1, 0, 0, TimeSpan.Zero)).Planned("shop/v1.3", Day(2)).Planned("clinic/v2.0", Day(3));
@@ -487,7 +502,7 @@ public class PlannerTests
         var plan = SampleWorkers.Plan(f.Build(), Paced with { Zone = TimeZoneInfo.FindSystemTimeZoneById(zone) });
 
         Assert.Equal(first, Built(plan)[0]);
-        Assert.Equal("milestones by the pace they need: " + order, Order(plan));
+        Assert.Equal("milestones, the furthest behind first: " + order, Order(plan));
     }
 
     // The zone is the standup's schedule's, which counts the same days; with no standup, the first worker's
@@ -526,7 +541,7 @@ public class PlannerTests
     }
 
     // A product's own label is no area: most stories of its milestone wear it, and counted as one it would
-    // give every turn but one of the milestone that needs the highest pace to the other products. A
+    // give every turn but one of the milestone furthest behind to the other products. A
     // narrower area beside it still counts.
     [Fact]
     public void AProductsOwnLabelIsNoArea()
@@ -543,7 +558,7 @@ public class PlannerTests
         Assert.Equal([1, 2, 3, 5, 6, 4], Built(SampleWorkers.Plan(f.Build(), Paced)));
     }
 
-    // The analyst reads the stories of the milestone that needs the highest pace first, then by number; a
+    // The analyst reads the stories of the milestone furthest behind first, then by number; a
     // stalled one keeps its turn before them.
     [Fact]
     public void TheAnalystTakesTheMilestonesStoriesByTheirPaceToo()

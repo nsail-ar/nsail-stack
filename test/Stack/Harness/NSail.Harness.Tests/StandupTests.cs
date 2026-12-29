@@ -446,6 +446,37 @@ public class StandupTests
         Assert.Contains("… y 2 más", section, StringComparison.Ordinal);
     }
 
+    // How a version runs against its time, in the text and under its bar: ten points apart either way is
+    // behind or ahead, past its date it is behind whatever landed, and with no date nothing is said.
+    [Theory]
+    [InlineData(20, 1, 20, "50% del tiempo, 5% mergeado: atrasado", "#d64545")]
+    [InlineData(20, 8, 20, "50% del tiempo, 40% mergeado: atrasado", "#d64545")]
+    [InlineData(20, 9, 20, "50% del tiempo, 45% mergeado: al día", "#5c6470")]
+    [InlineData(20, 12, 20, "50% del tiempo, 60% mergeado: adelantado", "#1f9d55")]
+    [InlineData(20, 20, 20, "50% del tiempo, 100% mergeado: completo", "#1f9d55")]
+    [InlineData(20, 19, 5, "100% del tiempo, 95% mergeado: atrasado", "#d64545")]
+    [InlineData(20, 1, null, null, null)]
+    public void AVersionSaysHowItRunsAgainstItsTime(int stories, int landed, int? days, string? said, string? color)
+    {
+        // Opened ten days before now; its time ends with its due day in the mail's zone.
+        var now = new DateTimeOffset(2026, 12, 11, 3, 0, 0, TimeSpan.Zero);
+        var since = now.AddDays(-10);
+        DateTimeOffset? due = days is { } d ? new DateTimeOffset(2026, 11, 30, 8, 0, 0, TimeSpan.Zero).AddDays(d) : null;
+        var board = new Fixture().Planned("shop/v1.3", due, since);
+        foreach (var n in Enumerable.Range(1, stories)) board.Story(n, n <= landed ? "Merged" : "Ready", "area:shop").Wears(n, "shop/v1.3");
+
+        var mail = StandupJob.Render(Facts() with { Now = now, Milestones = Milestones(Planned(board)) }, Art, "dev1", logo: false);
+
+        if (said is null)
+        {
+            Assert.DoesNotContain("del tiempo", mail.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("del tiempo", mail.Html, StringComparison.Ordinal);
+            return;
+        }
+        Assert.Contains($"\n      {said}\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains($"color:{color}\">{said}</div>", mail.Html, StringComparison.Ordinal);
+    }
+
     // The day a milestone is due and today are both read in the mail's zone: half an hour to midnight in
     // Buenos Aires is already the next day in UTC.
     [Theory]

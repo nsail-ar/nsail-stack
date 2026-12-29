@@ -81,10 +81,11 @@ sealed class Fixture
         return this;
     }
 
-    // An open milestone of the board, whatever wears it; `due`: its date, as the board gives it.
-    public Fixture Planned(string title, DateTimeOffset? due = null)
+    // An open milestone of the board, whatever wears it; `due`: its date, as the board gives it; `since`: when
+    // it was opened; `issues`: how many wear it, the closed ones the board does not read among them.
+    public Fixture Planned(string title, DateTimeOffset? due = null, DateTimeOffset? since = null, int issues = 0)
     {
-        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title, Due: due));
+        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title, Due: due, Issues: issues, Since: since));
         return this;
     }
 

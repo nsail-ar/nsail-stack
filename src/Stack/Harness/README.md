@@ -563,7 +563,8 @@ the files it leaves.
     where `Board:ReleaseLabel` is set, the open milestones as that plan read them — per product, lowest
     version first, each version with how many of its issues are closed of those and the open stories it
     still places (a story's own milestone, else its nearest ancestor's), its date and the days to it or
-    past it, its release issue and stage, where that release stands — on course while its cut waits only
+    past it, how it runs against its time (`50% del tiempo, 5% mergeado: atrasado`: the two shares new work is
+    ordered by; ten points apart is behind or ahead), its release issue and stage, where that release stands — on course while its cut waits only
     for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
     wait for, still to arm in Backlog, on its way out (`saliendo`) while its cut runs (In-Progress), in test
     (`en test`) once published and being walked, whatever came back from the walk, or held, by its
@@ -603,17 +604,18 @@ the files it leaves.
     (the red first, and past the WIP limit too), then over the rest; at the limit (`WipLimit`, none
     unless a machine sets one: it counts the whole board, not that machine's stories), its note names
     the first story it holds; one job per story per pass. Over the rest, a worker that starts stories
-    and the analyst take first those of the milestone that needs the highest pace: its stories not yet
-    landed over the days left to its date, today and the due day both counted (the day is the board's;
-    today is read in the zone of the Standup's schedule, else of the first worker by name that has one,
-    else UTC). A milestone counts while it is open and reads as a version not yet published, with the
+    and the analyst take first those of the milestone furthest behind: the share of its time gone, from the
+    day it was opened to the end of the day it is due, over the share of its stories landed, merged or
+    closed — so ten stories weigh as two do — and, between two as far behind, the one with more stories left
+    a day (the due day is the board's; the hour is read in the zone of the Standup's schedule, else of the
+    first worker by name that has one, else UTC). A milestone counts while it is open and reads as a version not yet published, with the
     stories it places — an epic's own stories, never the epic, a release issue or a suite's red. One
     past its date goes before every other, the furthest past first; one with no date after the dated
     ones; and a story no such milestone places after them all, the one of an epic nearly done too.
     Inside one milestone, and among the stories of none, the builder takes the epic closest to done
     first, then the lowest number, and the analyst the lowest number. With two such milestones or more
-    the plan's notes say the order in one line (`milestones by the pace they need: shop/v1.3 (5 left,
-    10 days), clinic/v2.0 (1 left, 3 days)`). Before that order a new story in an area (an `area:`
+    the plan's notes say the order in one line (`milestones, the furthest behind first: shop/v1.3 (50% of
+    its time, 0 of 3 landed), clinic/v2.0 (87% of its time, 4 of 5 landed)`). Before that order a new story in an area (an `area:`
     label) nobody builds goes first, whatever its milestone, and a story the pass takes makes its areas
     built for the ones after it; with none left in a free area the next in order is taken, so no
     machine waits for an area. A product's own label (`Harness:Products`, `Labels`) is no area: most
