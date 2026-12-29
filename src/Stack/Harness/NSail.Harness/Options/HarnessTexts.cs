@@ -175,6 +175,11 @@ public sealed class HarnessTexts
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
     public string PinCarries { get; set; } = "It starts at `{branch}` (#{pr}) and carries what was merged there.";
     public string PinKept { get; set; } = "The pin to `{ref}` (#{pr}) does not carry what was merged here: this PR stays open.";
+    public string BumpClash { get; set; } = "{repo} `{ref}`: PR #{pr} (`{branch}`) holds work merged into its branch and does not merge with `{main}` at `{sha}`, so the pin waits open. This story's PR merges `{main}` into `{branch}` and settles the conflict there:\n\n```\n{files}\n```";
+    public string BumpClashStory { get; set; } = "The pin's PR waits on this story, which is built on the pin's branch: each comment names what it waits on. A conflict with `{main}` is settled by merging `{main}` into this story's branch, so that its PR brings it into the pin's.";
+    public string BumpClashHeld { get; set; } = "Does not merge with `{main}` at `{sha}`, and this branch holds merged work: the pin waits open, and the conflict went to #{story}, built on this branch.";
+    public string PinMeets { get; set; } = "`{main}` moved the pin's line: `{main}` is merged into this branch at `{sha}`, with `{file}` as `{main}` has it and the pin at `{version}`. The gate judges the new head.";
+    public string PinMeetsBehind { get; set; } = "`{file}` on `{main}` pins `{at}` already: `{main}` is merged into this branch at `{sha}` with its own pin, and this PR lands what was merged here. The gate judges the new head.";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
     public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
 

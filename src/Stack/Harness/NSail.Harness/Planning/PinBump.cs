@@ -10,7 +10,8 @@ namespace NSail.Harness.Planning;
 // Pending: red only where main is red), Conflict when it does not
 // merge with main. Waits outside the pin's window (PinOptions.Lands), and Story is the released story
 // its body names, read only then: a failed release's fix goes at once. Held is the story a red head's
-// tests went to (PinBumps.Hold), and HeldSince the PR's first such red. Repository is the pinned one.
+// tests went to (PinBumps.Hold), and HeldSince the PR's first such red; Clash is the story the head's
+// conflict with main went to (PinBumps.Clash). Repository is the pinned one.
 // Based: an open PR merges into the pin's branch, where the story its red tests went to is built.
 public sealed record PinBump(int Number, string Sha, string Version, CiState? Gate, bool Conflict = false, bool Waits = false, int? Story = null)
 {
@@ -21,4 +22,6 @@ public sealed record PinBump(int Number, string Sha, string Version, CiState? Ga
     public int? Held { get; init; }
 
     public DateTimeOffset? HeldSince { get; init; }
+
+    public int? Clash { get; init; }
 }

@@ -511,6 +511,11 @@ public static class WorkerPlanner
                 notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its red tests: #{held}");
                 continue;
             }
+            if (b.Conflict && b.Clash is { } clash)
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its conflict with main: #{clash}");
+                continue;
+            }
             if (b.Waits && !(b.Story is { } s && release.Contains(s)))
             {
                 notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for its window");

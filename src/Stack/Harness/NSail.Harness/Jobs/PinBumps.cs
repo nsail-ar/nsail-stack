@@ -105,19 +105,40 @@ public sealed class PinBumps(JobContext ctx)
     {
         var sha = pr.HeadSha[..Math.Min(8, pr.HeadSha.Length)];
         if (Markers.PinHeldAt(bodies, pr.HeadSha) is { } held) return new JobOutcome($"pin PR #{pr.Number} red at {sha}, with #{held} already", Idle: true);
-        var title = HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", repo));
-        var ids = (await ctx.Board.Stories(ct)).Where(i => Building.Contains(i.Stage)).Select(i => i.Number).ToHashSet();
-        var story = (await ctx.Board.OpenTitled(title, ct)).Where(o => o.Title == title && ids.Contains(o.Number)).Select(o => (int?)o.Number).FirstOrDefault();
-        if (story is null)
-        {
-            story = await ctx.Board.CreateStory(title, HarnessTexts.Fill(ctx.Texts.BumpTestsRedStory, ("repo", repo)), [Labels.P1], ct);
-            await ctx.Board.SetStage(story.Value, Stages.Ready, ct);
-        }
+        var story = await RedStory(repo, ctx.Texts.BumpTestsRedStory, ct);
         var failed = string.Join('\n', tests.Order(StringComparer.Ordinal));
         var said = HarnessTexts.Fill(ctx.Texts.BumpTestsRed, ("repo", repo), ("ref", reference), ("pr", pr.Number), ("branch", pr.HeadRef), ("sha", sha), ("failed", failed));
-        await ctx.Board.Comment(story.Value, $"{said}\n\n{ctx.Texts.Signature}");
-        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpHeld, ("sha", sha), ("story", story.Value))}\n\n{ctx.Texts.Signature}\n{Markers.PinHeld(pr.HeadSha, story.Value, DateTimeOffset.UtcNow)}");
+        await ctx.Board.Comment(story, $"{said}\n\n{ctx.Texts.Signature}");
+        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpHeld, ("sha", sha), ("story", story))}\n\n{ctx.Texts.Signature}\n{Markers.PinHeld(pr.HeadSha, story, DateTimeOffset.UtcNow)}");
         return new JobOutcome($"pin to {reference} red — held open, its tests to #{story}", Failed: true);
+    }
+
+    // A pin that holds merged work and does not merge with the default branch, its own line apart
+    // (PinMeets): the PR stays open, and the conflict goes to the story built on its branch, whose PR
+    // merges the default branch into it. Once per head, and no job is planned for the head after it.
+    internal async Task<JobOutcome> Clash(PullRequest pr, (PinOptions Pin, string Repository, string Version) bump, IReadOnlyList<string> files, IReadOnlyList<string> bodies, CancellationToken ct)
+    {
+        var main = ctx.Repo.DefaultBranch;
+        var sha = pr.HeadSha[..Math.Min(8, pr.HeadSha.Length)];
+        if (Markers.PinClashAt(bodies, pr.HeadSha) is { } told) return new JobOutcome($"pin PR #{pr.Number} does not merge with {main} at {sha}, with #{told} already", Idle: true);
+        var repo = bump.Repository.Split('/')[^1];
+        var reference = bump.Pin.Ref.Replace("{version}", bump.Version, StringComparison.Ordinal);
+        var story = await RedStory(repo, ctx.Texts.BumpClashStory, ct);
+        var said = HarnessTexts.Fill(ctx.Texts.BumpClash, ("repo", repo), ("ref", reference), ("pr", pr.Number), ("branch", pr.HeadRef), ("sha", sha), ("main", main), ("files", string.Join('\n', files)));
+        await ctx.Board.Comment(story, $"{said}\n\n{ctx.Texts.Signature}");
+        await ctx.Repo.Comment(pr.Number, $"{HarnessTexts.Fill(ctx.Texts.BumpClashHeld, ("sha", sha), ("main", main), ("story", story))}\n\n{ctx.Texts.Signature}\n{Markers.PinClash(pr.HeadSha, story)}");
+        return new JobOutcome($"pin to {reference} does not merge with {main} — held open, its conflict to #{story}", Failed: true);
+    }
+
+    // The story built on the pin's branch: the open one, still being built, else a new p1 in Ready that says why.
+    async Task<int> RedStory(string repo, string body, CancellationToken ct)
+    {
+        var title = HarnessTexts.Fill(ctx.Texts.BumpTestsRedTitle, ("repo", repo));
+        var ids = (await ctx.Board.Stories(ct)).Where(i => Building.Contains(i.Stage)).Select(i => i.Number).ToHashSet();
+        if ((await ctx.Board.OpenTitled(title, ct)).Where(o => o.Title == title && ids.Contains(o.Number)).Select(o => (int?)o.Number).FirstOrDefault() is { } open) return open;
+        var story = await ctx.Board.CreateStory(title, HarnessTexts.Fill(body, ("repo", repo), ("main", ctx.Repo.DefaultBranch)), [Labels.P1], ct);
+        await ctx.Board.SetStage(story, Stages.Ready, ct);
+        return story;
     }
 
     // A whole run's red over a green that ran less, found once the PR is no longer open. Merged: its failed
