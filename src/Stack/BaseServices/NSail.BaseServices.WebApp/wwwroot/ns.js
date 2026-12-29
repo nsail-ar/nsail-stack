@@ -219,21 +219,31 @@
     }
 
     // The loader's own Error names the file. The browser's TypeError for a request that fails, or
-    // for a body that breaks while the runtime compiles, may name none: its frames say it.
+    // for a body that breaks while the runtime compiles, may name none: its frames say it, and with
+    // no frame either, Chromium's own message that the network cut the compile.
     function isDownloadFailure(reason) {
         if (isWebAssemblyError(reason))
             return false;
 
         return /\/_framework\//.test(messageOf(reason))
-            || !!reason && reason.name === "TypeError" && isFramedInLoader(reason);
+            || !!reason && reason.name === "TypeError" && (isFramedInLoader(reason) || isCutCompile(reason));
+    }
+
+    function isCutCompile(error) {
+        return scriptRows(error).length === 0
+            && /^WebAssembly compilation aborted: Network error/.test(messageOf(error));
+    }
+
+    // A row for the browser's own function or a Promise.all names no script and decides nothing.
+    function scriptRows(error) {
+        return frames(error).split("\n")
+            .filter(row => row && !/\((?:<anonymous>|index \d+)\)\s*$/.test(row));
     }
 
     // Every frame in _framework/dotnet.js or dotnet.<fingerprint>.js. dotnet.runtime.js and
     // dotnet.native.js sit beside it and run the app's code, so their frames are not the loader's.
-    // A row for the browser's own function or a Promise.all names no script and decides nothing.
     function isFramedInLoader(error) {
-        const rows = frames(error).split("\n")
-            .filter(row => row && !/\((?:<anonymous>|index \d+)\)\s*$/.test(row));
+        const rows = scriptRows(error);
 
         return rows.length > 0 && rows.every(row =>
             /\/_framework\/dotnet(?:\.(?!(?:runtime|native|diagnostics)\.)[^\s\/.:()]+)?\.js:\d+:\d+\)?\s*$/.test(row));
