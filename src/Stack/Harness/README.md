@@ -1315,7 +1315,8 @@ the files it leaves.
     a closed one — another cut's stamp, and it ships now —; one that wears an open milestone keeps it, and
     where that is not this cut's it is named in the walk's outcome and, for an issue's release, on the issue
     (`HarnessTexts.ReleaseKept`). The stamp of a tag an open release issue published — the issue whose
-    published word names the tag, else the one whose milestone names the tag's version — is the milestone
+    published word names the tag, or whose press asked for the tag's version where the tag is walked before that
+    word, else the one whose milestone names the tag's version — is the milestone
     its cut recorded, else the one it wears, by its number and whatever its title, which stays open until
     the issue closes: what says the tag was walked is the walk's word on the issue
     (`HarnessTexts.ReleaseStamped`, `harness:release-stamped`), said once with the tag and that milestone. Any other cut — the day's, a preview's — stamps the milestone

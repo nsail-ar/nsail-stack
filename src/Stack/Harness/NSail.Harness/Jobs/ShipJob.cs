@@ -129,7 +129,8 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // The open release issue the walk is of, with the milestone that stamps what shipped: the issue whose
-    // published word names the tag and the milestone it wore at its cut (Markers.ReleaseMilestone),
+    // published word names the tag and the milestone it wore at its cut (Markers.ReleaseMilestone), or
+    // whose press of its workflow asked for the tag's version and recorded that milestone,
     // whatever it wears and however that milestone is titled since; else the one whose milestone names the
     // tag's version for the product. Null for a preview's cut and a day's, and where no issue is a release.
     async Task<(Issue Issue, int Milestone)?> Asked(string tag, string p, IReadOnlyList<Issue> open, CancellationToken ct)
@@ -141,8 +142,11 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var login = await ctx.Repo.Login(ct);
         foreach (var issue in releases.Where(i => i.Stage is Stages.Qa or Stages.InProgress))
         {
-            var word = (await ctx.Board.Comments(issue.Number, ct)).LastOrDefault(c => ctx.Markers.Says(c, Markers.ReleasePublished, login));
+            var said = await ctx.Board.Comments(issue.Number, ct);
+            var word = said.LastOrDefault(c => ctx.Markers.Says(c, Markers.ReleasePublished, login));
             if (word is not null && Markers.ReleaseTagOf(word.Body) == tag && Markers.ReleaseMilestoneOf(word.Body) is { } recorded) return (issue, recorded);
+            // Pressed and not yet said published: what the press recorded stands for what the issue wears now.
+            if (ReleaseDispatch.Last(said, ctx.Markers, login) is { Version: { } pressed, Milestone: { } worn } && ReleaseVersion.TagOf(prefix, pressed) == tag) return (issue, worn);
         }
         if (ReleaseVersion.Titled(prefix, tag) is not { } version) return null;
         return releases.FirstOrDefault(i => i.Milestone is not null && ReleaseVersion.Titled(prefix, i.Milestone.Title) == version) is { } paired ? (paired, paired.Milestone!.Number) : null;

@@ -510,6 +510,27 @@ public sealed class ShipTests : IDisposable
         Assert.Equal("shop/v1.3.1", Worn(board, 7));
     }
 
+    // The tag is walked before the issue says it published, and its milestone was renamed, or taken off the issue,
+    // since the press: the press recorded it, and that is the milestone that stamps what shipped.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWalkBeforeThePublishedWordStampsWithTheMilestoneThePressRecorded(bool worn)
+    {
+        var (board, _) = await WalkALine(b =>
+        {
+            var renamed = b.Titled("shop/the fix").Number;
+            var release = b.Add(9, "Release shop/v1.3.1", stage: Stages.InProgress, labels: ["release", "area:shop"]);
+            if (worn) release.Milestone = renamed;
+            release.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Pressed.\n{Markers.ReleaseDispatched("abcdef0", "1.3.1", "shop/v1.3.0")}\n{Markers.ReleaseMilestone(renamed)}", b.Actor));
+        }, "shop/v1.3.1");
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Equal("shop/the fix", Worn(board, 7));
+        Assert.Contains(board.Cards[9].Comments, c => c.Body.Contains(Markers.ReleaseStamped, StringComparison.Ordinal) && c.Body.Contains(Markers.ReleaseMilestone(board.Titled("shop/the fix").Number), StringComparison.Ordinal));
+        Assert.DoesNotContain("shop/v1.3.1", board.ClosedVersions);
+    }
+
     // Nothing reads under a walked release: one whose own walk was given up is closed by the walk that goes past it.
     [Fact]
     public async Task AWalkThatGoesPastAReleaseGivenUpClosesItsVersionToo()
