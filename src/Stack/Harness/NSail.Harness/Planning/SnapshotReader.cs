@@ -634,17 +634,10 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || lineBranches.Count == 0) return owes;
         repos.Lines();
         var open = issues.ToDictionary(i => i.Number);
-        foreach (var (story, line, owed) in await Jobs.Carries.Debts(repos, board, _markers, options.Names(), ct))
+        foreach (var (story, line, _) in await Jobs.Carries.Debts(repos, board, _markers, options.Names(), ct))
         {
-            if (open.TryGetValue(story, out var issue) ? issue.Has(Labels.NoCarry) : (await board.Labels(story, ct)).Contains(Labels.NoCarry))
-            {
-                // On a closed story the label is the last word: nothing lands it, and nothing is carried.
-                if (issue is null)
-                {
-                    foreach (var pr in owed) repos.Settled.TryAdd(pr.Number, (story, line, null));
-                }
-                continue;
-            }
+            // The label is read on every pass, a closed story's too: taken off, the debt is owed again.
+            if (open.TryGetValue(story, out var issue) ? issue.Has(Labels.NoCarry) : (await board.Labels(story, ct)).Contains(Labels.NoCarry)) continue;
             // Of the lines a story owes, the earliest of a product holds every release a later one would.
             if (!owes.TryGetValue(story, out var held) || Earlier(line, held)) owes[story] = line;
         }

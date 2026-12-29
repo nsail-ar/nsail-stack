@@ -297,6 +297,36 @@ public class ReleasePlannerTests
         Assert.Equal([1], read);
     }
 
+    // `no-carry` on a closed story waives its debt only while it is worn: taken off, the pass reads the debt again,
+    // and so does the job that cuts.
+    [Fact]
+    public async Task ADebtWaivedByNoCarryOnAClosedStoryIsOwedAgainOnceTheLabelIsTakenOff()
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = "release";
+        IReadOnlyList<PrRef> merged = [new PrRef(17, "t", "story/app-7", DateTimeOffset.UtcNow, "acme/app", "sha", "release/depot/1.3")];
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["MergedInto"] = _ => Task.FromResult<IReadOnlyList<(int, PrRef)>>([(7, merged[0])]),
+            ["PrsOf"] = _ => Task.FromResult(merged),
+            ["Login"] = _ => Task.FromResult("harness"),
+            ["get_DefaultBranch"] = _ => "main",
+        });
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        var board = new MemoryBoard();
+        board.Add(7, "closed, not to be carried", stage: Stages.Closed, labels: [Labels.NoCarry], closedAt: DateTimeOffset.UtcNow);
+        var reader = new SnapshotReader(board, repos, null!, options);
+
+        var waived = await reader.ReadOwesMain([], ["release/depot/1.3"]);
+        await board.RemoveLabel(7, Labels.NoCarry);
+        var owed = await reader.ReadOwesMain([], ["release/depot/1.3"]);
+        var debts = await Carries.Debts(repos, board, new Markers("review"), options.Names());
+
+        Assert.Empty(waived);
+        Assert.Equal("release/depot/1.3", owed[7]);
+        Assert.Equal([7], debts.Select(d => d.Story));
+    }
+
     // A story that owes main the fixes of two lines holds the versions past each: it is read with the earliest.
     [Fact]
     public async Task AStoryThatOwesTwoLinesIsReadWithTheEarliest()

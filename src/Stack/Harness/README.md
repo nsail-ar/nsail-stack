@@ -1232,7 +1232,9 @@ the files it leaves.
     whichever job comes for it — its review, or the builder's round asked for its red or its conflict, which
     mends nothing —, and a
     story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). Taken off a story already
-    Merged it brings nothing back: the story stays landed and no carry is opened. A carry a hand closes with no
+    Merged it brings nothing back: the story stays landed and no carry is opened. On a closed story, which nothing
+    lands, the label waives the debt only while it is worn: taken off, or the story reopened without it, the debt
+    is owed again. A carry a hand closes with no
     merge is not opened again: the story takes `hand`, said once (`CarryShut`, `harness:carry-shut:<pr>`; the
     carry's PR is on the story as `harness:carry-pr:<pr>`), and lifting `hand` asks for the carry again. A merge
     into the line is owed until something settles it (`harness:carried:<pr>`, one line per merge): a carry merged
