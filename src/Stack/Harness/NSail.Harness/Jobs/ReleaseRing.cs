@@ -15,27 +15,42 @@ internal sealed record ReleaseRing(int Release, string Url, string Tag)
     // story is walked on the product's test tenant.
     public static Issue? WalkedOn(ReleaseIssues issues, Issue story, ProductOptions product, HarnessOptions options)
     {
-        if (product.Ring is not { Mode: RingMode.Own } || story.Has(Labels.WalkOnTest) || !LiveBuilds.Names(story.Labels, product, options)) return null;
+        if (product.Ring is not { Mode: RingMode.Own } || story.Has(Labels.WalkOnTest) || !LiveBuilds.Names(LabelsOf(issues, story, options), product, options)) return null;
         return issues.ReleaseOf(story) is { } release && product.Labels.Any(release.Has) ? release : null;
     }
 
-    // The ring the issue's newest word names; null with none, one said gone since, or one that runs a build before the
-    // newest: it is being taken to that one, and no walk starts there until it runs it.
-    public static async Task<ReleaseRing?> Read(JobContext ctx, int release, CancellationToken ct)
+    // The labels a story is walked by. One that names no product, or several, is walked for the product of the release it
+    // is in, where that product's releases are walked before their version; any other by what it wears.
+    public static IReadOnlySet<string> LabelsOf(ReleaseIssues issues, Issue story, HarnessOptions options)
     {
-        return ReleaseRun.Read(await ctx.Board.Comments(release, ct), ctx.Markers, await ctx.Repo.Login(ct)) is { Ring: { } ring } run && (run.Last is null || run.Last.Tag == ring.Tag) ? new ReleaseRing(release, ring.Url, ring.Tag) : null;
+        var products = ReleaseIssues.Products(options);
+        if (!options.WalksReleases || ReleaseIssues.ProductOf(story.Labels, products) is not null || issues.ReleaseOf(story) is not { } release
+            || ReleaseIssues.ProductOf(release.Labels, products) is not { } product || options.RingOf(product) is null) return story.Labels;
+        return story.Labels.Except(products.Values.SelectMany(l => l)).Concat(products[product].Where(release.Has)).ToHashSet();
     }
 
-    // The ring a story is walked on for each product that has one for it, off the board as it stands.
-    public static async Task<IReadOnlyDictionary<ProductOptions, ReleaseRing>> Of(JobContext ctx, int story, CancellationToken ct)
+    // The ring the issue's newest word names, at an address its product allows (RingOptions.Allows); null with none, one
+    // said gone since, or one that runs another build than the newest of what the issue asks for: it is being taken to
+    // that one, or removed, and no walk starts there.
+    public static async Task<ReleaseRing?> Read(JobContext ctx, Issue release, ProductOptions product, CancellationToken ct)
+    {
+        var name = ReleaseIssues.ProductOf(release.Labels, ReleaseIssues.Products(ctx.Options));
+        if (name is null || product.Ring is not { } allowed) return null;
+        var run = ReleaseRun.Read(await ctx.Board.Comments(release.Number, ct), ctx.Markers, await ctx.Repo.Login(ct)).For(release.Number, release.Milestone, name, ctx.Options);
+        return run.Ring is { } ring && ring.Tag == run.Last?.Tag && allowed.Allows(ring.Url) ? new ReleaseRing(release.Number, ring.Url, ring.Tag) : null;
+    }
+
+    // The labels a story is walked by (LabelsOf), and the ring it is walked on for each product that has one for it, off
+    // the board as it stands. `labels`: the ones it wears.
+    public static async Task<(IReadOnlySet<string> Labels, IReadOnlyDictionary<ProductOptions, ReleaseRing> Rings)> Of(JobContext ctx, int story, IReadOnlySet<string> labels, CancellationToken ct)
     {
         var rings = new Dictionary<ProductOptions, ReleaseRing>();
-        if (!ctx.Options.HasRings || await ReleaseIssues.Around(ctx.Board, ctx.Repo, ctx.Options, story, ct) is not var (issues, issue)) return rings;
+        if (!ctx.Options.WalksReleases || await ReleaseIssues.Around(ctx.Board, ctx.Repo, ctx.Options, story, ct) is not var (issues, issue)) return (labels, rings);
         foreach (var p in ctx.Options.Products.Values)
         {
-            if (WalkedOn(issues, issue, p, ctx.Options) is { } release && await Read(ctx, release.Number, ct) is { } ring) rings[p] = ring;
+            if (WalkedOn(issues, issue, p, ctx.Options) is { } release && await Read(ctx, release, p, ct) is { } ring) rings[p] = ring;
         }
-        return rings;
+        return (LabelsOf(issues, issue, ctx.Options), rings);
     }
 }
 

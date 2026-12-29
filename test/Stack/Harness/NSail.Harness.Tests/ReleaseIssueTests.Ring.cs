@@ -8,6 +8,7 @@ using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Locks;
 using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 using NSail.Harness.Workers;
 using static NSail.Harness.Tests.RedRig;
 
@@ -31,6 +32,10 @@ public partial class ReleaseIssueTests
         public HandClock Clock { get; } = new(DateTimeOffset.UtcNow);
         public MemoryBoard.Card Release => rig.Board.Cards[7];
 
+        // Whether the passes from here on are one harness's, that goes on running.
+        public bool Same { get; set; }
+        ReleaseRings? _same;
+
         public void Dispose()
         {
             Ops.Dispose();
@@ -52,7 +57,7 @@ public partial class ReleaseIssueTests
             };
         }
 
-        // What a pass does with the rings, by a harness with nothing in memory: the notes it leaves in the plan.
+        // What a pass does with the rings, by a harness with nothing in memory (Same): the notes it leaves in the plan.
         public async Task<string> Pass(string machine = "box")
         {
             var notes = await Keep(machine);
@@ -66,7 +71,8 @@ public partial class ReleaseIssueTests
             var o = rig.Options;
             var due = (await Tree()).Ringed();
             rig.Board.Clock = Clock.GetUtcNow();
-            var rings = new ReleaseRings(rig.Board, Locks, Ops.Client(o.Ops, time: Clock), new Markers(o.ReviewMarker, o.MarkerAuthors), rig.Repo.Login, o, NullLogger.Instance, Clock);
+            var rings = _same ?? new ReleaseRings(rig.Board, Locks, Ops.Client(o.Ops, time: Clock), new Markers(o.ReviewMarker, o.MarkerAuthors), rig.Repo.Login, o, NullLogger.Instance, Clock);
+            if (Same) _same = rings;
             var notes = await rings.Keep(due, new LockHolder(machine, "rings", "Rings", Clock.GetUtcNow(), machine), CancellationToken.None);
             rig.Board.Clock = null;
             return string.Join("\n", notes);
@@ -81,6 +87,14 @@ public partial class ReleaseIssueTests
             return Pressed(Release);
         }
 
+        // The next build of the release, said and not walked over the board.
+        public async Task Says(string tag)
+        {
+            rig.Board.Clock = Clock.GetUtcNow();
+            await rig.Board.Comment(7, $"Built.\n{Markers.ReleaseBuilt(tag, "fedcba0987654321")}");
+            rig.Board.Clock = null;
+        }
+
         // The harness died right after what it asked of Ops: its last word was never written.
         public void Unsay()
         {
@@ -92,9 +106,22 @@ public partial class ReleaseIssueTests
         {
             get
             {
-                return string.Join(" ", Release.Comments.Select(c => Markers.RingAskedOf(c.Body) is not null ? "asked" : Markers.ReleaseRingOf(c.Body) is not null ? "up" : Markers.RingFailedOf(c.Body) is not null ? "failed"
+                return string.Join(" ", Release.Comments.Select(c => Markers.RingAskedOf(c.Body) is not null ? "asked" : Markers.ReleaseRingOf(c.Body) is not null ? "up" : Markers.RingFailedOf(c.Body) is not null ? "failed" : c.Body.Contains(Markers.RingAnew, StringComparison.Ordinal) ? "anew" : c.Body.Contains(Markers.RingWaits, StringComparison.Ordinal) ? "waits"
                     : c.Body.Contains(Markers.RingHeld, StringComparison.Ordinal) ? "held" : c.Body.Contains(Markers.RingGone, StringComparison.Ordinal) ? "gone" : "").Where(w => w.Length > 0));
             }
+        }
+
+        // The ring the release's stories are walked on, as a job reads it.
+        public async Task<ReleaseRing?> WalkedAt()
+        {
+            return await ReleaseRing.Read(rig.Ctx, (await rig.Board.Stories()).Single(i => i.Number == 7), rig.Options.Products["shop"], CancellationToken.None);
+        }
+
+        // What a pass owes the release issues, said.
+        public async Task Tell()
+        {
+            await ReleasePairs.Tell(rig.Board, Locks, new LockHolder("box", "releases", "Releases", Clock.GetUtcNow(), "box"), new Markers(rig.Options.ReviewMarker, rig.Options.MarkerAuthors), rig.Repo.Login, (await Tree()).Words(rig.Options.Texts),
+                rig.Options.Texts, new HashSet<string>(), NullLogger.Instance, CancellationToken.None);
         }
 
         public async Task<JobOutcome> Ship(string tag)
@@ -106,7 +133,9 @@ public partial class ReleaseIssueTests
     static RingRig Ringing(RedRig rig, RingOptions? ring = null)
     {
         rig.Options.Board.ReleaseLabel = "release";
-        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"], Tenant = "https://test.shop.test", Ring = ring ?? new RingOptions() };
+        ring ??= new RingOptions();
+        if (ring.Url is null) ring.Domain = "shop.test";
+        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"], Tenant = "https://test.shop.test", Ring = ring };
         rig.Options.Products["clinic"] = new ProductOptions { Name = "Clinic", Labels = ["area:clinic"] };
         rig.Options.Ops = RingOps.Options();
         return new RingRig(rig);
@@ -377,8 +406,7 @@ public partial class ReleaseIssueTests
         if (!walked)
         {
             rig.Rig.Board.Cards[3].ClosedAt = null;
-            rig.Rig.Board.Clock = rig.Clock.GetUtcNow();
-            await rig.Rig.Board.Comment(7, $"Built.\n{Markers.ReleaseBuilt(Rc2, "fedcba0987654321")}");
+            await rig.Says(Rc2);
         }
         var other = new LockHolder("dev2", "rings", "Rings", DateTimeOffset.UtcNow, "x");
         rig.Locks.Held["7"] = other;
@@ -395,43 +423,173 @@ public partial class ReleaseIssueTests
         Assert.Equal(["make shop/7 1.3.0-rc.1", act], rig.Ops.Filed);
     }
 
-    // An Ops that is down, or that does not know the token, holds the release and fails nothing.
+    // An Ops that is down, or that does not know the token, holds the release and fails nothing: past two hours it is said
+    // once, asking nothing of a hand, and again only for a build that waits after the ring was up.
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(null)]
-    public async Task AnOpsThatDoesNotAnswerIsWaitedForWithANote(HttpStatusCode? status)
+    public async Task AnOpsThatDoesNotAnswerIsWaitedForAndSaidOnceAfterAWhile(HttpStatusCode? status)
     {
         using var rig = await Built();
-        (rig.Ops.Down, rig.Ops.Unreachable) = (status, status is null);
+        void Down(bool down)
+        {
+            (rig.Ops.Down, rig.Ops.Unreachable) = down ? (status, status is null) : (null, false);
+        }
+        Down(true);
 
         var note = await rig.Pass();
+        rig.Clock.Advance(ReleaseRings.Long - TimeSpan.FromMinutes(1));
+        await rig.Pass();
+        Assert.StartsWith($"release #7: its ring at `{Rc1}` waits — Ops ", note);
+        Assert.Equal("", rig.Words);
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        await rig.Pass();
         rig.Clock.Advance(TimeSpan.FromHours(10));
         await rig.Pass();
 
-        Assert.StartsWith($"release #7: its ring at `{Rc1}` waits — Ops ", note);
-        Assert.Equal("", rig.Words);
+        Assert.Equal("waits", rig.Words);
+        Assert.Contains("Nothing is asked of a hand", Said(rig.Release));
         Assert.Empty(rig.Release.Labels.Intersect(Labels.Held));
-        (rig.Ops.Down, rig.Ops.Unreachable) = (null, false);
+        Down(false);
+        await rig.Pass();
+        rig.Ops.Land(7);
         await rig.Pass();
         Assert.Equal(["make shop/7 1.3.0-rc.1"], rig.Ops.Filed);
+        // Up at its build, an Ops that is silent again holds nothing.
+        Down(true);
+        rig.Clock.Advance(TimeSpan.FromHours(10));
+        await rig.Pass();
+        Assert.Equal("waits asked up", rig.Words);
+        await rig.Says(Rc2);
+        rig.Clock.Advance(ReleaseRings.Long);
+        await rig.Pass();
+        await rig.Pass();
+        Assert.Equal("waits asked up waits", rig.Words);
     }
 
-    // A rule of Ops that ends by itself is waited for: a hotfix beside the product's open release.
+    // A rule of Ops that ends by itself is waited for, and past two hours said once with what it waits for: another
+    // release's ring, a hotfix's ask included, or a box with no room.
+    [Theory]
+    [InlineData("shop/v1.3.0", "ReleaseRingLives", "")]
+    [InlineData("shop/v1.2.1", "ReleaseRingLives", " hotfix")]
+    [InlineData("shop/v1.3.0", "ServerHoldsNoMoreReleaseRings", "")]
+    public async Task ARingRefusedForAWhileIsWaitedForAndSaidOnce(string milestone, string rule, string hotfix)
+    {
+        using var rig = await Built(milestone: milestone, tag: $"{milestone}-rc.1");
+        if (rule == "ReleaseRingLives") rig.Ops.Rings[("shop", 6)] = new RingOps.Ring { Version = "1.4.0-rc.1", State = "Done" };
+        else rig.Ops.Refuse = rule;
+
+        var note = await rig.Pass();
+        Assert.Contains($"waits ({rule})", note);
+        Assert.Equal("", rig.Words);
+        rig.Clock.Advance(ReleaseRings.Long);
+        await rig.Pass();
+        await rig.Pass();
+
+        Assert.Equal("waits", rig.Words);
+        Assert.Contains($"Ops refuses it for now ({rule})", Said(rig.Release));
+        Assert.DoesNotContain(Labels.Hand, rig.Release.Labels);
+        rig.Ops.Rings.Clear();
+        rig.Ops.Refuse = null;
+        await rig.Pass();
+        Assert.Equal([$"make shop/7 {milestone["shop/v".Length..]}-rc.1{hotfix}"], rig.Ops.Filed);
+    }
+
+    // An Ops that reads `hotfix` makes a patch's ring beside the one of the product's open release.
     [Fact]
-    public async Task ARingRefusedWhileAnotherLivesIsWaitedForAndAskedAsAHotfix()
+    public async Task AHotfixsRingIsMadeBesideTheOpenReleasesByAnOpsThatReadsIt()
     {
         using var rig = await Built(milestone: "shop/v1.2.1", tag: "shop/v1.2.1-rc.1");
         rig.Ops.Rings[("shop", 6)] = new RingOps.Ring { Version = "1.3.0-rc.1", State = "Done" };
+        rig.Ops.Hotfixes = true;
+
+        await rig.Pass();
+
+        Assert.Equal(["make shop/7 1.2.1-rc.1 hotfix"], rig.Ops.Filed);
+    }
+
+    // The test environment takes one release at a time: the other's issue says what it waits for, and not that it is its turn.
+    [Fact]
+    public async Task AReleaseThatWaitsForTheTestEnvironmentSaysSoOnceAfterAWhile()
+    {
+        using var rig = await Built(new RingOptions { Mode = RingMode.None });
+        var board = rig.Rig.Board;
+        var other = board.Add(8, "Shop 1.4.0", stage: Stages.InProgress, labels: ["release", "area:shop"]);
+        other.Milestone = board.Titled(M14).Number;
+        board.Clock = rig.Clock.GetUtcNow();
+        await board.Comment(8, $"Built.\n{Markers.ReleaseBuilt("shop/v1.4.0-rc.1", "abcdef1234567890")}");
+        board.Clock = null;
+        rig.Ops.Rings[("shop", 0)] = new RingOps.Ring { Version = "1.2.0", Asked = "1.2.0", Act = "Update", State = "Done" };
+        await rig.Pass();
+        rig.Ops.Land(0);
+        await rig.Pass();
+
+        rig.Clock.Advance(ReleaseRings.Long);
+        var note = await rig.Pass();
+        await rig.Pass();
+
+        Assert.Contains($"release #8 {ReleaseRings.TestTaken}, where release #7 is walked", note);
+        var said = Assert.Single(other.Comments, c => c.Body.Contains(Markers.RingWaits, StringComparison.Ordinal)).Body;
+        Assert.Contains("release #7 is walked there", said);
+        Assert.DoesNotContain(Labels.Hand, other.Labels);
+        Assert.Equal("asked up", rig.Words);
+        Assert.Equal(["update shop/test 1.3.0-rc.1"], rig.Ops.Filed);
+    }
+
+    // The records that cannot be read, nor written, leave the pass and the rings that are up as they are.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecordsThatCannotBeReadHoldNoRingAndNoPass(bool walked)
+    {
+        using var rig = await Walked();
+        if (!walked) rig.Rig.Board.Cards[3].ClosedAt = null;
+        rig.Locks.NamedThrow = new ProviderException("the host stopped answering", 502);
 
         var note = await rig.Pass();
 
-        Assert.Contains("waits (ReleaseRingLives)", note);
-        Assert.Equal("", rig.Words);
-        Assert.DoesNotContain(Labels.Hand, rig.Release.Labels);
-        rig.Ops.Hotfixes = true;
+        Assert.Equal(["make shop/7 1.3.0-rc.1"], rig.Ops.Filed);
+        if (walked)
+        {
+            rig.Locks.NamedThrow = null;
+            await rig.Pass();
+            Assert.Equal("remove shop/7", rig.Ops.Filed[^1]);
+        }
+        else Assert.DoesNotContain("wants none", note);
+    }
+
+    // A walk under way is let end before its ring goes or moves on, and no longer than a while: one that hangs keeps none.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AWalkUnderWayKeepsItsRingForAWhileAndNoLonger(bool closed, bool ends)
+    {
+        using var rig = await Walked();
+        rig.Same = true;
+        rig.Rig.Board.Cards[3].ClosedAt = null;
+        if (closed) rig.Release.ClosedAt = DateTimeOffset.UtcNow;
+        else await rig.Says(Rc2);
+        // Its beat renews it, so its age says nothing.
+        void Beats()
+        {
+            rig.Locks.Held["3"] = new LockHolder("dev2", "qa-3", nameof(WorkKind.Qa), rig.Clock.GetUtcNow(), "x");
+        }
+        Beats();
+
+        var note = await rig.Pass();
+        rig.Clock.Advance(ReleaseRings.Long - TimeSpan.FromMinutes(1));
+        Beats();
         await rig.Pass();
-        Assert.Equal(["make shop/7 1.2.1-rc.1 hotfix"], rig.Ops.Filed);
+
+        Assert.Contains("waits for the walk of #3", note);
+        Assert.Single(rig.Ops.Filed);
+        Assert.Equal("asked up", rig.Words);
+        if (ends) rig.Locks.Held.Remove("3");
+        else rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        await rig.Pass();
+        Assert.Equal(closed ? "remove shop/7" : "update shop/7 1.3.0-rc.2", rig.Ops.Filed[^1]);
     }
 
     // Any other rule is a hand's, said once.
@@ -508,6 +666,242 @@ public partial class ReleaseIssueTests
         await rig.Pass();
         Assert.Equal("make shop/7 1.3.0-rc.1", rig.Ops.Filed[^1]);
         Assert.Equal(5, rig.Ops.Filed.Count);
+    }
+
+    // A removal that fails while its ring is remade is asked for again now and then, and no longer than a ring is waited for;
+    // lifted, it is asked for as long again.
+    [Fact]
+    public async Task ARemovalThatFailsWhileItsRingIsRemadeIsAskedForNowAndThenAndThenIsAHands()
+    {
+        using var rig = await Built();
+        await rig.Pass();
+        rig.Ops.Fail(7, "the container did not start");
+        await rig.Pass();
+        rig.Same = true;
+        async Task<int> Passes(int minutes)
+        {
+            var before = rig.Ops.Filed.Count;
+            for (var i = 0; i < minutes; i += 2)
+            {
+                if (rig.Ops.Of(7).State == "Waiting") rig.Ops.Fail(7, "the disk is busy");
+                rig.Clock.Advance(TimeSpan.FromMinutes(2));
+                await rig.Pass();
+            }
+            return rig.Ops.Filed.Count - before;
+        }
+
+        Assert.InRange(await Passes(54), 4, 6);
+        Assert.Equal("asked failed", rig.Words);
+        await Passes(60);
+        Assert.Equal("asked failed held", rig.Words);
+        Assert.Contains("it makes way for one made anew, and its removal fails", Said(rig.Release));
+        Assert.Contains(Labels.Hand, rig.Release.Labels);
+        rig.Release.Labels.Remove(Labels.Hand);
+        Assert.InRange(await Passes(50), 4, 6);
+        Assert.Equal("asked failed held anew", rig.Words);
+        await Passes(60);
+        Assert.Equal("asked failed held anew held", rig.Words);
+    }
+
+    // The same by harnesses that restart at each pass: the bound is the issue's.
+    [Fact]
+    public async Task ARemovalThatFailsForEveryHarnessThatStartsIsAHandsAllTheSame()
+    {
+        using var rig = await Built();
+        await rig.Pass();
+        rig.Ops.Fail(7, "the container did not start");
+        await rig.Pass();
+        for (var i = 0; i < 30; i++)
+        {
+            rig.Ops.Fail(7, "the disk is busy");
+            rig.Clock.Advance(TimeSpan.FromMinutes(5));
+            await rig.Pass();
+        }
+
+        Assert.InRange(rig.Ops.Filed.Count(f => f == "remove shop/7"), 2, 13);
+        Assert.Equal("asked failed held", rig.Words);
+    }
+
+    // A ring whose records never arrive is up for nobody, and is removed and updated as any that stands.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(M13)]
+    public async Task ARingWithNoRecordsIsRemovedOnceItsIssueIsClosed(string? milestone)
+    {
+        using var rig = await Built(milestone: milestone, tag: milestone is null ? "shop/v1.3.0-preview.7" : Rc1);
+        await rig.Pass();
+        rig.Ops.Land(7, state: "NoRecords", reason: "no record since it started");
+        rig.Release.ClosedAt = DateTimeOffset.UtcNow;
+
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+
+        Assert.Equal("remove shop/7", rig.Ops.Filed[^1]);
+        Assert.Equal("asked gone", rig.Words);
+        Assert.Empty(rig.Ops.Rings);
+        Assert.Empty(rig.Locks.Held);
+    }
+
+    [Fact]
+    public async Task ARingWithNoRecordsTakesTheNextBuild()
+    {
+        using var rig = await Built();
+        await rig.Pass();
+        rig.Ops.Land(7, state: "NoRecords", reason: "no record since it started");
+        await rig.Says(Rc2);
+
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+
+        Assert.Equal(["make shop/7 1.3.0-rc.1", "update shop/7 1.3.0-rc.2"], rig.Ops.Filed);
+        Assert.Equal("asked asked up", rig.Words);
+        Assert.Contains(Markers.ReleaseRing(RingUrl, Rc2), Said(rig.Release));
+    }
+
+    // The next build came while the ring was still being made at the one before: nothing says it was asked for this one.
+    [Fact]
+    public async Task ARingStillBeingMadeAtTheBuildBeforeIsFollowedAndThenTakesTheNewOne()
+    {
+        using var rig = await Built();
+        await rig.Pass();
+        await rig.Says(Rc2);
+
+        var note = await rig.Pass();
+        Assert.Contains("on its way to `1.3.0-rc.1` (Make, Waiting)", note);
+        Assert.Equal("asked", rig.Words);
+        rig.Ops.Land(7);
+        await rig.Pass();
+        // Taken by Ops and not said: the next pass says it, at the build it is for.
+        rig.Unsay();
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+
+        Assert.Equal(["make shop/7 1.3.0-rc.1", "update shop/7 1.3.0-rc.2"], rig.Ops.Filed);
+        Assert.Equal([Rc1, Rc2], rig.Release.Comments.Select(c => Markers.RingAskedOf(c.Body)).OfType<string>());
+        Assert.Equal("asked asked up", rig.Words);
+    }
+
+    // What failed at another build is not this one's failure: the test environment is updated, and a ring that was never
+    // made is made anew, neither counted against this build.
+    [Fact]
+    public async Task AFailureOfTheTestEnvironmentAtAnotherBuildIsNotThisOnes()
+    {
+        using var rig = await Built(new RingOptions { Mode = RingMode.None });
+        rig.Ops.Rings[("shop", 0)] = new RingOps.Ring { Version = "1.1.0", Asked = "1.2.0-rc.4", Act = "Update", State = "Failed", Reason = "months ago" };
+
+        await rig.Pass();
+        Assert.Equal("asked", rig.Words);
+        rig.Ops.Fail(0, "this one");
+        await rig.Pass();
+        Assert.Equal("asked failed asked", rig.Words);
+        rig.Ops.Land(0);
+        await rig.Pass();
+
+        Assert.Equal(["update shop/test 1.3.0-rc.1", "update shop/test 1.3.0-rc.1"], rig.Ops.Filed);
+        Assert.Equal("asked failed asked up", rig.Words);
+        Assert.DoesNotContain("months ago", Said(rig.Release));
+        Assert.DoesNotContain(Labels.Hand, rig.Release.Labels);
+    }
+
+    [Fact]
+    public async Task ARingThatWasNotMadeAtTheBuildBeforeIsMadeAnewAtThisOne()
+    {
+        using var rig = await Built();
+        await rig.Pass();
+        rig.Ops.Fail(7, "the container did not start");
+        await rig.Says(Rc2);
+
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+        rig.Ops.Fail(7, "a first time");
+        await rig.Pass();
+
+        Assert.Equal(["make shop/7 1.3.0-rc.1", "remove shop/7", "make shop/7 1.3.0-rc.2", "remove shop/7"], rig.Ops.Filed);
+        Assert.Equal("asked anew asked failed", rig.Words);
+        Assert.DoesNotContain(Labels.Hand, rig.Release.Labels);
+    }
+
+    // The new version's build is out before the ring of the one its milestone named goes: that ring takes no build of another version.
+    [Fact]
+    public async Task ARingAtAnotherVersionIsMadeAnewForTheOneItsMilestoneNamesNow()
+    {
+        const string other = "shop/v1.4.0-rc.1";
+        using var rig = await Walked();
+        rig.Rig.Board.Cards[3].ClosedAt = null;
+        rig.Release.Milestone = rig.Rig.Board.Cards[3].Milestone = rig.Rig.Board.Titled(M14).Number;
+        await rig.Says(other);
+
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+
+        Assert.Equal(["make shop/7 1.3.0-rc.1", "remove shop/7", "make shop/7 1.4.0-rc.1"], rig.Ops.Filed);
+        Assert.Equal("asked up anew asked up", rig.Words);
+        Assert.DoesNotContain(Labels.Hand, rig.Release.Labels);
+    }
+
+    // The hand answered a hold by taking the ring down: lifted, it is made again and no second hand is asked.
+    [Fact]
+    public async Task ARingAHandTookDownWhileItsReleaseWasHeldIsMadeAgainOnceLifted()
+    {
+        using var rig = await Built();
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+        await rig.Says(Rc2);
+        await rig.Pass();
+        rig.Ops.Fail(7, "no");
+        await rig.Pass();
+        rig.Ops.Fail(7, "nor this time");
+        await rig.Pass();
+        Assert.Equal("asked up asked failed asked held", rig.Words);
+        rig.Ops.Rings.Clear();
+        rig.Release.Labels.Remove(Labels.Hand);
+
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+
+        Assert.Equal("make shop/7 1.3.0-rc.2", rig.Ops.Filed[^1]);
+        Assert.Equal("asked up asked failed asked held asked up", rig.Words);
+        Assert.DoesNotContain(Labels.Hand, rig.Release.Labels);
+    }
+
+    // The harness stopped between the label and the word, of a ring a person took down and of one Ops refuses: the label is
+    // there, and once it is lifted the word is said and nothing was made behind the person's back.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARingThatWaitsForAHandWearsTheLabelBeforeItIsSaid(bool taken)
+    {
+        using var rig = await Built();
+        if (taken)
+        {
+            await rig.Pass();
+            rig.Ops.Land(7);
+            await rig.Pass();
+            rig.Ops.Rings.Clear();
+        }
+        else rig.Ops.Refuse = "ProductHasNoTestRing";
+        var filed = rig.Ops.Filed.Count;
+        rig.Rig.Board.NextCommentThrows = new ProviderException("the board stopped answering", 502);
+
+        await rig.Pass();
+        Assert.Contains(Labels.Hand, rig.Release.Labels);
+        await rig.Pass();
+        Assert.Equal(taken ? "asked up" : "", rig.Words);
+        rig.Release.Labels.Remove(Labels.Hand);
+        await rig.Pass();
+
+        Assert.Equal(taken ? "asked up held" : "held", rig.Words);
+        Assert.Contains(Labels.Hand, rig.Release.Labels);
+        Assert.Equal(filed, rig.Ops.Filed.Count);
     }
 
     // The harness died after saying the ring failed and before asking for its removal.
@@ -599,8 +993,9 @@ public partial class ReleaseIssueTests
         rig.Ops.Land(7);
         await rig.Pass("other");
 
+        if (state != "Gone") said += " anew";
         Assert.Contains("a hand took its ring down in Ops", note);
-        Assert.Equal(up ? "asked up held" : "asked held", said);
+        Assert.StartsWith(up ? "asked up held" : "asked held", said);
         Assert.Equal(["make shop/7 1.3.0-rc.1"], filed);
         Assert.Equal("make shop/7 1.3.0-rc.1", rig.Ops.Filed[^1]);
         Assert.Equal($"{said} asked up", rig.Words);
@@ -833,14 +1228,14 @@ public partial class ReleaseIssueTests
         await rig.Pass();
         rig.Ops.Land(7);
         await rig.Pass();
-        Assert.Equal(Rc1, (await ReleaseRing.Read(rig.Rig.Ctx, 7, CancellationToken.None))?.Tag);
+        Assert.Equal(Rc1, (await rig.WalkedAt())?.Tag);
         await rig.Rig.Board.Comment(7, $"Built.\n{Markers.ReleaseBuilt(Rc2, "bbcdef1234567890")}");
         rig.Locks.Held["3"] = new LockHolder("dev2", "qa-3", nameof(WorkKind.Qa), DateTimeOffset.UtcNow, "x");
 
         var waiting = await rig.Pass();
 
         Assert.Contains("its ring waits for the walk of #3", waiting);
-        Assert.Null(await ReleaseRing.Read(rig.Rig.Ctx, 7, CancellationToken.None));
+        Assert.Null(await rig.WalkedAt());
         Assert.Single(rig.Ops.Filed);
         rig.Locks.Held.Remove("3");
         await rig.Pass();
@@ -851,7 +1246,7 @@ public partial class ReleaseIssueTests
         await rig.Pass();
         Assert.Equal(["make shop/7 1.3.0-rc.1", "update shop/7 1.3.0-rc.2"], rig.Ops.Filed);
         Assert.Equal("asked up asked up", rig.Words);
-        Assert.Equal(Rc2, (await ReleaseRing.Read(rig.Rig.Ctx, 7, CancellationToken.None))?.Tag);
+        Assert.Equal(Rc2, (await rig.WalkedAt())?.Tag);
     }
 
     // A story kept where it is walked until a cut brings its fix is walked again at the build that says it brought it.
@@ -867,7 +1262,7 @@ public partial class ReleaseIssueTests
     }
 
     // The version is what was walked: the last build's commit under the version's number, with no suite run again and
-    // whatever the line or the default branch took since. What only the test tenant proves holds the close and not it.
+    // whatever the default branch took since. What only the test tenant proves holds the close and not it.
     [FactOn("linux")]
     public async Task OnceAllItHoldsIsWalkedTheVersionIsPublishedAtTheLastBuildsCommit()
     {
@@ -1011,6 +1406,218 @@ public partial class ReleaseIssueTests
         Assert.Empty(tree.Ringed());
     }
 
+    // The milestone changed after a build: that build is of another version, and the one the issue asks for now is cut
+    // from the default branch as any first build, whatever its stories closed as.
+    [TheoryOn("linux")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReleaseWhoseMilestoneWasChangedAfterABuildStartsWithABuildOfItsNewVersion(bool analyzed)
+    {
+        using var rig = await RingedRig();
+        var board = rig.Rig.Board;
+        await Lands(rig.Rig, 41);
+        var issue = Issue(rig.Rig, M13, scope: 41);
+        if (analyzed) await board.Comment(7, $"Read.\n{Markers.ReleaseAnalyzed("1.3.0")}");
+        var built = await rig.Builds(Rc1);
+        var head = await Lands(rig.Rig, 45);
+        issue.Milestone = board.Titled(M14).Number;
+        board.Cards[45].Milestone = issue.Milestone;
+        board.Cards[45].ClosedAt = DateTimeOffset.UtcNow;
+
+        var outcome = await rig.Rig.Run(Asked());
+        if (analyzed)
+        {
+            Assert.Equal(Stages.Analyze, issue.Stage);
+            Assert.Single(rig.Rig.Repo.Dispatched);
+            await board.Comment(7, $"Read again.\n{Markers.ReleaseAnalyzed("1.4.0")}");
+            issue.Stage = Stages.Ready;
+            outcome = await rig.Rig.Run(Asked());
+        }
+        await Out(rig.Rig, "shop/v1.4.0-rc.1");
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal([$"{{ tested_sha = {built}, version = 1.3.0-rc.1 }}", $"{{ tested_sha = {head}, version = 1.4.0-rc.1 }}"], rig.Rig.Repo.Dispatched.Select(d => d.Inputs));
+        Assert.Equal((built, head), (await rig.Rig.Head(Line13), await rig.Rig.Head("release/shop/1.4")));
+        Assert.Equal("1.4.0-rc.1", Assert.Single((await rig.Tree()).Ringed()).Version);
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+    }
+
+    // The milestone changed while the press was out: the build it brings opens the line of its own version.
+    [FactOn("linux")]
+    public async Task ABuildThatComesOutAfterItsMilestoneWasChangedOpensItsOwnLine()
+    {
+        using var rig = await RingedRig();
+        await Lands(rig.Rig, 41);
+        var issue = Issue(rig.Rig, M13, scope: 41);
+        await rig.Rig.Run(Asked());
+        issue.Milestone = rig.Rig.Board.Titled(M14).Number;
+
+        await Out(rig.Rig, Rc1);
+
+        Assert.Equal(Pressed(issue), await rig.Rig.Head(Line13));
+        Assert.NotEqual(0, (await Shell.Run("git", ["rev-parse", "-q", "--verify", "refs/heads/release/shop/1.4"], rig.Rig.Remote)).ExitCode);
+        Assert.Empty((await rig.Tree()).Ringed());
+        Assert.Empty((await rig.Tree()).Unshipped());
+    }
+
+    // The ring of the version it was goes, whatever the new milestone is, and the issue says once why its build counts no more.
+    [Theory]
+    [InlineData(M14)]
+    [InlineData("Sprint 12")]
+    [InlineData(null)]
+    public async Task ARingAtABuildOfAnotherVersionThanItsMilestoneNamesIsRemovedAndSaidOnce(string? milestone)
+    {
+        using var rig = await Walked();
+        rig.Release.Milestone = milestone is null ? null : rig.Rig.Board.Titled(milestone).Number;
+
+        await rig.Tell();
+        await rig.Tell();
+        await rig.Pass();
+        rig.Ops.Land(7);
+        await rig.Pass();
+
+        Assert.Equal(["make shop/7 1.3.0-rc.1", "remove shop/7"], rig.Ops.Filed);
+        Assert.Equal("asked up gone", rig.Words);
+        Assert.Single(rig.Release.Comments, c => c.Body.Contains(Markers.ReleaseOther(Rc1), StringComparison.Ordinal));
+        Assert.Empty(rig.Locks.Held);
+        var issue = (await rig.Rig.Board.Stories()).Single(i => i.Number == 7);
+        var tree = await rig.Tree();
+        Assert.False(tree.AllWalked(issue));
+        Assert.Empty(tree.Ringed());
+    }
+
+    // What merged into the line after the last build is brought by the next one, whoever closed its story.
+    [FactOn("linux")]
+    public async Task AFixOnTheLineWhoseStoryAHandClosedGoesOutInTheNextBuildBeforeTheVersion()
+    {
+        using var rig = await RingedRig();
+        var board = rig.Rig.Board;
+        await Lands(rig.Rig, 41);
+        Issue(rig.Rig, M13, scope: 41);
+        var first = await rig.Builds(Rc1);
+        var tip = await FixedOnTheLine(rig.Rig, 41, line: Line13);
+        board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+
+        await rig.Rig.Run(Asked());
+        await Out(rig.Rig, Rc2);
+        await rig.Ship(Rc2);
+        await rig.Rig.Run(Asked());
+
+        Assert.Equal([$"{{ tested_sha = {first}, version = 1.3.0-rc.1 }}", $"{{ tested_sha = {tip}, version = 1.3.0-rc.2 }}", $"{{ tested_sha = {tip}, version = 1.3.0 }}"], rig.Rig.Repo.Dispatched.Select(d => d.Inputs));
+    }
+
+    // A harness whose product has no Ring yet reads nothing of the walk: it takes no release another one gave a build, or pressed one for.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReleaseWithABuildIsLeftAloneWhereItsProductHasNoRing(bool built)
+    {
+        using var rig = await RingedRig();
+        await Lands(rig.Rig, 41);
+        var issue = Issue(rig.Rig, M13, scope: 41);
+        if (built) await rig.Builds(Rc1);
+        else await rig.Rig.Run(Asked());
+        rig.Rig.Board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+        var o = rig.Rig.Options;
+        (issue.Stage, o.Products["shop"].Ring) = (Stages.InProgress, null);
+        var said = issue.Comments.Count;
+
+        var outcome = await rig.Rig.Run(Asked());
+        var repos = new RepositorySet([(rig.Rig.Repo, o.Repositories[0]), (rig.Rig.LibRepo, o.Repositories[1])]);
+        var reader = new SnapshotReader(rig.Rig.Board, repos, rig.Locks, o);
+        var issues = await rig.Rig.Board.Stories();
+        await reader.ReadDispatched(issues, []);
+        var tree = new ReleaseIssues(issues, "release", ReleaseIssues.Products(o), new HashSet<int>(), _ => false)
+        {
+            Prefixes = ReleaseIssues.PrefixesOf(o.Workers.Values.Where(w => w.Type == "Release")), WalkedElsewhere = reader.WalkedElsewhere(issues),
+        };
+        var (due, notes) = tree.Plan(Worker.Compile(o), new Dictionary<string, string>());
+
+        Assert.True(outcome.Idle, outcome.Summary);
+        Assert.Contains("no Ring of Shop is configured here", outcome.Summary);
+        Assert.Equal(said, issue.Comments.Count);
+        Assert.Single(rig.Rig.Repo.Dispatched);
+        Assert.Empty(due);
+        Assert.Contains(notes, n => n.StartsWith("release #7 ", StringComparison.Ordinal) && n.Contains("no Ring of Shop is configured here", StringComparison.Ordinal));
+    }
+
+    // What a build brought and wears no product's label, or two, is walked for its release's product, there where the release
+    // is and not on the default product; one of another product alone is that one's.
+    [TheoryOn("linux")]
+    [InlineData("area:kit", RingMode.Own, true)]
+    [InlineData("area:shop area:clinic", RingMode.Own, true)]
+    [InlineData("area:kit", RingMode.None, true)]
+    [InlineData("area:clinic", RingMode.Own, false)]
+    [InlineData("area:kit", null, false)]
+    public async Task AStoryOfNoOneProductIsWalkedForItsReleases(string labels, RingMode? mode, bool shops)
+    {
+        using var rig = await RingedRig(new RingOptions { Mode = mode ?? RingMode.Own });
+        var (board, o) = (rig.Rig.Board, rig.Rig.Options);
+        o.Products["clinic"].Default = true;
+        await Lands(rig.Rig, 41);
+        await Lands(rig.Rig, 44);
+        board.Cards[44].Labels = [.. labels.Split(' '), "p1"];
+        Issue(rig.Rig, M13, scope: 41);
+        await rig.Builds(Rc1);
+        if (labels == "area:clinic") board.Cards[44].Milestone = board.Cards[7].Milestone;
+        if (mode is null) o.Products["shop"].Ring = null;
+
+        var tree = await rig.Tree();
+        var story = (await board.Stories()).Single(i => i.Number == 44);
+        var walked = ReleaseRing.LabelsOf(tree, story, o);
+        var on = ReleaseRing.WalkedOn(tree, story, o.Products["shop"], o);
+        var (asked, _) = await ReleaseRing.Of(rig.Rig.Ctx, 44, story.Labels, CancellationToken.None);
+
+        Assert.Equal(shops ? [.. labels.Split(' ').Where(l => l == "area:kit"), "area:shop", "p1"] : [.. labels.Split(' '), "p1"], walked.Order());
+        Assert.Equal(walked.Order(), asked.Order());
+        Assert.Equal(shops ? "Shop" : "Clinic", QaJob.ProductOf(walked, o.Products)?.Name);
+        Assert.Equal(shops && mode == RingMode.Own ? 7 : null, on?.Number);
+    }
+
+    // The walker's user and password go nowhere the configuration does not allow: a ring Ops names there is a hand's.
+    [Fact]
+    public async Task ARingAtAnAddressItsProductDoesNotAllowIsAHandsAndNobodyIsWalkedThere()
+    {
+        using var rig = await Built(new RingOptions { Mode = RingMode.Own });
+        rig.Rig.Options.Products["shop"].Ring!.Domain = "rings.example";
+        await rig.Pass();
+        rig.Ops.Land(7);
+
+        var note = await rig.Pass();
+
+        Assert.Contains("at an address its product's `Ring` does not allow (https, under `rings.example`)", note);
+        Assert.Equal("asked held", rig.Words);
+        Assert.Contains(Labels.Hand, rig.Release.Labels);
+        Assert.Contains(RingUrl, Said(rig.Release));
+        // A word written while another domain was allowed is read by what is allowed now, and one of another login never.
+        await rig.Rig.Start();
+        await rig.Rig.Board.Comment(7, $"Up.\n{Markers.ReleaseRing(RingUrl, Rc1)}");
+        Assert.Null(await rig.WalkedAt());
+        rig.Rig.Options.Products["shop"].Ring!.Domain = "shop.test";
+        Assert.Equal(RingUrl, (await rig.WalkedAt())?.Url);
+    }
+
+    // A hand moved the release out of its columns with a build out: said, not undone, and its ring's age goes on being told.
+    [Theory]
+    [InlineData(Stages.Qa)]
+    [InlineData(Stages.Backlog)]
+    [InlineData(Stages.Analyze)]
+    public async Task AReleaseWithABuildThatAHandMovedAwayIsSaidInThePlan(string stage)
+    {
+        using var rig = await Walked();
+        rig.Rig.Board.Cards[3].ClosedAt = null;
+        rig.Release.Stage = stage;
+        rig.Clock.Advance(TimeSpan.FromHours(3));
+
+        var (due, notes) = (await rig.Tree()).Plan(Worker.Compile(rig.Rig.Options), new Dictionary<string, string>());
+        var ring = await rig.Pass();
+
+        Assert.Empty(due);
+        Assert.Contains(notes, n => n.StartsWith("release #7 ", StringComparison.Ordinal) && n.Contains($"its build `{Rc1}` is out, and it stands in {stage}", StringComparison.Ordinal));
+        Assert.Contains("3.0 h since it was asked for", ring);
+        Assert.Equal(stage, rig.Release.Stage);
+    }
+
     // Release #7 with its ring up at its build and the one story it brought, #3, walked.
     static async Task<RingRig> Walked()
     {
@@ -1053,8 +1660,7 @@ public partial class ReleaseIssueTests
         await rig.Pass();
         Assert.Contains("its ring comes with its next build", note);
         Assert.Equal(2, rig.Ops.Filed.Count);
-        board.Clock = rig.Clock.GetUtcNow();
-        await board.Comment(7, $"Built.\n{Markers.ReleaseBuilt(Rc2, "fedcba0987654321")}");
+        await rig.Says(Rc2);
         await rig.Pass();
         Assert.Equal("make shop/7 1.3.0-rc.2", rig.Ops.Filed[^1]);
     }

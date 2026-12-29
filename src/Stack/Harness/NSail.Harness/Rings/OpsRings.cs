@@ -11,8 +11,8 @@ namespace NSail.Harness.Rings;
 
 // The rings as Ops' doors keep them (Harness:Ops:Rings). A 202 or a 200 is where the act stands and a 409 the
 // rule that refused it. Anything else — nobody answering, a 5xx, a 401, a page of something in front of Ops — is
-// silence: the answer says why, and for Pause nothing is asked again, so an Ops that is down costs a pass one
-// wait and not one for each ring.
+// silence: the answer says why, and for Pause nothing more is asked of that ring. The others are asked all the same:
+// one door that fails says nothing of the rest.
 public sealed class OpsRings(OpsOptions options, IHttpClientFactory clients, ILogger<OpsRings> log, TimeProvider? time = null) : IRings
 {
     const string Doors = "api/ops/node";
@@ -28,7 +28,7 @@ public sealed class OpsRings(OpsOptions options, IHttpClientFactory clients, ILo
 
     readonly TimeProvider _time = time ?? TimeProvider.System;
     readonly Lock _gate = new();
-    (DateTimeOffset Until, string Why)? _silent;
+    readonly Dictionary<string, (DateTimeOffset Until, string Why)> _silent = [];
     bool _unknown;
 
     sealed record Ask(string? Product, int? Issue, string? Version, bool? Hotfix);
@@ -39,32 +39,32 @@ public sealed class OpsRings(OpsOptions options, IHttpClientFactory clients, ILo
 
     public Task<RingAnswer> Read(string product, int release, CancellationToken ct = default)
     {
-        return Send(HttpMethod.Get, $"release-rings/{Part(product)}/{release}", null, ct);
+        return Send(HttpMethod.Get, $"release-rings/{Part(product)}/{release}", Name(product, release), null, ct);
     }
 
     public Task<RingAnswer> Make(string product, int release, string version, bool hotfix, CancellationToken ct = default)
     {
-        return Send(HttpMethod.Post, "release-rings", new Ask(product, release, version, hotfix ? true : null), ct);
+        return Send(HttpMethod.Post, "release-rings", Name(product, release), new Ask(product, release, version, hotfix ? true : null), ct);
     }
 
     public Task<RingAnswer> Update(string product, int release, string version, CancellationToken ct = default)
     {
-        return Send(HttpMethod.Post, $"release-rings/{Part(product)}/{release}/update", new Ask(null, null, version, null), ct);
+        return Send(HttpMethod.Post, $"release-rings/{Part(product)}/{release}/update", Name(product, release), new Ask(null, null, version, null), ct);
     }
 
     public Task<RingAnswer> Remove(string product, int release, CancellationToken ct = default)
     {
-        return Send(HttpMethod.Delete, $"release-rings/{Part(product)}/{release}", null, ct);
+        return Send(HttpMethod.Delete, $"release-rings/{Part(product)}/{release}", Name(product, release), null, ct);
     }
 
     public Task<RingAnswer> ReadTest(string product, CancellationToken ct = default)
     {
-        return Send(HttpMethod.Get, $"test-rings/{Part(product)}", null, ct);
+        return Send(HttpMethod.Get, $"test-rings/{Part(product)}", Name(product), null, ct);
     }
 
     public Task<RingAnswer> UpdateTest(string product, string version, CancellationToken ct = default)
     {
-        return Send(HttpMethod.Post, $"test-rings/{Part(product)}/update", new Ask(null, null, version, null), ct);
+        return Send(HttpMethod.Post, $"test-rings/{Part(product)}/update", Name(product), new Ask(null, null, version, null), ct);
     }
 
     static string Part(string product)
@@ -72,16 +72,23 @@ public sealed class OpsRings(OpsOptions options, IHttpClientFactory clients, ILo
         return Uri.EscapeDataString(product);
     }
 
-    async Task<RingAnswer> Send(HttpMethod method, string door, Ask? ask, CancellationToken ct)
+    // A ring among them all: a release's, or its product's test ring.
+    static string Name(string product, int? release = null)
+    {
+        return $"{product}/{release}";
+    }
+
+    async Task<RingAnswer> Send(HttpMethod method, string door, string ring, Ask? ask, CancellationToken ct)
     {
         lock (_gate)
         {
-            if (_silent is { } last && _time.GetUtcNow() < last.Until) return Silence(last.Why);
+            if (_silent.TryGetValue(ring, out var last) && _time.GetUtcNow() < last.Until) return Silence(last.Why);
         }
         var answer = await Asked(method, door, ask, ct);
         lock (_gate)
         {
-            _silent = answer.Silent ? (_time.GetUtcNow() + Pause, answer.Reason!) : null;
+            if (answer.Silent) _silent[ring] = (_time.GetUtcNow() + Pause, answer.Reason!);
+            else _silent.Remove(ring);
         }
         return answer;
     }

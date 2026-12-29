@@ -1309,7 +1309,7 @@ public sealed class HarnessLoop(
     {
         var walks = Walks(plan, snapshot.Issues, jobs.Options);
         if (walks.Count == 0) return plan;
-        var releases = jobs.Options.HasRings ? WorkerPlanner.Released(snapshot, snapshot.Issues, _workers, PlannerOptionsOf(jobs.Options)) : null;
+        var releases = jobs.Options.WalksReleases ? WorkerPlanner.Released(snapshot, snapshot.Issues, _workers, PlannerOptionsOf(jobs.Options)) : null;
         return HoldWalks(plan, walks, await Tenants.Of(walks, snapshot.Published, snapshot.LastCutAt, DateTimeOffset.UtcNow, stop, releases));
     }
 
@@ -1859,13 +1859,15 @@ public sealed class HarnessLoop(
         return Task.FromResult<string?>(null);
     }
 
-    // Only this machine's own lock is known to be no job's: another machine's is its sweep's (SweepCutLocks).
+    // Only this machine's own lock is known to be no job's: another machine's is its sweep's (SweepCutLocks). The record
+    // of a ring is a pass's while some product has a `Ring`; with none no pass reads it, and it is let go whoever wrote it.
     public async Task<string?> Unlock(string name, CancellationToken ct = default)
     {
         var named = await locks.Named(ct);
         if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
-        if (ReleaseRings.IsRecord(name)) return $"`{name}` is no job's: it is the record of a release's ring, which goes with the ring";
-        if (h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
+        var record = ReleaseRings.IsRecord(name);
+        if (record && options.Value.WalksReleases) return $"`{name}` is no job's: it is the record of a release's ring, which goes with the ring";
+        if (!record && h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
         if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release)) return $"`{name}`'s job still runs";
         if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
         log.LogWarning("{Lock}: lock released — the analyst's unlock", name);

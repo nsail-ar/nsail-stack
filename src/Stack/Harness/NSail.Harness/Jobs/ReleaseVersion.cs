@@ -37,6 +37,12 @@ public static partial class ReleaseVersion
         return tag.StartsWith(start, StringComparison.Ordinal) && tag.IndexOf('-', start.Length) is var dash and > 0 ? Read(tag[start.Length..dash]) : null;
     }
 
+    // How the tag of a preview's build ends, by the release issue that asked for it.
+    public static string Preview(int release)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"-preview.{release}");
+    }
+
     // The next build of a version, `X.Y.Z-rc.N`: N one past the highest of its tags.
     public static string NextBuild(string prefix, string version, IEnumerable<string> tags)
     {

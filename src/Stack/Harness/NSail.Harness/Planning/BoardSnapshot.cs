@@ -55,6 +55,9 @@ public sealed record BoardSnapshot(
     // The release issues that say they published and still stand In-Progress (SnapshotReader.Unsettled).
     public IReadOnlySet<int> UnsettledReleases { get; init; } = new HashSet<int>();
 
+    // The release issues walked build by build whose product has no Ring configured here (SnapshotReader.WalkedElsewhere).
+    public IReadOnlySet<int> WalkedElsewhere { get; init; } = new HashSet<int>();
+
     // The published release issues the walk of their tag has stamped (SnapshotReader.ReadStamped).
     public IReadOnlySet<int> StampedReleases { get; init; } = new HashSet<int>();
 

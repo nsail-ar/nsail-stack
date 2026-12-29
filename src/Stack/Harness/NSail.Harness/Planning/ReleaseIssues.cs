@@ -80,6 +80,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // still to do (SnapshotReader.Unsettled).
     public IReadOnlySet<int> Unsettled { get; init; } = new HashSet<int>();
 
+    // The release issues walked build by build whose product has no Ring configured here: another harness's.
+    public IReadOnlySet<int> WalkedElsewhere { get; init; } = new HashSet<int>();
+
     public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
 
     // The stories a job of the fleet runs now: the ones whose lock a harness renewed within the lapse
@@ -608,7 +611,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var lacking = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number)
             .SelectMany(i => (ProductOf(i.Labels, products) is { } product ? Lacking(i, product) : []).Where(l => !_byNumber.ContainsKey(l.Story)).Select(l => (Release: i.Number, l.Story)))
             .Select(l => (l.Release, Markers.ReleaseLacks(l.Story), HarnessTexts.Fill(texts.ReleaseLacks, ("story", l.Story), ("branch", OwesMain[l.Story]))));
-        return [.. returned, .. lacking];
+        var changed = Runs.Where(r => r.Value.Other is not null && _byNumber.ContainsKey(r.Key)).OrderBy(r => r.Key)
+            .Select(r => (r.Key, Markers.ReleaseOther(r.Value.Other!.Tag), HarnessTexts.Fill(texts.ReleaseOther, ("tag", r.Value.Other.Tag))));
+        return [.. returned, .. lacking, .. changed];
     }
 
     // The same as a job asks it, off the board as it stands: the closed issues above the story are followed
@@ -857,12 +862,32 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             || Dispatched.TryGetValue(release.Number, out var pressed) && (pressed.Tag is not null || !pressed.Said && Now - pressed.At >= worker.Options.PublishWait);
     }
 
+    // Whether the cut is out, or said so with steps still to do: it is finished whatever holds the issue since.
+    bool Owed(Issue release)
+    {
+        return Unsettled.Contains(release.Number) || Dispatched.GetValueOrDefault(release.Number) is { Tag: not null };
+    }
+
+    // Whether a hand moved the release out of its cut's stages with a build of it out.
+    bool Moved(Issue release)
+    {
+        return !Owed(release) && Walking(release) is not null && release.Stage is not (Stages.Ready or Stages.InProgress);
+    }
+
     // Why the plan does not cut this armed release now, and what it says of it; null when nothing stops it
     // but the turn. Every reason is read the same whichever machine cuts the product, but the check its own
     // worker needs. Not asked of one whose cut is out or said (Finishes).
     public (ReleaseWait Why, string Note)? Stops(Issue issue, IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds)
     {
         var name = $"release #{issue.Number} ({Titled(issue.Title)})";
+        if (WalkedElsewhere.Contains(issue.Number))
+        {
+            return (ReleaseWait.Ringless, $"{name} has a build published for its walk, and no Ring of {ProductOf(issue.Labels, products)} is configured here — no release job of this harness takes it");
+        }
+        if (Moved(issue))
+        {
+            return (ReleaseWait.Moved, $"{name}: its build `{Walking(issue)!.Last!.Tag}` is out, and it stands in {(Stages.None(issue.Stage) ? "no column" : issue.Stage)} — no release job takes it until it is back in {Stages.Ready} or {Stages.InProgress}");
+        }
         if (ProductOf(issue.Labels, products) is not { } product) return (ReleaseWait.NoProduct, $"{name} wears the label of no product, or of several — no release job takes it");
         var worker = Cutter(workers, product);
         // A worker another machine runs cuts it there: only a product no worker of the fleet cuts is said.
@@ -974,12 +999,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         var passed = new List<(Issue Issue, string Name)>();
         foreach (var (issue, product) in releases)
         {
-            // A cut that is out, or said so with steps still to do, is finished whatever holds the issue since.
-            var owed = Unsettled.Contains(issue.Number) || Dispatched.GetValueOrDefault(issue.Number) is { Tag: not null };
-            if (!owed && (!Armed(issue) || !Cutting(issue) && Mispaired(issue) is not null)) continue;
             var name = $"release #{issue.Number} ({Titled(issue.Title)})";
+            // One with a build out that no job of this harness takes as it stands is said, armed or not.
+            var apart = WalkedElsewhere.Contains(issue.Number) || Moved(issue);
+            if (!apart && !Owed(issue) && (!Armed(issue) || !Cutting(issue) && Mispaired(issue) is not null)) continue;
             var here = product is null ? null : Cutter(workers, product) is { Options.Repository: null } worker ? worker : null;
-            if (here is not null && Finishes(issue, here))
+            if (here is not null && !apart && Finishes(issue, here))
             {
                 due.TryAdd(here.Options.ReleaseKey!, issue);
                 continue;
@@ -987,7 +1012,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (Stops(issue, workers, holds) is { } stop)
             {
                 // What stops a release another machine cuts is said there.
-                if (here is not null || stop.Why is ReleaseWait.NoProduct or ReleaseWait.NoWorker or ReleaseWait.Elsewhere) notes.Add(stop.Note);
+                if (here is not null || stop.Why is ReleaseWait.NoProduct or ReleaseWait.NoWorker or ReleaseWait.Elsewhere or ReleaseWait.Ringless or ReleaseWait.Moved) notes.Add(stop.Note);
                 passed.Add((issue, name));
                 continue;
             }
@@ -1046,8 +1071,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 // blocker is still to land; what the default branch is owed could not be read; the default branch lacks
 // an earlier line's fix; a lower version of its product is still to publish; the check its worker needs
 // has no green. With a build out: it is a preview's, walked by whoever asked for it; its ship has not walked
-// over the board; its next build waits for a story still to land; its stories are still to be walked.
-public enum ReleaseWait { NoProduct, NoWorker, Elsewhere, Pressed, Joined, Red, Scope, Unread, Lacks, Earlier, Check, Asker, Ship, NextBuild, Walk }
+// over the board; its next build waits for a story still to land; its stories are still to be walked; a hand moved it out of its
+// cut's stages; no Ring of its product is configured here.
+public enum ReleaseWait { NoProduct, NoWorker, Elsewhere, Pressed, Joined, Red, Scope, Unread, Lacks, Earlier, Check, Asker, Ship, NextBuild, Walk, Moved, Ringless }
 
 // A fix release as its stories read it: its issue where there is an open one, its product by name and its
 // version (`X.Y.Z`).

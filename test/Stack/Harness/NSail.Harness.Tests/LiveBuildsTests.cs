@@ -131,13 +131,14 @@ public sealed class LiveBuildsTests : IDisposable
 
     // Story 4 merged and in no version, only in `shop/v1.3.0-rc.1`; it wears the milestone of release #9, whose
     // issue names its ring at r9.shop.test. Story 2 shipped in shop/v1.2.0 and wears none.
-    async Task Ring(RingMode? mode = RingMode.Own, string by = "harness", params string[] labels)
+    async Task Ring(RingMode? mode = RingMode.Own, string by = "harness", string at = "https://r9.shop.test", params string[] labels)
     {
         var shop = Shop();
-        shop.Ring = mode is { } m ? new RingOptions { Mode = m } : null;
+        shop.Ring = mode is { } m ? new RingOptions { Mode = m, Domain = "shop.test" } : null;
         await Live(shop, configure: o =>
         {
             o.Board.ReleaseLabel = "release";
+            o.MarkerAuthors.Add("fleet-mate");
             o.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths" };
         });
         var seed = Path.Combine(_root, "seed");
@@ -148,7 +149,8 @@ public sealed class LiveBuildsTests : IDisposable
         var version = _board.Plan("shop/v1.3.0").Number;
         _board.Add(9, "Shop 1.3", stage: Stages.InProgress, labels: ["release", "area:shop"]).Milestone = version;
         _board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-9), $"Its ring.\n{Markers.ReleaseRing("https://old.shop.test", "shop/v1.3.0-rc.0")}", by));
-        _board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its ring.\n{Markers.ReleaseRing("https://r9.shop.test", "shop/v1.3.0-rc.1")}", by));
+        _board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"Built.\n{Markers.ReleaseBuilt("shop/v1.3.0-rc.1", "abcdef1")}", "harness"));
+        _board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its ring.\n{Markers.ReleaseRing(at, "shop/v1.3.0-rc.1")}", by));
         _board.Add(4, stage: Stages.Released, labels: ["area:shop", .. labels]).Milestone = version;
         _board.Add(2, stage: Stages.Released, labels: ["area:shop"]);
     }
@@ -182,16 +184,22 @@ public sealed class LiveBuildsTests : IDisposable
         Assert.Empty(walked.Notes);
     }
 
-    // A story a clone cannot prove, a product whose releases have no ring and a ring no harness named are walked
+    // A story a clone cannot prove, a product whose releases have no ring, a ring this harness did not name itself — another
+    // login of the fleet's is no word on where a password goes — and one at an address its product does not allow are walked
     // on the test tenant, which takes no pre-release: the story waits there for a version.
     [Theory]
     [InlineData(null, "harness", null)]
     [InlineData(RingMode.None, "harness", null)]
     [InlineData(RingMode.Own, "a-person", null)]
+    [InlineData(RingMode.Own, "fleet-mate", null)]
     [InlineData(RingMode.Own, "harness", Labels.WalkOnTest)]
-    public async Task AStoryWithNoRingToBeWalkedOnIsReadAtTheTestTenant(RingMode? mode, string by, string? label)
+    [InlineData(RingMode.Own, "harness", null, "http://r9.shop.test")]
+    [InlineData(RingMode.Own, "harness", null, "https://r9.shop.test.evil.example")]
+    [InlineData(RingMode.Own, "harness", null, "https://r9.shop.test@evil.example")]
+    [InlineData(RingMode.Own, "harness", null, "https://r9-shop.test")]
+    public async Task AStoryWithNoRingToBeWalkedOnIsReadAtTheTestTenant(RingMode? mode, string by, string? label, string at = "https://r9.shop.test")
     {
-        await Ring(mode, by, label is null ? [] : [label]);
+        await Ring(mode, by, at, label is null ? [] : [label]);
         _tenants.Serve["shop.test"] = "1.2.0";
         _tenants.Serve["r9.shop.test"] = "1.3.0-rc.1";
 
@@ -199,7 +207,7 @@ public sealed class LiveBuildsTests : IDisposable
 
         Assert.Equal([2], plan.Items.Select(i => i.Story!.Value));
         Assert.Equal("Shop: 1 story waits, `shop.test` runs `shop/v1.2.0`, no release holds them yet", Assert.Single(plan.Notes));
-        Assert.DoesNotContain(_tenants.Asked, a => a.Contains("r9.", StringComparison.Ordinal));
+        Assert.All(_tenants.Asked, a => Assert.Contains(" shop.test/", a, StringComparison.Ordinal));
 
         // The test tenant given the release's build, as its last step does.
         _tenants.Serve["shop.test"] = "1.3.0-rc.1";

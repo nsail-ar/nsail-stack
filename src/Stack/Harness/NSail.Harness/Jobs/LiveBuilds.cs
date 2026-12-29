@@ -22,7 +22,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
 
     readonly Dictionary<int, (DateTimeOffset? Touched, DateTimeOffset? Cut, string? Merge, IReadOnlyList<string> Lines)> _landings = [];
     readonly Dictionary<string, (DateTimeOffset At, IReadOnlyDictionary<string, string> Values)> _variables = [];
-    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseRing? Ring)> _rings = [];
+    readonly Dictionary<int, (DateTimeOffset? Touched, string? Milestone, ReleaseRing? Ring)> _rings = [];
     Answers _answers = new("");
 
     // What git answered of the products' tags. A tag holds what it holds for good, so an answer stands until
@@ -48,10 +48,11 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
 
     // The stories the plan would walk, each with the Test worker that walks it, and the newest cut's time;
     // releases are the code host's newest published ones, read by the pass, and issues the board's release
-    // issues as it read them, where some product's releases have rings.
+    // issues as it read them, where some product's releases are walked before their version.
     public async Task<Read> Of(IReadOnlyList<(Issue Story, string Worker)> walks, IReadOnlyList<Release> releases, DateTimeOffset? lastCut, DateTimeOffset now, CancellationToken ct, ReleaseIssues? issues = null)
     {
         if (walks.Count == 0 || ctx.Options.Products.Count == 0) return Read.None;
+        if (issues is not null) walks = [.. walks.Select(w => (w.Story with { Labels = ReleaseRing.LabelsOf(issues, w.Story, ctx.Options) }, w.Worker))];
         var stories = walks.Select(w => w.Story).ToList();
         foreach (var gone in _landings.Keys.Except(stories.Select(s => s.Number)).ToList()) _landings.Remove(gone);
         var products = ctx.Options.Products.Values.ToList();
@@ -73,7 +74,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         {
             foreach (var p in products)
             {
-                if (issues is null || ReleaseRing.WalkedOn(issues, story, p, ctx.Options) is not { } release || await RingOf(release, ct) is not { } ring) continue;
+                if (issues is null || ReleaseRing.WalkedOn(issues, story, p, ctx.Options) is not { } release || await RingOf(release, p, ct) is not { } ring) continue;
                 if (targets.FirstOrDefault(t => t.Product == p && t.Ring == ring) is not { } there) targets.Add(there = new WalkTarget(p, ring));
                 ringed[(story.Number, p)] = there;
             }
@@ -138,12 +139,12 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         }
     }
 
-    // The ring a release issue names, asked again only once something touched the issue.
-    async Task<ReleaseRing?> RingOf(Issue release, CancellationToken ct)
+    // The ring a release issue names, asked again only once something touched the issue or its milestone was renamed.
+    async Task<ReleaseRing?> RingOf(Issue release, ProductOptions product, CancellationToken ct)
     {
-        if (release.TouchedAt is not null && _rings.TryGetValue(release.Number, out var known) && known.Touched == release.TouchedAt) return known.Ring;
-        var ring = await ReleaseRing.Read(ctx, release.Number, ct);
-        _rings[release.Number] = (release.TouchedAt, ring);
+        if (release.TouchedAt is not null && _rings.TryGetValue(release.Number, out var known) && known.Touched == release.TouchedAt && known.Milestone == release.Milestone?.Title) return known.Ring;
+        var ring = await ReleaseRing.Read(ctx, release, product, ct);
+        _rings[release.Number] = (release.TouchedAt, release.Milestone?.Title, ring);
         return ring;
     }
 

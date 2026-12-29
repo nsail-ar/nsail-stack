@@ -154,6 +154,9 @@ public sealed class HarnessOptions
     // Whether some product's releases are walked on rings of their own.
     internal bool HasRings => Products.Values.Any(p => p.Ring is { Mode: RingMode.Own });
 
+    // Whether some product's releases are walked before their version, on rings of their own or on its test tenant.
+    internal bool WalksReleases => Products.Values.Any(p => p.Ring is not null);
+
     // How the product's releases are walked (ProductOptions.Ring), by its name; null where they publish at their cut.
     internal RingOptions? RingOf(string product)
     {
@@ -317,9 +320,13 @@ public sealed class HarnessOptions
                 {
                     throw new InvalidOperationException($"Harness:Products: {name} names a Ring.Url and its Ring.Mode is None: its releases are walked on its tenant");
                 }
-                if (ring.Url is not null && !(Uri.TryCreate(ring.Url, UriKind.Absolute, out var at) && at.Scheme is "https" or "http"))
+                if (ring.Url is not null && !(Uri.TryCreate(ring.Url, UriKind.Absolute, out var at) && at.Scheme == "https"))
                 {
-                    throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Url is no http address: {ring.Url}");
+                    throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Url is no https address: {ring.Url}");
+                }
+                if (ring is { Mode: RingMode.Own, Url: null } && (ring.Domain is null || Uri.CheckHostName(ring.Domain) != UriHostNameType.Dns))
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name}'s releases have rings of their own and its Ring names neither a Url nor the Domain they answer under (shop.example.com): the walker's user and password would go wherever an issue says");
                 }
             }
             if ((p.Live.Header is null) == p.Live.TagOnly) continue;

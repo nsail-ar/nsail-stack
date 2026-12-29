@@ -53,6 +53,17 @@ public sealed class RingOptions
     // None, and each has its own, which Ops makes.
     public string? Url { get; set; }
 
+    // The domain the rings Ops makes answer under (`shop.test` for `https://r7.shop.test`): the walker's user and
+    // password are taken to no other address, whoever names it.
+    public string? Domain { get; set; }
+
+    // Whether a ring of the product may answer at the address: over https, at Url's host or at one under Domain.
+    internal bool Allows(string? address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var at) || at.Scheme != "https" || at.UserInfo.Length > 0) return false;
+        return Url is null ? Domain is { Length: > 0 } domain && at.Host.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase) : string.Equals(at.Host, new Uri(Url).Host, StringComparison.OrdinalIgnoreCase);
+    }
+
     // What a build has to carry to be put on a ring: with an older one no release is cut. None, any build is.
     public RingNeedsOptions? Needs { get; set; }
 }

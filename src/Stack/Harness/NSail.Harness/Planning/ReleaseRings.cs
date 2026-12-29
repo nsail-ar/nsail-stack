@@ -38,7 +38,7 @@ public sealed record RingDue(Issue Release, string Product, RingOptions Ring, Re
 // failed twice at a build and one Ops refuses by a rule that does not end by itself are a hand's: said with Ops'
 // reason, with `hand`, and asked for again once it is lifted. So is one that is taken down in Ops while the issue
 // says it is asked for or up: a removal of the harness says the ring gone before it asks for it, so any other is a
-// person's. One Ops says nothing of is waited for, with a note.
+// person's. One that waits for what ends by itself is waited for, with a note, and past Long said once on the issue.
 //
 // A ring of its own is on record from before it is asked for until Ops says it is gone, as a lock named for it
 // (NameOf), which no sweep releases: a release closed or deleted by a hand is in no read of the open issues, and its
@@ -50,11 +50,19 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
     // What a release walked on the test environment waits for while another one is walked there.
     internal const string TestTaken = "waits for the test environment";
 
-    // How long a removal that failed is left before it is asked for again.
+    // How long a removal that failed is left before it is asked for again. One that makes way for a ring made anew is
+    // a hand's once it failed for OpsOptions.Rings.Minutes.
     internal static readonly TimeSpan Again = TimeSpan.FromMinutes(10);
+
+    // How long a ring not up waits for what ends by itself — an Ops that does not answer, a box with no room, another
+    // release's ring, another act on it — before its issue says so, and how long an update or a removal waits for a walk
+    // that runs on the ring: one that hangs keeps none. The first is counted from the issue's words, the second by each
+    // harness from when it saw the walk.
+    internal static readonly TimeSpan Long = TimeSpan.FromHours(2);
 
     readonly TimeProvider _time = time ?? TimeProvider.System;
     readonly ConcurrentDictionary<string, DateTimeOffset> _failed = new();
+    readonly ConcurrentDictionary<string, DateTimeOffset> _walks = new();
 
     HarnessTexts Texts => options.Texts;
 
@@ -81,8 +89,10 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
         var notes = new List<string>();
         var done = due.Where(d => Own(d) && d.Done).ToDictionary(d => NameOf(d.Product, d.Release.Number));
         // A ring goes by its record: one an older harness swept is written again.
-        foreach (var (name, _) in done.Where(d => d.Value.Run.Since is not null)) await locks.TryAcquire(name, holder, ct);
-        var records = await locks.Named(ct);
+        foreach (var (name, d) in done.Where(d => d.Value.Run.Since is not null)) await Try(d.Release.Number, () => locks.TryAcquire(name, holder, ct));
+        // Unread, no ring is removed this pass, and the others are kept.
+        IReadOnlyDictionary<string, LockHolder> records = new Dictionary<string, LockHolder>();
+        await Try(null, async () => records = await locks.Named(ct));
         foreach (var d in due.OrderBy(d => d.Release.Number))
         {
             if (done.ContainsValue(d))
@@ -94,6 +104,7 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
             if (d.Ring.Mode == RingMode.None && due.Where(o => o.Product == d.Product).OrderBy(o => o.Run.Since is null).ThenBy(o => o.Release.Number).First() is var first && first != d)
             {
                 notes.Add($"{Named(d)} {TestTaken}, where release #{first.Release.Number} is walked");
+                if (Overdue(d)) await Try(d.Release.Number, () => Locked(d, holder, now => Wait(now, $"release #{first.Release.Number} is walked there", null, ""), ct));
                 continue;
             }
             await Try(d.Release.Number, async () => notes.Add($"{Named(d)}: {await Stand(d, records, holder, ct)}"));
@@ -108,7 +119,7 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
         }
         return notes;
 
-        async Task Try(int release, Func<Task> step)
+        async Task Try(int? release, Func<Task> step)
         {
             try
             {
@@ -116,7 +127,8 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
             }
             catch (ProviderException e) when (e.RetryAfter is null)
             {
-                log.LogWarning("the ring of release #{Release} is left for the next pass: {Error}", release, e.Message);
+                if (release is null) log.LogWarning("the records of the rings are left for the next pass: {Error}", e.Message);
+                else log.LogWarning("the ring of release #{Release} is left for the next pass: {Error}", release, e.Message);
             }
         }
     }
@@ -132,41 +144,65 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
         return due.Ring is { Mode: RingMode.Own, Url: null };
     }
 
-    enum Turn { Wait, Asked, Up, Make, Update, Redo, Failed, Held, Taken }
+    // Slow: it is not up, and what it waits for ends by itself.
+    enum Turn { Wait, Slow, Asked, Up, Make, Update, Redo, Failed, Held, Taken }
 
     // Where the ring stands and what its next step is, in the words of the plan.
     (Turn Turn, string Says) Next(RingDue due, RingAnswer at)
     {
         var (run, tag) = (due.Run, due.Tag);
-        var up = run.Ring is { } ring && ring.Tag == tag;
-        if (at.Silent) return (Turn.Wait, $"{(up ? $"{run.Ring!.Value.Url} runs `{tag}`" : $"its ring at `{tag}` waits")}{Age(run)} — {at.Reason}");
-        if (at.Waits) return (Turn.Wait, $"its ring at `{tag}` waits ({at.Code}){Age(run)}: {Line(at.Reason)}");
+        var up = run.Ring is { } ring && ring.Tag == tag && (!Own(due) || due.Ring.Allows(ring.Url));
+        var mine = at.Version == due.Version;
+        if (at.Silent) return (up ? Turn.Wait : Turn.Slow, $"{(up ? $"{run.Ring!.Value.Url} runs `{tag}`" : $"its ring at `{tag}` waits")}{Age(run)} — {at.Reason}");
+        if (at.Waits) return (Turn.Slow, $"its ring at `{tag}` waits ({at.Code}){Age(run)}: {Line(at.Reason)}");
         if (at.Code is { } code) return (Turn.Held, $"Ops refuses it ({code})");
-        if (Own(due) && (at.State == RingState.Gone || at.Act == RingAct.Remove) && (run.Ring is not null || run.Asked is not null)) return (Turn.Taken, "a hand took its ring down in Ops");
+        // One held stays the hand's until the label goes, whatever the hand did to the ring meanwhile.
+        if (Own(due) && !run.Held && (at.State == RingState.Gone || at.Act == RingAct.Remove) && (run.Ring is not null || run.Asked is not null)) return (Turn.Taken, "a hand took its ring down in Ops");
         if (at is { State: RingState.Gone }) return (Turn.Make, $"its ring is asked for at `{tag}`");
         // A telemetry that stops answering for a while takes no ring down.
         if (at.Pending && up && at.Act != RingAct.Remove) return (Turn.Wait, $"{run.Ring!.Value.Url} runs `{tag}`{Age(run)}");
         var limit = TimeSpan.FromMinutes(options.Ops.Rings.Minutes);
+        // What makes way for a ring made anew: how long it is waited for is counted from the word that said so.
+        var removing = run.Anew ?? run.Failed?.At;
+        var stuck = !run.Held && removing is { } since && _time.GetUtcNow() - since >= limit;
         if (at.Pending && at.Act == RingAct.Remove)
         {
-            return run.Failed is { } since && !run.Held && _time.GetUtcNow() - since.At >= limit ? (Turn.Held, $"it failed, and its removal stands in {at.State}") : (Turn.Wait, $"its ring is being removed, to be made anew{Age(run)}");
+            return stuck ? (Turn.Held, $"it makes way for one made anew, and its removal stands in {at.State}") : (run.Held ? Turn.Redo : removing is null ? Turn.Slow : Turn.Wait, $"{Redone}{Age(run)}");
         }
-        if (at.Pending)
+        // An act at another build takes this one once it ended; one with no records ended, and is followed at its own build alone.
+        if (at.Open || at.Pending && mine)
         {
-            if (run.Asked is not { } asked) return (Turn.Asked, $"its ring is on its way to `{tag}` ({at.Act}, {at.State})");
+            var to = $"on its way to `{(mine ? tag : at.Version)}` ({at.Act}, {at.State})";
+            if (run.Asked is not { } asked || mine && asked.Tag != tag) return (mine ? Turn.Asked : Turn.Slow, $"its ring is {to}");
             var waited = _time.GetUtcNow() - asked.At;
-            return waited < limit ? (Turn.Wait, $"its ring is on its way to `{tag}` ({at.Act}, {at.State}){Age(run)}")
+            return waited < limit ? (Turn.Wait, $"its ring is {to}{Age(run)}")
                 : (Turn.Held, $"it was asked for {waited.TotalMinutes:0} minutes ago and stands in {at.Act}, {at.State}");
         }
-        if (at is { State: RingState.Failed, Act: RingAct.Remove }) return (Turn.Redo, "its ring is removed, to be made anew");
-        if (at is { State: RingState.Failed })
+        if (at is { State: RingState.Failed, Act: RingAct.Remove }) return stuck ? (Turn.Held, "it makes way for one made anew, and its removal fails") : (Turn.Redo, Redone);
+        if (Anew(due, at) && !mine) return (Turn.Redo, Redone);
+        // A failure at another build is not this one's: the ring is asked to run this one.
+        if (at is { State: RingState.Failed } && mine)
         {
             // Failed once and not asked for since, or a hand's that was lifted: the second try is still to be made.
             if (run.Held || run.Failed?.Tag == tag && run.Asked is null) return (Turn.Redo, $"its ring is asked for once more at `{tag}`");
             return run.Failed?.Tag == tag ? (Turn.Held, "it failed twice") : (Turn.Failed, $"its ring failed at `{tag}`");
         }
-        if (at.Version != due.Version) return (Turn.Update, $"its ring is updated to `{tag}`");
+        if (!mine) return (Turn.Update, $"its ring is updated to `{tag}`");
         return up ? (Turn.Wait, $"{run.Ring!.Value.Url} runs `{tag}`{Age(run)}") : (Turn.Up, $"its ring runs `{tag}`");
+    }
+
+    const string Redone = "its ring is removed, to be made anew";
+
+    // Whether the ring takes no update to the build: it was never made, or is on its way out, or runs a version the
+    // release's milestone named before.
+    static bool Anew(RingDue due, RingAnswer at)
+    {
+        return Own(due) && (at.Act == RingAct.Remove || at is { State: RingState.Failed, Act: not RingAct.Update } || at.Version is { } runs && Of(runs) != Of(due.Version));
+
+        static string Of(string build)
+        {
+            return build.Split('-')[0];
+        }
     }
 
     string Age(ReleaseRun run)
@@ -187,20 +223,25 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
         var kept = due.Ring.Url;
         if (kept is not null)
         {
-            if (due.Run.Ring is { } ring && ring.Tag == due.Tag) return $"{ring.Url} is its ring";
+            if (due.Run.Ring is { } ring && ring.Tag == due.Tag && due.Ring.Allows(ring.Url)) return $"{ring.Url} is its ring";
         }
         else
         {
             var (turn, says) = Next(due, await Read(due, ct));
             // A record an older harness swept is written again.
             if (Own(due) && due.Run.Since is not null && !records.ContainsKey(NameOf(due.Product, n))) await locks.TryAcquire(NameOf(due.Product, n), holder, ct);
-            if (turn == Turn.Wait) return says;
+            if (turn == Turn.Wait || turn == Turn.Slow && !Overdue(due)) return says;
         }
+        return await Locked(due, holder, now => kept is null ? Act(now, holder, ct) : Up(now, kept, ct), ct);
+    }
+
+    async Task<string> Locked(RingDue due, LockHolder holder, Func<RingDue, Task<string>> step, CancellationToken ct)
+    {
+        var n = due.Release.Number;
         if (!await locks.TryAcquire(n, holder, ct)) return "its ring waits for the job that holds its issue";
         try
         {
-            if (await Fresh(due, ct) is not { } now) return "its ring waits: its issue changed since the board was read";
-            return kept is null ? await Act(now, holder, ct) : await Up(now, kept, ct);
+            return await Fresh(due, ct) is { } now ? await step(now) : "its ring waits: its issue changed since the board was read";
         }
         finally
         {
@@ -208,12 +249,40 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
         }
     }
 
+    // Whether the ring has been long on its way and its issue does not say what it waits for.
+    bool Overdue(RingDue due)
+    {
+        return !due.Run.Waits && due.Run.Moved is { } moved && _time.GetUtcNow() - moved >= Long;
+    }
+
+    // Said once on the issue, with no `hand`: there is nothing for one to do.
+    async Task<string> Wait(RingDue due, string why, string? reason, string says)
+    {
+        if (Overdue(due)) await Say(due, Texts.RingWaits, Markers.RingWaits, ("why", why), ("reason", Quoted(reason)));
+        return says;
+    }
+
+    Task<string> Wait(RingDue due, RingAnswer at, string says)
+    {
+        return at.Silent ? Wait(due, at.Reason ?? "Ops does not answer", null, says)
+            : at.Code is { } code ? Wait(due, $"Ops refuses it for now ({code})", at.Reason, says)
+            : Wait(due, $"another act on it has not ended ({at.Act}, {at.State})", at.Reason, says);
+    }
+
+    // The walks of these stories that run on the ring, as what its next step waits for; null with none, or once they were waited for Long.
+    async Task<string?> Walked(string ring, IReadOnlySet<int> stories, CancellationToken ct)
+    {
+        var walks = (await locks.Holders(ct)).Where(h => stories.Contains(h.Key) && h.Value.Kind == nameof(WorkKind.Qa)).Select(h => h.Key).Order().ToList();
+        if (walks.Count == 0) _walks.TryRemove(ring, out _);
+        return walks.Count == 0 || _time.GetUtcNow() - _walks.GetOrAdd(ring, _time.GetUtcNow()) >= Long ? null : string.Join(", ", walks.Select(s => $"#{s}"));
+    }
+
     // The release as the board says it under the lock; null where the pass's read of it is not true any more.
     async Task<RingDue?> Fresh(RingDue due, CancellationToken ct)
     {
         var n = due.Release.Number;
         if (await Open(n, ct) is not (true, { } labels) || labels.Any(Labels.Held.Contains) || !ReleaseIssues.Is(due.Release with { Labels = labels }, options.Board.ReleaseLabel)) return null;
-        var run = ReleaseRun.Read(await board.Comments(n, ct), markers, await login(ct));
+        var run = ReleaseRun.Read(await board.Comments(n, ct), markers, await login(ct)).For(n, await board.MilestoneOf(n, ct), due.Product, options);
         return run is { Published: false, Last.Tag: { } tag } && tag == due.Tag ? due with { Run = run } : null;
     }
 
@@ -266,54 +335,84 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
                 await Say(due, Texts.RingFailed, Markers.RingFailed(due.Tag), ("reason", Quoted(at.Reason)));
                 break;
             case Turn.Taken:
-                await Say(due, Texts.RingTaken, $"{Markers.RingGone}\n{Markers.RingHeld}");
+                // The label first: the word with no `hand` beside it would read as lifted, and the ring be made again.
                 await board.AddLabels(n, Labels.Hand);
+                await Say(due, Texts.RingTaken, $"{Markers.RingGone}\n{Markers.RingHeld}");
                 log.LogWarning("release #{Release}: its ring was taken down in Ops — said, a hand's", n);
                 return $"{says}, and it is made again once `hand` is lifted";
+            case Turn.Slow:
+                return await Wait(due, at, says);
             case Turn.Wait:
                 return says;
         }
 
         // A walk that started on the build before this one ends there: none starts since the issue said this one.
-        if (turn == Turn.Update && due.Run.Ring is not null && (await locks.Holders(ct)).Where(h => due.Stories.Contains(h.Key) && h.Value.Kind == nameof(WorkKind.Qa)).Select(h => h.Key).Order().ToList() is { Count: > 0 } walked)
+        if (turn != Turn.Make && (turn == Turn.Update || Anew(due, at)) && due.Run.Ring is not null && await Walked(NameOf(due.Product, n), due.Stories, ct) is { } walked)
         {
-            return $"its ring waits for the walk of {string.Join(", ", walked.Select(s => $"#{s}"))} to go to `{due.Tag}`";
+            return $"its ring waits for the walk of {walked} to go to `{due.Tag}`";
         }
 
         RingAnswer asked;
         if (!Own(due)) asked = await rings.UpdateTest(Key(due), due.Version, ct);
         else if (turn == Turn.Make)
         {
+            _failed.TryRemove(NameOf(due.Product, n), out _);
             await locks.TryAcquire(NameOf(due.Product, n), holder, ct);
             asked = await rings.Make(Key(due), n, due.Version, due.Hotfix, ct);
         }
-        // What was never made, or is half removed, takes no update: it goes first, and is made on a later pass.
-        else if (at is { State: RingState.Failed, Act: not RingAct.Update })
-        {
-            var removed = await rings.Remove(Key(due), n, ct);
-            return removed.Code is not null && !removed.Waits ? await Hold(due, $"Ops refuses to remove it ({removed.Code})", removed.Reason) : "its ring is removed, to be made anew";
-        }
+        else if (Anew(due, at)) return await Remake(due, turn, at, ct);
         else asked = await rings.Update(Key(due), n, due.Version, ct);
 
-        if (asked.Silent || asked.Waits) return Next(due, asked).Says;
+        if (asked.Silent || asked.Waits) return await Wait(due, asked, Next(due, asked).Says);
         if (asked.Code is { } refused) return await Hold(due, $"Ops refuses it ({refused})", asked.Reason);
         await Say(due, Texts.RingAsked, Markers.RingAsked(due.Tag));
         return says;
     }
 
+    // The ring goes first, and is made on a later pass. Said before it is asked for, unless the word that it failed was
+    // just said: with a ring still asked for or up on the issue, the removal would read as a person's.
+    async Task<string> Remake(RingDue due, Turn turn, RingAnswer at, CancellationToken ct)
+    {
+        var run = due.Run;
+        if (at is { State: RingState.Failed, Act: RingAct.Remove })
+        {
+            if (Failing(NameOf(due.Product, due.Release.Number))) return Later;
+            Fails(due.Product, due.Release.Number, at.Reason);
+        }
+        if (turn == Turn.Redo && (run.Held || run.Ring is not null || run.Asked is not null || (run.Anew ?? run.Failed?.At) is null)) await Say(due, Texts.RingAnew, Markers.RingAnew);
+        var removed = await rings.Remove(Key(due), due.Release.Number, ct);
+        return removed.Code is not null && !removed.Waits ? await Hold(due, $"Ops refuses to remove it ({removed.Code})", removed.Reason) : Redone;
+    }
+
+    const string Later = "its removal failed, and is asked for again later";
+
+    // Whether the ring's removal failed a moment ago (Again).
+    bool Failing(string name)
+    {
+        return _failed.TryGetValue(name, out var failed) && _time.GetUtcNow() - failed < Again;
+    }
+
+    void Fails(string product, int release, string? reason)
+    {
+        log.LogWarning("the ring of {Product}'s release #{Release} was not removed, and is asked for again: {Reason}", product, release, Line(reason));
+        _failed[NameOf(product, release)] = _time.GetUtcNow();
+    }
+
     async Task<string> Up(RingDue due, string? url, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(url)) return await Hold(due, "Ops says it is up and names no address", null);
+        if (due.Ring.Mode == RingMode.Own && !due.Ring.Allows(url)) return await Hold(due, $"Ops says it is up at an address its product's `Ring` does not allow (https, under `{due.Ring.Domain}`)", url);
         await Say(due, Texts.RingUp, Markers.ReleaseRing(url, due.Tag), ("url", url));
         log.LogInformation("release #{Release}: its ring runs {Tag}", due.Release.Number, due.Tag);
         return $"{url} runs `{due.Tag}`";
     }
 
-    // The word before the label: one said with no `hand` reads as one a hand lifted, and the ring is asked for again.
+    // The label before the word: one said with no `hand` beside it reads as one a hand lifted. Where the harness stops
+    // between the two, the pass after the label goes finds the same and says it.
     async Task<string> Hold(RingDue due, string why, string? reason)
     {
-        await Say(due, Texts.RingHeld, Markers.RingHeld, ("why", why), ("reason", Quoted(reason)));
         await board.AddLabels(due.Release.Number, Labels.Hand);
+        await Say(due, Texts.RingHeld, Markers.RingHeld, ("why", why), ("reason", Quoted(reason)));
         log.LogWarning("release #{Release}: its ring does not get to {Tag} ({Why}) — said, a hand's", due.Release.Number, due.Tag, why);
         return $"its ring is a hand's: {why}";
     }
@@ -334,14 +433,17 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
     // after all, which a pass whose board was read earlier does not know.
     async Task<string?> Retire(string name, LockHolder record, string product, int release, RingDue? done, LockHolder holder, CancellationToken ct)
     {
-        if (_failed.TryGetValue(name, out var failed) && _time.GetUtcNow() - failed < Again) return "its removal failed, and is asked for again later";
+        if (Failing(name)) return Later;
         if (!await locks.TryAcquire(release, holder, ct)) return "it waits for the job that holds its issue";
         try
         {
             var run = ReleaseRun.None;
+            var stories = new HashSet<int>(done?.Stories ?? new HashSet<int>());
             if (await Open(release, ct) is var (open, labels))
             {
-                run = ReleaseRun.Read(await board.Comments(release, ct), markers, await login(ct));
+                var said = ReleaseRun.Read(await board.Comments(release, ct), markers, await login(ct));
+                stories.UnionWith(said.Builds.SelectMany(b => b.Shipped ?? []));
+                run = said.For(release, await board.MilestoneOf(release, ct), product, options);
                 if (open && labels.Contains(options.Board.ReleaseLabel ?? "") && run is { Last: not null, Published: false } && ReleaseIssues.ProductOf(labels, ReleaseIssues.Products(options)) is { } worn
                     && worn.Equals(product, StringComparison.OrdinalIgnoreCase) && options.RingOf(worn) is { Mode: RingMode.Own, Url: null })
                 {
@@ -350,13 +452,10 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
                 }
             }
             var at = await rings.Read(product, release, ct);
-            if (at is { State: not null, Pending: false } and not { State: RingState.Gone })
+            if (at is { State: not null, Open: false } and not { State: RingState.Gone })
             {
-                if (at is { State: RingState.Failed, Act: RingAct.Remove })
-                {
-                    log.LogWarning("the ring of {Product}'s release #{Release} was not removed, and is asked for again: {Reason}", product, release, Line(at.Reason));
-                    _failed[name] = _time.GetUtcNow();
-                }
+                if (run.Ring is not null && await Walked(name, stories, ct) is { } walked) return $"it waits for the walk of {walked}";
+                if (at is { State: RingState.Failed, Act: RingAct.Remove }) Fails(product, release, at.Reason);
                 await Gone();
                 at = await rings.Remove(product, release, ct);
             }
@@ -364,6 +463,7 @@ public sealed class ReleaseRings(IBoard board, IStoryLock locks, IRings rings, M
             await Gone();
             await locks.Release(name, record, ct);
             _failed.TryRemove(name, out _);
+            _walks.TryRemove(name, out _);
             log.LogInformation("the ring of {Product}'s release #{Release} is gone", product, release);
             return null;
 

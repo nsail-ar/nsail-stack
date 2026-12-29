@@ -97,8 +97,9 @@ public class ConfigurationTests
         Valid(new LiveOptions { Tag = "shop/v", TagOnly = true }).Validate();
     }
 
-    static HarnessOptions Ringed(RingOptions ring)
+    static HarnessOptions Ringed(RingOptions ring, string? domain = "shop.test")
     {
+        ring.Domain = domain;
         var o = Valid(new LiveOptions { Tag = "shop/v", Header = "X-App-Version" });
         o.Board.ReleaseLabel = "release";
         o.Products["shop"].Ring = ring;
@@ -114,17 +115,18 @@ public class ConfigurationTests
             ["Products:shop:Name"] = "Shop",
             ["Products:web:Ring:Mode"] = "Own",
             ["Products:web:Ring:Url"] = "https://ring.web.test",
+            ["Products:web:Ring:Domain"] = "web.test",
             ["Products:ops:Ring:Mode"] = "None",
         };
         var o = new HarnessOptions();
         new ConfigurationBuilder().AddInMemoryCollection(settings).Build().Bind(o);
 
         Assert.Null(o.Products["shop"].Ring);
-        Assert.Equal((RingMode.Own, "https://ring.web.test"), (o.Products["web"].Ring!.Mode, o.Products["web"].Ring!.Url));
+        Assert.Equal((RingMode.Own, "https://ring.web.test", "web.test"), (o.Products["web"].Ring!.Mode, o.Products["web"].Ring!.Url, o.Products["web"].Ring!.Domain));
         Assert.Equal(RingMode.None, o.Products["ops"].Ring!.Mode);
         Ringed(new RingOptions()).Validate();
-        Ringed(new RingOptions { Url = "https://ring.shop.test" }).Validate();
-        var none = Ringed(new RingOptions { Mode = RingMode.None });
+        Ringed(new RingOptions { Url = "https://ring.shop.test" }, domain: null).Validate();
+        var none = Ringed(new RingOptions { Mode = RingMode.None }, domain: null);
         none.Products["shop"].Tenant = "https://test.shop.test";
         none.Validate();
         // A ring a hand keeps is asked of no Ops.
@@ -151,7 +153,10 @@ public class ConfigurationTests
             (unlabelled, "ReleaseLabel"),
             (unasked, "neither Harness:Ops:Rings nor Harness:Ops names a Url"),
             (Ringed(new RingOptions { Mode = RingMode.None, Url = "https://ring.shop.test" }), "Ring.Mode is None"),
-            (Ringed(new RingOptions { Url = "ring.shop.test" }), "no http address"),
+            (Ringed(new RingOptions { Url = "ring.shop.test" }), "no https address"),
+            (Ringed(new RingOptions { Url = "http://ring.shop.test" }), "no https address"),
+            (Ringed(new RingOptions(), domain: null), "nor the Domain"),
+            (Ringed(new RingOptions(), domain: "https://shop.test"), "nor the Domain"),
             (Ringed(new RingOptions { Mode = RingMode.None }), "names no Tenant"),
             (Ringed(new RingOptions { Needs = new RingNeedsOptions { Repository = "acme/lib", Version = "1.0.0" } }), "Ring.Needs"),
             (packed, "cuts packages"),

@@ -517,21 +517,28 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // On a release issue whose product's releases have rings: the address its ring answers at and the build it was
-    // given. The newest stands, and every harness walks the release's stories there (ReleaseRing). The walker's
-    // credentials go where it points, so only the crew's own word is read.
+    // given. The newest stands, and the release's stories are walked there (ReleaseRing). The walker's credentials go
+    // where it points: a harness reads the word of its own login alone (ReleaseRun), and says it again where another
+    // login of the fleet did.
     public static string ReleaseRing(string url, string tag)
     {
         return $"<!-- harness:ring {url} {tag} -->";
     }
 
-    // On a release issue whose product's releases have rings: a build published before its version, and the commit it
-    // is of. The newest is what its ring takes and, once walked, the commit its version is published at.
     // The release issue said that its walked builds lack this story's fix of an earlier line.
     public static string ReleaseWithout(int story)
     {
         return $"<!-- harness:release-without {story} -->";
     }
 
+    // The release issue said that this build is of what it asked for before its milestone was changed.
+    public static string ReleaseOther(string tag)
+    {
+        return $"<!-- harness:release-other {tag} -->";
+    }
+
+    // On a release issue whose product's releases have rings: a build published before its version, and the commit it
+    // is of. The newest of what the issue asks for is what its ring takes and, once walked, the commit its version is published at.
     public static string ReleaseBuilt(string tag, string sha)
     {
         return $"<!-- harness:release-built {tag} {sha} -->";
@@ -587,6 +594,12 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // The ring waits for a hand, and is asked for again once `hand` is lifted.
     public const string RingHeld = "<!-- harness:ring-held -->";
+
+    // The issue said what its ring waits for, which ends by itself: said again only once the ring was up in between.
+    public const string RingWaits = "<!-- harness:ring-waits -->";
+
+    // The release's ring is removed to be made anew: how long its removal is waited for is counted from here.
+    public const string RingAnew = "<!-- harness:ring-anew -->";
 
     // The release has no ring any more.
     public const string RingGone = "<!-- harness:ring-gone -->";

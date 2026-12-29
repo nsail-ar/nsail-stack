@@ -19,6 +19,9 @@ public sealed record RingAnswer(RingState? State, RingAct? Act = null, string? V
     // The act is still under way: asking again is how it is followed.
     public bool Pending => State is RingState.Waiting or RingState.Running or RingState.NoRecords;
 
+    // A box has the act or will take it: until it ends Ops takes no other on the ring. One with no records yet has ended.
+    public bool Open => State is RingState.Waiting or RingState.Running;
+
     // The rules that end by themselves: another ring's room, another act on the same ring. The ask is made again.
     static readonly string[] Passing = ["ServerHoldsNoMoreReleaseRings", "ReleaseRingLives", "ReleaseRingBeingWorkedOn", "CellActInFlight"];
 

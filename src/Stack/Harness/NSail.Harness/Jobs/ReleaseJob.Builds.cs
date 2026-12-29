@@ -22,14 +22,14 @@ public sealed partial class ReleaseJob
 
     async Task<string> BuildVersion(ReleaseBrief release, string p, string dir, JobStep step, TextWriter w, CancellationToken ct)
     {
-        if (release.Version is not { } version) return $"{await NextVersion(p, dir, step, w, ct)}{PreviewSuffix(release)}";
+        if (release.Version is not { } version) return $"{await NextVersion(p, dir, step, w, ct)}{ReleaseVersion.Preview(release.Issue.Number)}";
         var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{release.Tag}-*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return ReleaseVersion.NextBuild(release.Prefix, version, tags);
     }
 
     // Why the next build of a release is not cut at its line's tip; null where it is. The tip holds the build before
     // it, and what landed since: a story whose work is not there was merged elsewhere, and cut so the version would
-    // publish without it.
+    // publish without it. A commit of the branch past that build is brought whatever became of its story.
     async Task<JobOutcome?> Unready(ReleaseBrief release, string tip, string dir, CancellationToken ct)
     {
         var n = release.Issue.Number;
@@ -39,7 +39,7 @@ public sealed partial class ReleaseJob
         {
             if (await ctx.Board.StageOf(story, ct) == Stages.Merged) brings.Add(story);
         }
-        if (brings.Count == 0) return new JobOutcome($"release #{n}: {last.Tag} brought what landed", Idle: true);
+        if (brings.Count == 0 && await Holds(dir, last.Sha, tip)) return new JobOutcome($"release #{n}: {last.Tag} brought what landed", Idle: true);
         var astray = new List<int>();
         foreach (var story in brings)
         {
@@ -52,8 +52,15 @@ public sealed partial class ReleaseJob
         return why is null ? null : await Refused(release, why, await ctx.Board.Comments(n, ct), await Repo.Login(ct));
     }
 
-    // Whether all the release's last build holds is walked: this cut is its version.
+    // Whether all the release's last build holds is walked, and that build is all its line holds: this cut is its version.
     bool _walked;
+
+    // Whether the line's branch holds a commit the release's last build does not: the next build brings it, whoever
+    // closed the story it is of, and the version is never published without it.
+    async Task<bool> Grown(ReleaseBrief release, string dir, CancellationToken ct)
+    {
+        return await LineAt(ctx.Options, release.Product, release.Version!, dir, ct) is (_, var tip, true) && !await Holds(dir, release.Run.Last!.Sha, tip);
+    }
 
     // The version is what was walked: the last build's commit, published again under the version's number with no suite
     // run, on its workflow or its machine as the build was.
@@ -87,11 +94,6 @@ public sealed partial class ReleaseJob
         return new JobOutcome($"release #{n} is not published yet: {build.Tag} does not hold the fix #{lacks.Story} merged into {lacks.Line} — a hand's", Failed: true);
     }
 
-    static string PreviewSuffix(ReleaseBrief release)
-    {
-        return $"-preview.{release.Issue.Number}";
-    }
-
     // Why the commit's build cannot be put on a ring (RingOptions.Needs); null for one that can, and for a release with no ring.
     async Task<string?> Unringable(string sha, CancellationToken ct)
     {
@@ -106,7 +108,7 @@ public sealed partial class ReleaseJob
     async Task<(string Tag, string Sha)?> StoppedBuild(ReleaseBrief brief, IReadOnlyList<string> started, string dir, CancellationToken ct)
     {
         if (brief is { Tag: { } named, Run.Last: { } last } && await Standing(brief.Prefix, named, last.Sha, dir, ct) is { } version) return (version, last.Sha);
-        var mine = brief.Tag is { } tag ? $"{tag}-rc.*" : $"{brief.Prefix}v*{PreviewSuffix(brief)}";
+        var mine = brief.Tag is { } tag ? $"{tag}-rc.*" : $"{brief.Prefix}v*{ReleaseVersion.Preview(brief.Issue.Number)}";
         var tags = (await Shell.GitOut(ct, dir, "tag", "--list", mine, "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (var unsaid in tags.Where(t => brief.Run.Builds.All(b => b.Tag != t)))
         {
@@ -125,7 +127,8 @@ public sealed partial class ReleaseJob
     {
         _cut = !OnLine;
         var n = release.Issue.Number;
-        if (release.Version is { } version) await OpenLine(release, version, tag, dir, ct);
+        // By the tag's own version: the milestone may have been changed since the press.
+        if (!tag.EndsWith(ReleaseVersion.Preview(n), StringComparison.Ordinal) && ReleaseVersion.BuildOf(release.Prefix, tag) is { } version) await OpenLine(release, version, tag, dir, ct);
         IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];
         var said = HarnessTexts.Fill(ctx.Texts.ReleaseBuilt, ("tag", tag), ("sha", sha[..Math.Min(8, sha.Length)]), ("carried", Carried(carried)), ("walked", release.Version is null ? ctx.Texts.PreviewWalked : ""));
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseBuilt(tag, sha)}{(Worn is { } worn ? $"\n{Markers.ReleaseMilestone(worn)}" : "")}");

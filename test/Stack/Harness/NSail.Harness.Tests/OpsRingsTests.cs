@@ -80,20 +80,24 @@ public sealed class OpsRingsTests
     [InlineData(HttpStatusCode.OK)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(null)]
-    public async Task AnOpsThatDoesNotAnswerAsItselfIsSilenceAndIsNotAskedAgainForAWhile(HttpStatusCode? status)
+    public async Task AnOpsThatDoesNotAnswerAsItselfIsSilenceAndThatRingIsNotAskedOfAgainForAWhile(HttpStatusCode? status)
     {
         var time = new HandClock();
         var rings = _ops.Client(time: time);
         (_ops.Down, _ops.Unreachable) = (status, status is null);
 
         var first = await rings.Read("shop", 7, _ct);
-        var second = await rings.Make("shop", 8, "1.4.0-rc.1", false, _ct);
+        var second = await rings.Make("shop", 7, "1.4.0-rc.1", false, _ct);
 
         Assert.True(first.Silent && second.Silent);
         Assert.False(string.IsNullOrWhiteSpace(first.Reason));
         Assert.Single(_ops.Calls);
 
         (_ops.Down, _ops.Unreachable) = (null, false);
+        // Another release's ring and the test ring are asked all the same, and what they answer lifts no other's pause.
+        Assert.Equal(RingState.Gone, (await rings.Read("shop", 8, _ct)).State);
+        Assert.False((await rings.ReadTest("shop", _ct)).Silent);
+        Assert.True((await rings.Read("shop", 7, _ct)).Silent);
         time.Advance(OpsRings.Pause);
 
         Assert.Equal(RingState.Gone, (await rings.Read("shop", 7, _ct)).State);

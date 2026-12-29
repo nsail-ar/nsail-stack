@@ -55,14 +55,13 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         await ctx.Workspace.Fetch(dir, prune: false, "+refs/tags/*:refs/tags/*");
         await ReleaseJob.Sight(ctx.Repos, dir);
 
-        var labels = await ctx.Board.Labels(n, ct);
+        var (labels, rings) = await ReleaseRing.Of(ctx, n, await ctx.Board.Labels(n, ct), ct);
         var product = ProductOf(labels, ctx.Options.Products);
         if (product is null) return new JobOutcome("no product to walk it on (Harness:Products)", Idle: true);
         var merge = (await ctx.LandingOf(n, ct))?.Sha;
         var lines = await ctx.Repos.OnLines(n, ctx.Names, ct);
         // The lane's environment carries the walker's sign-in, which a tenant that tells its build only to a signed-in caller is asked with.
         var env = await ctx.LaneEnv(started.AddMinutes(step.Minutes), Item, step, ct);
-        var rings = await ReleaseRing.Of(ctx, n, ct);
         var live = new List<(ProductOptions Product, WalkTarget Target, string? Tag, string Answer)>();
         foreach (var p in ctx.Options.Products.Values)
         {

@@ -411,6 +411,7 @@ public static class WorkerPlanner
             Analyzed = board.AnalyzedScopes,
             Unsettled = board.UnsettledReleases,
             Live = board.LockHolders.Where(h => board.ReadAt - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
+            WalkedElsewhere = board.WalkedElsewhere,
             Rings = options.Rings,
             Runs = board.Runs,
             Now = board.ReadAt,

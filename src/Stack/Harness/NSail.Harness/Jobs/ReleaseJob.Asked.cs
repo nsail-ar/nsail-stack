@@ -89,6 +89,7 @@ public sealed partial class ReleaseJob
         if (await ReleaseBrief.Read(ctx, n, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) return new JobOutcome($"#{n} is no open release of {p}", Idle: true);
         var login = await Repo.Login(ct);
         var comments = await ctx.Board.Comments(n, ct);
+        if (Unread(brief, comments, login)) return new JobOutcome($"release #{n} has a build published for its walk, and no Ring of {brief.Product} is configured here: left to a harness that has one", Idle: true);
         if (ReleaseDispatch.Last(comments, ctx.Markers, login) is { } pressed && await Awaited(brief, pressed, dir, ct) is { } awaited) return awaited;
         var word = comments.LastOrDefault(c => ctx.Markers.Says(c, Markers.ReleasePublished, login));
         // Its cut said it published and what follows the word did not all land: each step is done again,
@@ -106,7 +107,7 @@ public sealed partial class ReleaseJob
         if (word is not null) return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
         if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
         if (brief.Run.Last is not null && brief.Tree.Walks(brief.Issue) is { } walks) return new JobOutcome($"release #{n}: {walks}", Idle: true);
-        _walked = brief.Tree.AllWalked(brief.Issue);
+        _walked = brief.Tree.AllWalked(brief.Issue) && !await Grown(brief, dir, ct);
         if (await Changed(brief, comments, login, ct) is { } changed) return changed;
         if (Joined(brief, comments, login) is { } joined) return new JobOutcome(joined, Idle: true);
         if (await Unfit(brief, dir, ct) is { } why) return await Refused(brief, why, comments, login);
@@ -122,6 +123,13 @@ public sealed partial class ReleaseJob
         _asked = brief;
         _before = await LastRelease(p, brief.Prefix, dir, "HEAD", ct);
         return null;
+    }
+
+    // Whether the release is walked build by build and this harness, with no Ring configured for its product, reads
+    // nothing of that walk: it would publish the version at a commit nobody walked.
+    bool Unread(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login)
+    {
+        return brief.Ring is null && ReleaseRun.Walked(comments, ctx.Markers, login);
     }
 
     // The story that owes the default branch a fix merged into an earlier line of the product, and that line, asked
@@ -200,7 +208,7 @@ public sealed partial class ReleaseJob
             if (!comments.Any(c => ctx.Markers.Says(c, Markers.ReleaseRed(red), login)) || comments.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login))) continue;
             if (await ReleaseBrief.Read(ctx, issue.Number, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) continue;
             // Its build is out: what is red on the default branch since is no red of it.
-            if (brief.Run.Last is not null) continue;
+            if (brief.Run.Last is not null || Unread(brief, comments, login)) continue;
             if (ReleaseDispatch.Last(comments, ctx.Markers, login) is { Said: false } pressed)
             {
                 // The issue's own job is not planned while its red is open: its press is watched here as that job watches it.

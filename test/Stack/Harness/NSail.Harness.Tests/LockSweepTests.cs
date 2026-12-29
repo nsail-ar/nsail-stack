@@ -92,13 +92,31 @@ public class LockSweepTests
     public async Task TheRecordOfAReleasesRingIsNoStaleLockHoweverOldItIs()
     {
         var hub = new FakeGitHub { Cuts = ["ring-acme-7", "release-acme"], LockAge = Stale };
-        using var harness = new FakeGitHub.Harness(hub);
+        using var harness = new FakeGitHub.Harness(hub, new HarnessOptions
+        {
+            Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }],
+            Products = { ["acme"] = new ProductOptions { Name = "Acme", Labels = ["area:acme"], Ring = new RingOptions { Domain = "acme.test" } } },
+        });
 
         var pass = await harness.Start();
 
         Assert.Null(pass.Error);
         Assert.Equal(1, hub.Deletes);
         Assert.Contains("is no job's", await harness.Loop.Unlock("ring-acme-7"));
+        Assert.Equal(1, hub.Deletes);
+    }
+
+    // With no product's releases walked on a ring any more nothing reads the record: it stays until a hand asks for it to go.
+    [Fact]
+    public async Task TheRecordOfARingIsLetGoByAHandOnceNoProductHasRings()
+    {
+        var hub = new FakeGitHub { Cuts = ["ring-acme-7"], LockAge = Stale };
+        using var harness = new FakeGitHub.Harness(hub, new HarnessOptions { Machine = "another", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }] });
+
+        await harness.Start();
+        Assert.Equal(0, hub.Deletes);
+
+        Assert.Null(await harness.Loop.Unlock("ring-acme-7"));
         Assert.Equal(1, hub.Deletes);
     }
 

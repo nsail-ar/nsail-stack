@@ -202,11 +202,12 @@ public class QaLiveTests : IDisposable
     [Theory]
     [InlineData(null, "ring.shop.test")]
     [InlineData(Labels.WalkOnTest, "shop.test")]
-    public async Task AStoryOfAReleaseWithARingIsWalkedThereUnlessItIsTheTestTenants(string? label, string host)
+    [InlineData(null, "ring.shop.test", "area:kit")]
+    public async Task AStoryOfAReleaseWithARingIsWalkedThereUnlessItIsTheTestTenants(string? label, string host, string area = "area:shop")
     {
         var tenant = new Tenant("1.1.0");
         var shop = Shop();
-        shop.Ring = new RingOptions();
+        (shop.Ring, shop.Default) = (new RingOptions { Domain = "shop.test" }, false);
 
         var (outcome, _, walker, log) = await Walk(tenant, shop, arrange: (options, board) =>
         {
@@ -215,8 +216,13 @@ public class QaLiveTests : IDisposable
             var version = board.Plan("shop/v1.1.0").Number;
             board.Cards[1].Milestone = version;
             if (label is not null) board.Cards[1].Labels.Add(label);
+            // One of no product goes where its release does, and not to the default one.
+            options.Products["clinic"] = new ProductOptions { Name = "Clinic", Labels = ["area:clinic"], Default = true, Tenant = "https://clinic.test", Live = new LiveOptions { Tag = "clinic/v", TagOnly = true } };
+            board.Cards[1].Labels.Remove("area:shop");
+            board.Cards[1].Labels.Add(area);
             var release = board.Add(9, "Shop 1.1", stage: Stages.InProgress, labels: ["release", "area:shop"]);
             release.Milestone = version;
+            release.Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-1), $"Built.\n{Markers.ReleaseBuilt("shop/v1.1.0-rc.1", "abcdef1")}", "harness"));
             release.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its ring.\n{Markers.ReleaseRing("https://ring.shop.test", "shop/v1.1.0-rc.1")}", "harness"));
         });
 

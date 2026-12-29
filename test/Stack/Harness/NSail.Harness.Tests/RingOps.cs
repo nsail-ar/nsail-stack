@@ -184,6 +184,9 @@ sealed class RingLocks : IStoryLock
 
     public Dictionary<string, LockHolder> Held { get; } = [];
 
+    // The refusal of whatever is asked of the named ones, a story's apart.
+    public Exception? NamedThrow { get; set; }
+
     static string Name(int story)
     {
         return story.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -216,6 +219,7 @@ sealed class RingLocks : IStoryLock
 
     public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
     {
+        if (NamedThrow is { } refused && !int.TryParse(name, out _)) return Task.FromException<bool>(refused);
         lock (_gate) return Task.FromResult(Held.TryAdd(name, holder));
     }
 
@@ -231,6 +235,7 @@ sealed class RingLocks : IStoryLock
 
     public Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
     {
+        if (NamedThrow is { } refused) return Task.FromException<IReadOnlyDictionary<string, LockHolder>>(refused);
         lock (_gate) return Task.FromResult<IReadOnlyDictionary<string, LockHolder>>(Held.Where(h => !int.TryParse(h.Key, out _)).ToDictionary());
     }
 }
