@@ -60,6 +60,7 @@ public static class WorkerPlanner
         var flight = board.Flight;
         var prsByStory = board.Prs.GroupBy(p => p.Story).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Number).ToList());
         var released = Released(board, issues, workers, options);
+        var pace = new MilestonePace(issues, released, i => SuiteRed(i, options), board.ReadAt, options.Zone);
 
         foreach (var keeper in workers.Where(w => w.Kind is null && may(w)))
         {
@@ -123,9 +124,10 @@ public static class WorkerPlanner
             notes.Add($"#{n}: its fix merged and no gate of main has judged a head that holds it — Develop waits");
         }
 
-        var sea = issues.Where(i => flight.DevStories.Contains(i.Number))
-            .SelectMany(i => i.Labels.Where(l => l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)))
-            .ToHashSet();
+        // A product's own label is no area: most of its milestone's stories wear it, and the milestone that
+        // needs the highest pace would give every turn but one to the other products.
+        var wide = options.Products.Values.SelectMany(l => l).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sea = issues.Where(i => flight.DevStories.Contains(i.Number)).SelectMany(Areas).ToHashSet();
 
         // A lit andon's own work goes before everything, a bug included, and the WIP limit does not
         // hold it. A bug goes next: the workers on their own (a release, main's gate) wait behind it,
@@ -146,24 +148,32 @@ public static class WorkerPlanner
         }
         // A red main's story is swept with the p1 ones, whatever its labels, and the WIP limit does not hold it; the limit's note names the first story it holds.
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
-        Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false);
+        if (pace.Note is { } order) notes.Add(order);
+        Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false, pace);
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
         var stuck = Stuck(issues, prsByStory, taken, workers, board, options, lookup);
         notes.AddRange(stuck.Select(s => s.Note));
         notes.AddRange(Waiting(issues, board, notes, options));
         return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck, HeldPins = HeldPins(board, issues) };
 
-        void Sweep(Func<Issue, bool> which, bool bug)
+        IEnumerable<string> Areas(Issue i)
+        {
+            return i.Labels.Where(l => l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) && !wide.Contains(l));
+        }
+
+        void Sweep(Func<Issue, bool> which, bool bug, MilestonePace? paced = null)
         {
             foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w)))
             {
                 var holding = w.TakesNew && full && !bug;
-                var stories = Ordered(issues.Where(which), w, options, released);
-                // Lanes in different parts of the tree conflict less: a new story in an area no lane
-                // builds goes first.
-                if (w.TakesNew) stories = stories.Where(i => !sea.Any(i.Has)).Concat(stories.Where(i => sea.Any(i.Has))).ToList();
-                foreach (var i in stories)
+                var stories = Ordered(issues.Where(which), w, options, released, paced);
+                while (stories.Count > 0)
                 {
+                    // Lanes in different parts of the tree conflict less: a new story goes first while no
+                    // lane builds in its areas and no story this pass took wears them, whatever its
+                    // milestone's pace; with none such, the first in order, so no machine waits for an area.
+                    var i = w.TakesNew ? stories.FirstOrDefault(s => !sea.Any(s.Has)) ?? stories[0] : stories[0];
+                    stories.Remove(i);
                     if (taken.Contains(i.Number) || Busy(i, flight, options) || SuiteRed(i, options)) continue;
                     // A release issue is its product's release job's: only its analysis takes it, whatever hangs from it.
                     var asks = ReleaseIssues.Is(i, options.ReleaseLabel);
@@ -192,6 +202,7 @@ public static class WorkerPlanner
                         continue;
                     }
                     taken.Add(i.Number);
+                    if (w.TakesNew) sea.UnionWith(Areas(i));
                     chores.AddRange(ChoresOf(w, "Starting", i));
                     var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.ReleaseOf(i) is not null);
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
@@ -256,9 +267,12 @@ public static class WorkerPlanner
 
     // A red main's or red suite's story first, whatever the worker; then oldest first, and a worker that starts new stories takes those of the
     // epics closest to done first. A release's stories go with the epics' from its first one, before any of theirs is done.
-    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options, ReleaseIssues released)
+    // `pace`, for the stories that are no bug, p1 or red: a worker that starts new stories, and the analyst, take
+    // first those of the milestone that needs the highest pace (MilestonePace), in that order inside each.
+    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options, ReleaseIssues released, MilestonePace? pace)
     {
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
+        if (pace is not null && (w.TakesNew || w.Kind == WorkKind.Analyze)) red = red.ThenBy(pace.Rank);
         return w.TakesNew
             ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.ReleaseOf(i) is null ? 0 : double.Epsilon)).ThenBy(i => i.Number).ToList()
             : red.ThenBy(i => i.Number).ToList();

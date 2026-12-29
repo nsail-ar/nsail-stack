@@ -602,7 +602,22 @@ the files it leaves.
     workers on their own, then every story worker over the p1 stories and a red main's
     (the red first, and past the WIP limit too), then over the rest; at the limit (`WipLimit`, none
     unless a machine sets one: it counts the whole board, not that machine's stories), its note names
-    the first story it holds; one job per story per pass. A keeper's (`On.Executed`) `MoveTo` is written
+    the first story it holds; one job per story per pass. Over the rest, a worker that starts stories
+    and the analyst take first those of the milestone that needs the highest pace: its stories not yet
+    landed over the days left to its date, today and the due day both counted (the day is the board's;
+    today is read in the zone of the Standup's schedule, else of the first worker by name that has one,
+    else UTC). A milestone counts while it is open and reads as a version not yet published, with the
+    stories it places — an epic's own stories, never the epic, a release issue or a suite's red. One
+    past its date goes before every other, the furthest past first; one with no date after the dated
+    ones; and a story no such milestone places after them all, the one of an epic nearly done too.
+    Inside one milestone, and among the stories of none, the builder takes the epic closest to done
+    first, then the lowest number, and the analyst the lowest number. With two such milestones or more
+    the plan's notes say the order in one line (`milestones by the pace they need: shop/v1.3 (5 left,
+    10 days), clinic/v2.0 (1 left, 3 days)`). Before that order a new story in an area (an `area:`
+    label) nobody builds goes first, whatever its milestone, and a story the pass takes makes its areas
+    built for the ones after it; with none left in a free area the next in order is taken, so no
+    machine waits for an area. A product's own label (`Harness:Products`, `Labels`) is no area: most
+    of its milestone's stories wear it. A keeper's (`On.Executed`) `MoveTo` is written
     only while the story's column is still the one the pass read: one a hand set since stays, the pass
     logs the dropped move, and the story gets no other chore that pass. A keeper whose filter asks for
     no open PR (`Pr: none`) reads an absence, so it takes a story In-Progress or in Review only when no job on any
