@@ -2235,6 +2235,7 @@ public sealed class HarnessLoop(
         {
             Gated = o.Repositories.Where(r => r.Label is not null && r.Gated).Select(r => r.Name).ToHashSet(StringComparer.Ordinal),
             WipLimit = o.WipLimit,
+            Zone = MilestonePace.ZoneOf(o),
             Links = named ? LinksOf(o) : new PlannerOptions().Links,
             OrphanGrace = TimeSpan.FromMinutes(o.OrphanGraceMinutes),
             UnrunnableDrivers = o.UnrunnableDrivers,

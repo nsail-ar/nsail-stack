@@ -50,7 +50,14 @@ sealed class Fixture
     readonly HashSet<int> _stamped = [];
     readonly Dictionary<int, string> _stampedTags = [];
     readonly Dictionary<int, Milestone> _wornAbove = [];
-    readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
+    DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    // When the board is read: said before anything that counts from it.
+    public Fixture At(DateTimeOffset now)
+    {
+        _now = now;
+        return this;
+    }
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
         int subs = 0, int[]? blockers = null, double parentPercent = -1, int parent = 0, bool milestone = false, double ownPercent = 0, int? blockersTotal = null,
@@ -74,10 +81,10 @@ sealed class Fixture
         return this;
     }
 
-    // An open milestone of the board, whatever wears it.
-    public Fixture Planned(string title)
+    // An open milestone of the board, whatever wears it; `due`: its date, as the board gives it.
+    public Fixture Planned(string title, DateTimeOffset? due = null)
     {
-        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title));
+        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title, Due: due));
         return this;
     }
 
