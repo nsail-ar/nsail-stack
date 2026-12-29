@@ -456,6 +456,36 @@ public sealed partial class ReleaseJob
         return new JobOutcome($"{needs}'s suite has no green from {from[..Math.Min(8, from.Length)]} on, where release #{n} asked for it — {p}'s cut waits for it", Idle: true);
     }
 
+    // A version is never published on a commit that carries another tag of the product, or is behind the product's
+    // newest: the workflow it presses publishes nothing there. Where main's head holds something new for the product
+    // since that tag, the check the cut needs is asked for on that head; where it holds nothing new, what the
+    // release would publish is out already, said once on the issue, which waits for a hand. Null: the commit is free.
+    async Task<JobOutcome?> AlreadyOut(ReleaseBrief release, string p, JobStep step, string cut, string head, string dir, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        var listed = await Shell.Run("git", ["tag", "--points-at", cut, "--list", $"{release.Prefix}v*"], dir, ct: ct, stdoutOnly: true);
+        var on = listed.ExitCode == 0 ? listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+        if (on.Contains(release.Tag)) return null;
+        var tag = on.FirstOrDefault();
+        if (tag is null)
+        {
+            var newest = await Shell.Run("git", ["tag", "--list", $"{release.Prefix}v*", "--sort=-v:refname"], dir, ct: ct, stdoutOnly: true);
+            var last = newest.ExitCode == 0 ? newest.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() : null;
+            if (last is null || (await Shell.Run("git", ["merge-base", "--is-ancestor", cut, $"{last}^{{commit}}"], dir, ct: ct)).ExitCode != 0) return null;
+            tag = last;
+        }
+        var at = cut[..Math.Min(8, cut.Length)];
+        var news = await Shell.Run("git", ["log", "-1", "--format=%h", $"{tag}..{head}", "--", .. await Paths(dir, step, ct)], dir, ct: ct, stdoutOnly: true);
+        if (cut == head || step.Worker.Needs is not { } needs || news.ExitCode != 0 || news.Output.Trim().Length == 0)
+        {
+            var why = $"`{at}` was already published as `{tag}`, and `{Repo.DefaultBranch}` holds nothing new for {p} since: this release would publish that same build under another number";
+            return await Refused(release, why, await ctx.Board.Comments(n, ct), await Repo.Login(ct));
+        }
+        var check = needs.ToLowerInvariant();
+        if (!ReleaseIssues.Asked(await Repo.Statuses(ct: ct), check)) await Repo.SetStatus(head, Markers.AskedContext(check), "success", $"release #{n} asks for {needs}'s suite", ct);
+        return new JobOutcome($"{needs}'s suite stands green at {at}, already published as {tag}: asked for at {head[..8]} — {p}'s cut waits for its green", Idle: true);
+    }
+
     // The product's open red story whose fix main's head does not hold yet, for a red found at `sha`: one with no
     // landing, one whose landing the head lacks, or one that landed before the red was found. Null with no open
     // red, or once the head holds a fix that commit lacked.

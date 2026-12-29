@@ -490,6 +490,8 @@ public partial class ReleaseIssueTests
         await rig.Run(Asked());
         var pressed = await rig.Run(Asked(8));
         await Out(rig, V13);
+        // The commit #7 published carries its tag: the next version is cut on one that holds something new.
+        await Lands(rig, 43);
 
         var outcome = await rig.Run(Asked(8));
 
@@ -522,18 +524,20 @@ public partial class ReleaseIssueTests
         Assert.Contains(head, Assert.Single(rig.Repo.Dispatched).Inputs);
     }
 
-    // A milestone whose other issues are all closed is a scope resolved, not an empty one.
+    // A milestone whose other issues are all closed is a scope resolved, not an empty one. The commit is one no tag
+    // of the product stands on.
     [FactOn("linux")]
     public async Task AVersionWhoseMilestonesIssuesAreAllClosedIsCutWithNothingNewUnderTheProductsPaths()
     {
         using var rig = await Rig();
-        var first = await rig.Head("main");
+        await rig.Write("docs/later.txt", "later");
+        var head = await rig.Commit("docs: later");
         rig.Board.Add(41, "a story that shipped in a preview", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: ["area:shop"]);
         Issue(rig, M13, scope: 41);
 
         await rig.Run(Asked());
 
-        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {first}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
     }
 
     [TheoryOn("linux")]
@@ -1250,6 +1254,49 @@ public partial class ReleaseIssueTests
             "open" => $"Shop's suite went red at {landed[..8]}, where Integration's suite stands green: release #7 waits for the fix of #90 on main",
             _ => $"the suite is already red at {landed[..8]} — waits for a new head",
         }, outcome.Summary);
+    }
+
+    // The commit the version would be cut at already carries another tag of the product: the workflow publishes
+    // nothing there. With something new for the product on main's head the check is asked for there; with nothing
+    // new, the release would publish a build that is out, said once, for a hand.
+    [TheoryOn("linux")]
+    [InlineData(false, "none")]
+    [InlineData(true, "shop")]
+    [InlineData(true, "docs")]
+    public async Task AVersionIsNotCutOnACommitThatAlreadyCarriesATagOfItsProduct(bool needs, string moved)
+    {
+        using var rig = await Rig();
+        var landed = await Lands(rig, 41);
+        await Shell.Git(rig.Seed, "push", "-q", "origin", $"{landed}:refs/tags/shop/v1.0.1");
+        var issue = Issue(rig, M13, scope: 41);
+        if (needs)
+        {
+            rig.Options.Workers["release"].Needs = "Integration";
+            rig.Repo.Marks.Add(new StatusMark(landed, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        }
+        var head = landed;
+        if (moved == "shop") head = await Lands(rig, 42);
+        if (moved == "docs")
+        {
+            await rig.Write("docs/later.txt", "later");
+            head = await rig.Commit("docs: later");
+        }
+
+        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+
+        Assert.Empty(rig.Repo.Dispatched);
+        if (moved == "shop")
+        {
+            Assert.Equal($"Integration's suite stands green at {landed[..8]}, already published as shop/v1.0.1: asked for at {head[..8]} — shop's cut waits for its green", outcome.Summary);
+            Assert.Equal(head, Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration")).Sha);
+            Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        }
+        else
+        {
+            Assert.Contains(Labels.Hand, issue.Labels);
+            Assert.Single(issue.Comments, c => c.Body.Contains($"`{landed[..8]}` was already published as `shop/v1.0.1`, and `main` holds nothing new for shop since", StringComparison.Ordinal));
+        }
     }
 
     // A preview names no story, so no commit holds its scope more than another: an old green of the check

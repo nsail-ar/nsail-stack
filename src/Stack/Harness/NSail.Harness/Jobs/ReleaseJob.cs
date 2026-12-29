@@ -150,6 +150,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             }
             at = said.Sha;
         }
+        if (_asked is { Version: not null } named && !Fix && await AlreadyOut(named, p, step, at ?? head, head, dir, ct) is { } already) return already;
         // The claim keeps the fleet's other harnesses off the cut while this one works, renewed while
         // the job lives (a wait for a build turn has no bound); the cut mark, written once the cut
         // reached a verdict, keeps the day. A cut that threw lets go of the claim and leaves the day

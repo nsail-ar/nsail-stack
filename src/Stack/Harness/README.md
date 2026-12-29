@@ -1043,7 +1043,11 @@ the files it leaves.
     told as `version` where the code host publishes; where that patch is the version asked, the cut is not
     numbered until that release publishes. The job says once on the
     issue, puts `hand` on it and cuts nothing when: the pair is one a person must fix (*The pair*, below); its
-    tag exists; the version is under the newest it is measured against (above); an older open issue of the
+    tag exists; the version is under the newest it is measured against (above); the commit it would be cut at
+    carries another tag of the product, or is behind the product's newest, and main's head holds nothing new
+    for the product since that tag — the workflow publishes nothing there, and the release would be that same
+    build under another number (with something new on main's head, the check the cut needs is asked for there
+    and the release waits for it); an older open issue of the
     product asks for the same version; it names a version and no issue wears its milestone nor blocks it — a
     milestone whose other issues are all closed is a scope resolved, and is cut —; or it is a fix of a line the
     repository has neither a branch nor a version of, or whose branch does not hold the line's newest version.
