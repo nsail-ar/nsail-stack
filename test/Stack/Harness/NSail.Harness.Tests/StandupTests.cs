@@ -467,6 +467,16 @@ public class StandupTests
         Assert.Equal(("sin fecha", (int?)null), StandupJob.Due(null, due, Art));
     }
 
+    // The code host keeps a date set through its API as midnight in UTC, which is the evening before west of it.
+    [Fact]
+    public void AMilestonesDateIsTheDayTheBoardKeepsWhateverTheMailsZone()
+    {
+        var due = new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero);
+        var now = new DateTimeOffset(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(("30/12, falta 1 día", 1), StandupJob.Due(due, now, Art));
+    }
+
     // The mail of a repository where no issue is a release: this text, and this HTML by its SHA-256.
     const string Plain = """
         Desde 03/12 09:00 hasta 04/12 09:00 (America/Argentina/Buenos_Aires).
