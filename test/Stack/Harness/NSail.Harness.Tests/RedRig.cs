@@ -320,7 +320,7 @@ sealed class RedRig : IDisposable
         public override async Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
             var pr = Open.Concat(Merged).Single(p => p.Number == number);
-            return new PullRequest(number, pr.Title, Open.Contains(pr), pr.Head, await HeadOf(remote, pr.Head) ?? "", false, Base: "main") { Merged = Merged.Contains(pr) };
+            return new PullRequest(number, pr.Title, Open.Contains(pr), pr.Head, await HeadOf(remote, pr.Head) ?? "", false, Bodies.GetValueOrDefault(number, ""), Base: "main") { Merged = Merged.Contains(pr) };
         }
 
         public new Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default, string? onto = null)
@@ -379,8 +379,15 @@ sealed class RedRig : IDisposable
             return await HeadOf(remote, branch) ?? "";
         }
 
+        // What a PR's description says, for the ones that say anything.
+        public Dictionary<int, string> Bodies { get; } = [];
+
+        // What happens on the code host when a status of this context is written.
+        public Action<string>? Marking { get; set; }
+
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
         {
+            Marking?.Invoke(context);
             Marks.Add(new StatusMark(sha, context, state == "success", DateTimeOffset.UtcNow));
             return Task.CompletedTask;
         }

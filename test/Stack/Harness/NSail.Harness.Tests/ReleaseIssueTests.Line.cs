@@ -37,6 +37,7 @@ public partial class ReleaseIssueTests
         await rig.Write($"shop/carried-{story}.txt", "fixed\n");
         var carry = await rig.Commit($"app#{story}: fix(shop): the price (#{90 + story})");
         rig.Repo.Merged.Add(new PrRef(90 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}-carry", DateTimeOffset.UtcNow, "acme/app", carry));
+        rig.Repo.Bodies[90 + story] = Markers.Carried([80 + story]);
         if (rig.Board.Cards.TryGetValue(story, out var card)) card.Stage = Stages.Merged;
         else rig.Board.Add(story, "the price", stage: Stages.Merged, labels: ["area:shop"]);
         return tip;
@@ -510,6 +511,52 @@ public partial class ReleaseIssueTests
         var word = Assert.Single(words, w => w.Marker == Markers.ReleaseLacks(6));
         Assert.Equal(8, word.Release);
         Assert.StartsWith("This release waits for #6, which is closed: its fix merged into `release/shop/1.2`", word.Text);
+    }
+
+    // A release that opens a line is cut from main: under its lock the code host is asked what main is owed, whatever
+    // this process saw of lines, and the release waits while a fix of an earlier line is not carried.
+    [TheoryOn("linux")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReleaseThatOpensALineAsksTheCodeHostWhatMainIsOwedBeforeItIsCut(bool waived)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 45);
+        rig.Board.Add(41, "a fix of 1.0", stage: Stages.Ready, labels: waived ? ["area:shop", Labels.NoCarry] : ["area:shop"]);
+        rig.Repo.Merged.Add(new PrRef(88, "app#41: fix(shop): the price", "story/app-41", DateTimeOffset.UtcNow.AddMinutes(-10), "acme/app", "abc", Line));
+        Issue(rig, "shop/v1.1", scope: 45);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(rig.Ctx.Repos.Lined);
+        Assert.Equal(waived, rig.Repo.Dispatched.Count == 1);
+        if (!waived) Assert.Equal("release #7 waits for #41: main lacks the fix of 1.0", outcome.Summary);
+    }
+
+    // A fix that enters an earlier line after the cut began is not in it: asked again right before the release leaves,
+    // nothing is published from that cut, the issue says so once and stays armed.
+    [FactOn("linux")]
+    public async Task AFixThatEntersAnEarlierLineWhileALaterVersionIsCutKeepsItFromPublishing()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 45);
+        rig.Board.Add(41, "a fix of 1.0", stage: Stages.Ready, labels: ["area:shop"]);
+        var issue = Issue(rig, "shop/v1.1", scope: 45);
+        rig.Repo.Marking = context =>
+        {
+            if (context.EndsWith("/held", StringComparison.Ordinal) && rig.Repo.Merged.All(pr => pr.Number != 88))
+            {
+                rig.Repo.Merged.Add(new PrRef(88, "app#41: fix(shop): the price", "story/app-41", DateTimeOffset.UtcNow, "acme/app", "abc", Line));
+            }
+        };
+
+        var outcome = await rig.Run(Asked());
+        await rig.Run(Asked());
+
+        Assert.StartsWith("release #7 is not published from this cut: #41 merged a fix into 1.0 since it began", outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Equal(Stages.InProgress, issue.Stage);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(41), StringComparison.Ordinal));
     }
 
     // A product that has a line's branch publishes by its release issues alone: the plan says so on every pass,

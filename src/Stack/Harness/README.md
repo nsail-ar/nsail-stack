@@ -1030,7 +1030,12 @@ the files it leaves.
     a fix whose line is there — `1.3.2` is still to be made while `1.4.0` is out. A release that opens a line
     is cut from the default branch, so it waits while a story owes that branch a fix merged into an earlier
     line's branch of the product (`release #N waits for #S: main lacks the fix of 1.3`): the story's carry
-    lands, or it wears `no-carry` (*A fix's stories*). While an open
+    lands, or it wears `no-carry` (*A fix's stories*). The job asks the code host the same under its lock, for
+    real and whatever this machine has seen of lines: before anything is cut, where it waits the same way, and
+    again right before the release leaves the machine — its publication, or the press of its workflow. A fix
+    that entered an earlier line since the cut began is not in it: nothing is published from that cut, the
+    issue says so once (`ReleaseOvertaken`, `harness:release-overtaken:<n>`) and stays armed, and once the
+    carry lands the release is cut again from the default branch, its suite run there. While an open
     milestone of a product names a version past its newest tag — its release issue filed or not — no automatic
     number — the day's cut's, a preview's, a
     red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is

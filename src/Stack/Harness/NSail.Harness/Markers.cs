@@ -389,6 +389,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:release-red:{red} -->";
     }
 
+    // On a release issue that opens a line: nothing was published from its cut, for the story whose fix entered an
+    // earlier line since the cut began. Said once per story.
+    public static string ReleaseOvertaken(int story)
+    {
+        return $"<!-- harness:release-overtaken:{story} -->";
+    }
+
     // On a release issue that opens a line: the closed story whose fix main lacks, said once per story.
     public static string ReleaseLacks(int story)
     {

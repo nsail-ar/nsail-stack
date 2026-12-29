@@ -315,6 +315,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             await w.WriteLineAsync(_unasked);
             return new JobOutcome($"suite green at {head[..8]} — {_unasked}");
         }
+        if (await Overtaken(ct) is { } overtaken) return overtaken;
         if (version is not null) return await Publish(p, product, version, head, dir, step, w, $"suite green at {head[..8]}", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"suite green at {head[..8]} — this machine cannot ship it and no workflow does: {unpublished}", Failed: true);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {unpublished}");

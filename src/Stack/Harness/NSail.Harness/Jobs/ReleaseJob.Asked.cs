@@ -105,9 +105,41 @@ public sealed partial class ReleaseJob
         {
             return new JobOutcome($"release #{n} waits for {string.Join(", ", waits)}", Idle: true);
         }
+        if (await Lacks(brief, ct) is { } lacks) return new JobOutcome($"release #{n} waits for #{lacks.Story}: main lacks the fix of {lacks.Line}", Idle: true);
         _asked = brief;
         _before = await LastRelease(p, brief.Prefix, dir, "HEAD", ct);
         return null;
+    }
+
+    // The story that owes the default branch a fix merged into an earlier line of the product, and that line, asked
+    // of the code host now, whatever line's work this process has seen (Carries.Debts): a release that opens a line
+    // is cut from the default branch, and would publish without that fix. One that wears `no-carry` owes nothing.
+    async Task<(int Story, string Line)?> Lacks(ReleaseBrief release, CancellationToken ct)
+    {
+        if (release.Version is not { } version || !ReleaseVersion.OpensLine(version)) return null;
+        var prefix = BranchPrefix(release.Product.ToLowerInvariant());
+        foreach (var (story, branch, _) in await Carries.Debts(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, ct))
+        {
+            if (!branch.StartsWith(prefix, StringComparison.Ordinal) || ReleaseVersion.Read(branch[prefix.Length..]) is not { } line || !ReleaseVersion.LineBefore(line, version)) continue;
+            if ((await ctx.Board.Labels(story, ct)).Contains(Labels.NoCarry)) continue;
+            return (story, ReleaseVersion.LineOf(line));
+        }
+        return null;
+    }
+
+    // Asked again right before the release leaves this machine: a fix that entered an earlier line since the cut
+    // began is not in what was cut. Nothing is published from it, said once on the issue, which stays armed: the
+    // plan holds it until the carry lands, and it is cut again from the default branch, its suite run there.
+    async Task<JobOutcome?> Overtaken(CancellationToken ct)
+    {
+        if (_asked is not { } release || await Lacks(release, ct) is not { } lacks) return null;
+        var n = release.Issue.Number;
+        var marker = Markers.ReleaseOvertaken(lacks.Story);
+        if (!await SaidOnIssue(n, marker, ct))
+        {
+            await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseOvertaken, ("story", lacks.Story), ("line", lacks.Line), ("default", Repo.DefaultBranch))} {ctx.Texts.Signature}\n{marker}");
+        }
+        return new JobOutcome($"release #{n} is not published from this cut: #{lacks.Story} merged a fix into {lacks.Line} since it began, and main lacks it — cut again from main once its carry lands");
     }
 
     // The release issue a red hangs from, for the job that takes the red on: the one of the product that

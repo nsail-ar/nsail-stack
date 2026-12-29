@@ -550,6 +550,7 @@ public sealed partial class ReleaseJob
     // was built at, or dispatched when this machine ships nothing.
     async Task<JobOutcome> CutBranch(string p, string product, string? version, string tip, string dir, JobStep step, TextWriter w, string summary, CancellationToken ct)
     {
+        if (await Overtaken(ct) is { } overtaken) return overtaken;
         _cut = true;
         if (version is not null) return await Publish(p, product, version, tip, dir, step, w, summary, ct);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry)}");
