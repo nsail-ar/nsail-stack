@@ -854,7 +854,9 @@ the files it leaves.
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`), born with `RedLabels` and the
   `area:` label of the `Products` entry of that name, which a later red adds when it lacks it, so QA
-  reads the red's product from it (a check no product names wears none). It is born in Analyze, and
+  reads the red's product from it (a check no product names wears none). The story is written before the
+  red verdict on the commit: a job that dies between the two leaves a head with no verdict, whose suite the
+  next job runs and reports again, never a red mark no story answers for. It is born in Analyze, and
   a later red sends a landed one back there: the analyst sorts each failed test (`Jobs/RedTriage.cs`)
   in its `triage.txt`, one line per test — `<test> obvious <the quoted sentence of the change that
   states the new value>` (the test is stale), `<test> complex <the culprit's sha>` (the test holds a

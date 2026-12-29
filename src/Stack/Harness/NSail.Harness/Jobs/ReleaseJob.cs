@@ -277,11 +277,13 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             var where = Fix ? $"`{_line}`'s tip" : check || step.Worker.Packages is not null ? "main's head" : $"main's head, on `{await OpenBranch(p, dir, w, ct)}`";
             var result = await Suite(product, null, dir, step, w, ct, version, keep: !Fix);
             var why = result.ExitCode == 0 ? "green" : result.TimedOut ? $"passed {step.Minutes} min" : "red";
-            if (!Fix) await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
             if (Fix && result.ExitCode != 0) return await RedOnLine(product, product, head, why, result, logPath, dir, ct);
-            if (result.ExitCode != 0)
+            // The red's story before its mark: a job that dies between the two leaves a head with no verdict, whose
+            // suite the next job runs and reports again — never a red mark no story answers for.
+            int? reported = result.ExitCode != 0 ? await ReportRed(product, head, where, why, result.Output, logPath, dir: dir, timedOut: result.TimedOut) : null;
+            if (!Fix) await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
+            if (reported is { } red)
             {
-                var red = await ReportRed(product, head, where, why, result.Output, logPath, dir: dir, timedOut: result.TimedOut);
                 var said = $"suite {why} at {head[..8]}";
                 await Hang(red, head, ct);
                 // A cut no workflow takes up has no last green to send: what it ships next is a green head.
@@ -367,9 +369,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
         var result = await Suite(product, null, dir, step, w, ct);
         var why = result.ExitCode == 0 ? "green" : result.TimedOut ? $"passed {step.Minutes} min" : "red";
+        // The red's story before its mark, as in a cut.
+        int? reported = result.ExitCode != 0 ? await ReportRed(product, head, "main's head, rehearsed", why, result.Output, logPath, dir: dir, timedOut: result.TimedOut) : null;
         await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on main, rehearsed on {ctx.Options.Machine}", ct);
-        if (result.ExitCode == 0) return new JobOutcome($"rehearsal: suite green at {head[..8]}");
-        var red = await ReportRed(product, head, "main's head, rehearsed", why, result.Output, logPath, dir: dir, timedOut: result.TimedOut);
+        if (reported is not { } red) return new JobOutcome($"rehearsal: suite green at {head[..8]}");
         return await Mend(p, product, red, step, slot, w, logPath, $"rehearsal: suite {why} at {head[..8]}", ct);
     }
 

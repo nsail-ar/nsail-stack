@@ -757,6 +757,35 @@ public partial class ReleaseIssueTests
         Assert.Empty(rig.Repo.Dispatched);
     }
 
+    // The job dies between the red and its story — here the board refuses the story: the head keeps no red mark with
+    // no story behind it, so the next job runs the suite there again and reports the red.
+    [FactOn("linux")]
+    public async Task ARedWhoseStoryWasNotFiledIsReportedByTheNextJob()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        var issue = Issue(rig, M13, scope: 41);
+        rig.Seats.Analyst = async (_, _) =>
+        {
+            var found = rig.Board.Cards.Single(c => c.Value.Title == ShopRed).Key;
+            await rig.Board.AddLabels(found, Labels.Stalled);
+            await rig.Board.Comment(found, $"A hand's.\n{Markers.HandHeld}");
+        };
+        rig.Board.CreatesLeft = 0;
+
+        var died = await Record.ExceptionAsync(() => rig.Run(Asked()));
+        var marked = rig.Repo.Marks.Any(m => m.Sha == broken && m.Context == Markers.SuiteContext("shop"));
+        rig.Board.CreatesLeft = null;
+        await rig.Run(Asked());
+
+        Assert.IsType<ProviderException>(died);
+        Assert.False(marked);
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title == ShopRed).Key;
+        Assert.Contains($"Its suite went red at `{broken[..8]}`: the red is #{red}", Said(issue));
+        Assert.Contains(rig.Repo.Marks, m => m.Sha == broken && m.Context == Markers.SuiteContext("shop") && !m.Ok);
+    }
+
     // The job that takes a release's red on from another's finds the issue by what was said on it.
     [FactOn("linux")]
     public async Task TheJobThatTakesItsRedOnPublishesItsVersion()
