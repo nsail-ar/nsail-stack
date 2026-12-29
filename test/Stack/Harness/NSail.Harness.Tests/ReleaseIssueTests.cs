@@ -1212,6 +1212,46 @@ public partial class ReleaseIssueTests
         Assert.Equal(head, Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration")).Sha);
     }
 
+    // The check stands green on a commit where the product's own suite went red: cut there again, the release would
+    // wait for a head that commit never becomes. With the red's fix on main's head the check is asked for there, now.
+    [TheoryOn("linux")]
+    [InlineData("fixed")]
+    [InlineData("open")]
+    [InlineData("still")]
+    public async Task AReleaseIsNotCutAgainWhereItsSuiteWentRedAndAsksItsCheckOnTheHeadThatHoldsTheFix(string red)
+    {
+        using var rig = await Rig();
+        var landed = await Lands(rig, 41);
+        Issue(rig, M13, scope: 41);
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(landed, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        rig.Repo.Marks.Add(new StatusMark(landed, Markers.SuiteContext("shop"), false, DateTimeOffset.UtcNow));
+        rig.Board.Add(90, "Regression red on main (Shop)", stage: red == "fixed" ? Stages.Merged : Stages.Analyze, labels: ["area:shop"]);
+        var head = landed;
+        if (red == "fixed")
+        {
+            await rig.Write("shop/90.txt", "fixed\n");
+            head = await rig.Land("app#90: fix: the price", 99, 90);
+        }
+        else if (red == "open")
+        {
+            await rig.Write("docs/later.txt", "later");
+            head = await rig.Commit("docs: later");
+        }
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Equal(red == "fixed" ? [head] : [], rig.Repo.Marks.Where(m => m.Context == Markers.AskedContext("integration")).Select(m => m.Sha));
+        Assert.Equal(red switch
+        {
+            "fixed" => $"Shop's suite went red at {landed[..8]}, where Integration's suite stands green: Integration asked for at {head[..8]}, which holds the red's fix — shop's cut waits for its green",
+            "open" => $"Shop's suite went red at {landed[..8]}, where Integration's suite stands green: release #7 waits for the fix of #90 on main",
+            _ => $"the suite is already red at {landed[..8]} — waits for a new head",
+        }, outcome.Summary);
+    }
+
     // A preview names no story, so no commit holds its scope more than another: an old green of the check
     // says nothing of what it would cut.
     [FactOn("linux")]

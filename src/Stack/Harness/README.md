@@ -1210,7 +1210,9 @@ the files it leaves.
     commit no older than the one it first asked at, which it says once on the issue. Else (an older green, a red
     behind the head) the job asks for the check on main's head (status `harness/suite/{check}/asked`), which
     makes the check due at once whatever its schedule, and the release waits for its green
-    (`release #N (title) waits for its Integration check: ...`); a red on main's head holds it until main moves. A machine that cannot ship
+    (`release #N (title) waits for its Integration check: ...`); a red on main's head holds it until main moves. A
+    commit where the product's own suite went red is never cut again, though the check stands green on it: the
+    release waits for the red's fix on main, then asks the check on the head that holds it, at once. A machine that cannot ship
     presses the workflow with `tested_sha` and, for a version, `version` (`1.3.0`). A cut that published or
     pressed its workflow leaves the product's cut mark, so the day's cut of that round cuts nothing again.
     A fix (third number above 0) is cut from its line's branch and never from main: at that branch's tip (the

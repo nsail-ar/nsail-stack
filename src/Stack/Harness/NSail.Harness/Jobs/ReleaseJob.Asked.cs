@@ -431,7 +431,21 @@ public sealed partial class ReleaseJob
         var check = needs.ToLowerInvariant();
         var scoped = release.Scope().Count > 0;
         var from = scoped ? null : await AskedFrom(n, ct);
-        if (said is not null && (said.Sha == head || said.Ok && (scoped ? await HoldsScope(release, dir, said.Sha, ct) : from is not null && await Holds(dir, said.Sha, from)))) return null;
+        if (said is not null && (said.Sha == head || said.Ok && (scoped ? await HoldsScope(release, dir, said.Sha, ct) : from is not null && await Holds(dir, said.Sha, from))))
+        {
+            if (said.Sha == head || !statuses.Any(m => m.Sha == said.Sha && !m.Pending && m.Context == Markers.SuiteContext(p))
+                || statuses.First(m => m.Sha == said.Sha && !m.Pending && m.Context == Markers.SuiteContext(p)).Ok) return null;
+            // The verdict stands on a commit where this product's own suite went red: cut there again, the release
+            // would wait for a head that commit never becomes. The check is asked for on main's head once that
+            // head holds the red's fix, whatever its schedule.
+            var at = said.Sha[..Math.Min(8, said.Sha.Length)];
+            if (await Unmended(release.Product, said.Sha, head, dir, ct) is { } red)
+            {
+                return new JobOutcome($"{release.Product}'s suite went red at {at}, where {needs}'s suite stands green: release #{n} waits for the fix of #{red} on {Repo.DefaultBranch}", Idle: true);
+            }
+            if (!ReleaseIssues.Asked(statuses, check)) await Repo.SetStatus(head, Markers.AskedContext(check), "success", $"release #{n} asks for {needs}'s suite", ct);
+            return new JobOutcome($"{release.Product}'s suite went red at {at}, where {needs}'s suite stands green: {needs} asked for at {head[..8]}, which holds the red's fix — {p}'s cut waits for its green", Idle: true);
+        }
         if (!ReleaseIssues.Asked(statuses, check)) await Repo.SetStatus(head, Markers.AskedContext(check), "success", $"release #{n} asks for {needs}'s suite", ct);
         if (scoped) return new JobOutcome($"{needs}'s suite has no verdict on a commit that holds release #{n}'s scope: asked for at {head[..8]} — {p}'s cut waits for its green", Idle: true);
         if (from is null)
@@ -440,6 +454,15 @@ public sealed partial class ReleaseJob
             await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseAsked, ("check", needs), ("sha", head[..Math.Min(8, head.Length)]))} {ctx.Texts.Signature}\n{Markers.ReleaseAsked(head)}");
         }
         return new JobOutcome($"{needs}'s suite has no green from {from[..Math.Min(8, from.Length)]} on, where release #{n} asked for it — {p}'s cut waits for it", Idle: true);
+    }
+
+    // The product's open red story whose fix main's head does not hold yet, for a red found at `sha`: one with no
+    // landing, one whose landing the head lacks, or one that landed before the red was found. Null with no open
+    // red, or once the head holds a fix that commit lacked.
+    async Task<int?> Unmended(string product, string sha, string head, string dir, CancellationToken ct)
+    {
+        if (await ctx.Board.FindOpen(HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product)), [], ct: ct) is not { } red) return null;
+        return await ctx.LandingOf(red, ct) is { } fix && await Holds(dir, head, fix.Sha) && !await Holds(dir, sha, fix.Sha) ? null : red;
     }
 
     // The commit a release with no scope asked its check at, as it said on the issue since it was last
