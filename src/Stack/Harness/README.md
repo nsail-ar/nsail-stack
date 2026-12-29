@@ -453,7 +453,8 @@ the files it leaves.
     `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
     rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick), or the
-    story's merge into a line's branch (`release/{product}/{X.Y}`: a patch holds that merge, and never its carry to main). A tenant
+    story's newest merge into a line's branch (`release/{product}/{X.Y}`: a patch holds that merge, and never its carry to main;
+    a story worked again merges there again, and a build, a cut or a line's tip that holds only its earlier merge does not hold its work). A tenant
     that names a header and says no build (a failed sign-in, no answer) is not live, and says why. Whether a story
     is live is read by the pass, not by a job (`LiveBuilds`): a pass that plans walks reads each tenant once, side
     by side, on a machine whose Test worker may run (the sign-in's variables are resolved there at most hourly), and

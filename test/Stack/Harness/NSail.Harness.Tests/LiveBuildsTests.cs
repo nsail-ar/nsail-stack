@@ -343,6 +343,30 @@ public sealed class LiveBuildsTests : IDisposable
         Assert.Equal(waits, read.Held.Contains(4));
     }
 
+    // Story 4, fixed on the line 1.1 and published as shop/v1.1.1, was worked again and merged there again: the build
+    // that holds only its earlier merge does not hold its work.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task AStoryWorkedAgainOnItsLineWaitsForTheBuildThatHoldsItsNewestMergeThere(bool again, bool waits)
+    {
+        var live = await Live();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1.1", "shop/v1.1.0");
+        var onLine = await Commit(seed, "four", "nsail#4 (#8)");
+        await Shell.Git(seed, "tag", "shop/v1.1.1");
+        _repo.Merged.Add(new PrRef(8, "nsail#4: four", "story/nsail-4", DateTimeOffset.UtcNow.AddHours(-2), "acme/app", onLine, "release/shop/1.1"));
+        if (again) _repo.Merged.Add(new PrRef(10, "nsail#4: four", "story/nsail-4", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", await Commit(seed, "again", "nsail#4, again (#10)"), "release/shop/1.1"));
+        await Shell.Git(seed, "checkout", "-q", "main");
+        _repo.Merges[4] = new Merge(await Commit(seed, "four", "nsail#4 (#9)"), DateTimeOffset.UtcNow);
+        await Shell.Git(seed, "push", "-q", "origin", "main", "release/shop/1.1", "--tags");
+        _tenants.Serve["shop.test"] = "1.1.1";
+
+        var read = await Pass(live, [Story(4, "area:shop")]);
+
+        Assert.Equal(waits, read.Held.Contains(4));
+    }
+
     // Two Test workers, each with its own product's sign-in: a tenant is asked with the one that walks it.
     [Fact]
     public async Task ATenantIsAskedWithTheSignInOfTheWorkerThatWalksIt()

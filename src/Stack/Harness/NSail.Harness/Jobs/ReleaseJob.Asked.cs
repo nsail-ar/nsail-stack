@@ -672,7 +672,8 @@ public sealed partial class ReleaseJob
                 continue;
             }
             var held = false;
-            foreach (var pr in merged.Where(pr => pr.MergeSha is not null && pr.Repo == Repo.Name && IsLineBranch(pr.Base)))
+            // The newest merge into a line is the story's work there: a story worked again is not held by its earlier one.
+            foreach (var pr in merged.Where(pr => pr.MergeSha is not null && pr.Repo == Repo.Name && IsLineBranch(pr.Base)).GroupBy(pr => pr.Base).Select(line => line.MaxBy(pr => pr.MergedAt)!))
             {
                 held |= await Holds(dir, tip, pr.MergeSha!);
             }

@@ -46,7 +46,7 @@ public class LandingTests
     }
 
     [Fact]
-    public async Task AStorysMergesOnLinesAreTheOnesIntoALinesBranchOldestFirst()
+    public async Task AStorysMergesOnLinesAreItsNewestIntoEachLinesBranchOldestFirst()
     {
         PrRef Onto(int number, string sha, string onto, int hours)
         {
@@ -54,13 +54,13 @@ public class LandingTests
         }
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
-            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([Onto(4, "later", "release/shop/1.3", 2), Onto(1, "onmain", "main", 0), Onto(2, "aday", "release/shop/20261222", 0), Onto(3, "first", "release/shop/1.3", 1)]),
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([Onto(4, "later", "release/shop/1.3", 2), Onto(1, "onmain", "main", 0), Onto(2, "aday", "release/shop/20261222", 0), Onto(3, "first", "release/shop/1.3", 1), Onto(5, "another", "release/shop/1.2", 1)]),
         });
         var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
 
         Assert.Empty(await repos.OnLines(1));
         repos.Lines();
-        Assert.Equal(["first", "later"], await repos.OnLines(1));
+        Assert.Equal(["another", "later"], await repos.OnLines(1));
     }
 
     // Each merge into a line is owed to main until something settles it: a carry merged onto main whose description
