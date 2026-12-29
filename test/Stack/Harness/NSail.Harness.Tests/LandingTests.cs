@@ -54,13 +54,33 @@ public class LandingTests
         }
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
+            ["get_DefaultBranch"] = _ => "main",
             ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([Onto(4, "later", "release/shop/1.3", 2), Onto(1, "onmain", "main", 0), Onto(2, "aday", "release/shop/20261222", 0), Onto(3, "first", "release/shop/1.3", 1), Onto(5, "another", "release/shop/1.2", 1)]),
         });
         var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
 
-        Assert.Empty(await repos.OnLines(1));
+        var names = new StoryNames("app", ["story"]);
+        Assert.Empty(await repos.OnLines(1, names));
         repos.Lines();
-        Assert.Equal(["another", "later"], await repos.OnLines(1));
+        Assert.Equal(["another", "later"], await repos.OnLines(1, names));
+    }
+
+    // A story worked again on main after its merge into a line: what holds that merge alone does not hold its work.
+    // Its carry is a merge onto main too, and is no new work.
+    [Theory]
+    [InlineData("story/app-1-carry", "online")]
+    [InlineData("story/app-1", "")]
+    public async Task AStoryWorkedAgainOnMainIsNotHeldByItsEarlierMergeIntoALine(string head, string held)
+    {
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_DefaultBranch"] = _ => "main",
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([new PrRef(1, "t", "story/app-1", Merged, "acme/app", "online", "release/shop/1.3"), new PrRef(2, "t", head, Merged.AddHours(1), "acme/app", "onmain", "main")]),
+        });
+        var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
+        repos.Lines();
+
+        Assert.Equal(held.Split(' ', StringSplitOptions.RemoveEmptyEntries), await repos.OnLines(1, new StoryNames("app", ["story"])));
     }
 
     // Each merge into a line is owed to main until something settles it: a carry merged onto main whose description

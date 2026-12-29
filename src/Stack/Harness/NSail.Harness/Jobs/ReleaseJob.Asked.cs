@@ -587,7 +587,7 @@ public sealed partial class ReleaseJob
         foreach (var story in release.Scope().Order())
         {
             if (release.Stories.FirstOrDefault(s => s.Number == story) is not { SubIssues: 0 } open || !Stages.Landed.Contains(open.Stage) || open.Has(release.Label)) continue;
-            if (await ctx.LandingOf(story, ct) is not null || (await ctx.Repos.OnLines(story, ct)).Count > 0 || await ctx.Repos.AwaitsPin(story, ct)) continue;
+            if (await ctx.LandingOf(story, ct) is not null || (await ctx.Repos.OnLines(story, ctx.Names, ct)).Count > 0 || await ctx.Repos.AwaitsPin(story, ct)) continue;
             return story;
         }
         return null;
@@ -816,10 +816,11 @@ public sealed partial class ReleaseJob
                 continue;
             }
             var held = false;
-            // The newest merge into a line is the story's work there: a story worked again is not held by its earlier one.
-            foreach (var pr in merged.Where(pr => pr.MergeSha is not null && pr.Repo == Repo.Name && IsLineBranch(pr.Base)).GroupBy(pr => pr.Base).Select(line => line.MaxBy(pr => pr.MergedAt)!))
+            // The newest merge into a line is the story's work there: a story worked again is not held by its earlier
+            // one, nor by any where it was worked again on the default branch since.
+            foreach (var merge in await ctx.Repos.OnLines(story, ctx.Names, ct))
             {
-                held |= await Holds(dir, tip, pr.MergeSha!);
+                held |= await Holds(dir, tip, merge);
             }
             if (held) continue;
             var where = merged.Select(pr => pr.Repo != Repo.Name ? pr.Repo : $"`{(pr.OntoDefault(Repo.DefaultBranch) ? Repo.DefaultBranch : pr.Base)}`").Distinct();
@@ -833,7 +834,7 @@ public sealed partial class ReleaseJob
     // landing on the default branch.
     async Task<bool> ShipsIn(int story, string sha, string dir, CancellationToken ct)
     {
-        foreach (var merge in await ctx.Repos.OnLines(story, ct))
+        foreach (var merge in await ctx.Repos.OnLines(story, ctx.Names, ct))
         {
             if (await Holds(dir, sha, merge)) return true;
         }

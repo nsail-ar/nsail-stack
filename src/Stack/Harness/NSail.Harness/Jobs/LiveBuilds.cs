@@ -181,7 +181,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
     {
         if (_landings.TryGetValue(story.Number, out var known) && known.Touched == story.TouchedAt && known.Cut == lastCut) return (known.Merge, known.Lines);
         var merge = (await ctx.LandingOf(story.Number, ct))?.Sha;
-        var lines = await ctx.Repos.OnLines(story.Number, ct);
+        var lines = await ctx.Repos.OnLines(story.Number, ctx.Names, ct);
         _landings[story.Number] = (story.TouchedAt, lastCut, merge, lines);
         return (merge, lines);
     }

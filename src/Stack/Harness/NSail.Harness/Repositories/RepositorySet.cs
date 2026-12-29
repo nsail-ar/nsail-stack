@@ -119,11 +119,15 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
 
     // The story's newest merge into each line's branch of the default repository (ReleaseJob.LineBranch), oldest
     // first: its work as that line's patches hold it. A story worked again merges there again, and what holds only
-    // an earlier merge does not hold its work. The default branch holds it as another commit, the carry's.
-    public async Task<IReadOnlyList<string>> OnLines(int story, CancellationToken ct = default)
+    // an earlier merge does not hold its work. The default branch holds it as another commit, the carry's. A story
+    // worked again on the default branch — a merge there that is no carry — after a merge into a line is not held
+    // by that one either: none older than it is given.
+    public async Task<IReadOnlyList<string>> OnLines(int story, StoryNames names, CancellationToken ct = default)
     {
         if (!Lined) return [];
-        return [.. (await Default.PrsOf(story, "merged", ct)).Where(pr => pr.MergeSha is not null && Jobs.ReleaseJob.IsLineBranch(pr.Base))
+        var merged = (await Default.PrsOf(story, "merged", ct)).Where(pr => pr.MergeSha is not null).ToList();
+        var again = merged.Where(pr => pr.OntoDefault(Default.DefaultBranch) && !names.IsCarry(pr.Head)).Max(pr => pr.MergedAt);
+        return [.. merged.Where(pr => Jobs.ReleaseJob.IsLineBranch(pr.Base) && !(pr.MergedAt < again))
             .GroupBy(pr => pr.Base).Select(line => line.MaxBy(pr => pr.MergedAt)!).OrderBy(pr => pr.MergedAt).Select(pr => pr.MergeSha!)];
     }
 

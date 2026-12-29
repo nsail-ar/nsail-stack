@@ -619,6 +619,25 @@ public partial class ReleaseIssueTests
         Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(41), StringComparison.Ordinal));
     }
 
+    // A story of a fix worked again on main since its merge into the line: the line's tip holds the earlier merge and
+    // not that work, so the fix is not cut over it.
+    [FactOn("linux")]
+    public async Task AFixIsNotCutOverAStoryWorkedAgainOnMainSinceItsMergeIntoTheLine()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        await FixedOnTheLine(rig, 41);
+        await rig.Write("shop/again.txt", "again\n");
+        await rig.Land("app#41: fix(shop): the price, again", 99, 41);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
+
+        await rig.Run(Asked());
+
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Contains($"`{Line}` does not hold the work of #41 (merged: `{Line}`, `main`)", Said(issue));
+    }
+
     // A fix of 1.0 merged into its line and carried to the default branch by a commit of `branch`: nothing is owed.
     static async Task<string> Carried(RedRig rig, string branch = "main")
     {

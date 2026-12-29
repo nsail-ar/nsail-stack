@@ -454,7 +454,8 @@ the files it leaves.
     rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick), or the
     story's newest merge into a line's branch (`release/{product}/{X.Y}`: a patch holds that merge, and never its carry to main;
-    a story worked again merges there again, and a build, a cut or a line's tip that holds only its earlier merge does not hold its work). A tenant
+    a story worked again merges there again, and a build, a cut or a line's tip that holds only its earlier merge does not hold its work;
+    nor does one that holds its merge into a line where the story was worked again on main since — a merge there that is no carry). A tenant
     that names a header and says no build (a failed sign-in, no answer) is not live, and says why. Whether a story
     is live is read by the pass, not by a job (`LiveBuilds`): a pass that plans walks reads each tenant once, side
     by side, on a machine whose Test worker may run (the sign-in's variables are resolved there at most hourly), and
@@ -1267,7 +1268,7 @@ the files it leaves.
     not hold: a red's fix merged on main is shipped by a release published since only if that release is cut
     from main, or its tag holds the fix. Before anything runs the cut reads
     the stories of its scope, open and closed: one whose work merged and is in no merge into a line's branch the
-    tip holds — built on main before it took the milestone, or in another repository — stops it, said on the issue with
+    tip holds — built on main before it took the milestone, worked again on main since its merge into the line, or in another repository — stops it, said on the issue with
     the story and where its work merged, `hand`; a fix is never published without a story its milestone still holds. A story
     that ended with no PR is read the same way: the tip holds the commits its analysis named, or the story is named and
     the cut stops — this release's own red a hand resolved aside, which the suite judges. An analysis ends such a story
