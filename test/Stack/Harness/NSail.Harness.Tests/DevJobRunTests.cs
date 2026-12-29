@@ -141,6 +141,12 @@ public partial class DevJobRunTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public Task Retarget(int pr, string onto, CancellationToken ct = default)
+        {
+            Bases[pr] = onto;
+            return Task.CompletedTask;
+        }
+
         public Task<IReadOnlyList<int>> PrsFrom(string branch, CancellationToken ct = default)
         {
             return Task.FromResult<IReadOnlyList<int>>([.. Open.Concat(Merged).Concat(Shut).Where(p => p.Head == branch).Select(p => p.Number)]);

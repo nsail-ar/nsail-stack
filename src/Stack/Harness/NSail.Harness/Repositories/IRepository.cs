@@ -40,6 +40,9 @@ public interface IRepository
 
     Task ClosePr(int pr, string why, CancellationToken ct = default);
 
+    // Makes an open PR merge into another branch.
+    Task Retarget(int pr, string onto, CancellationToken ct = default);
+
     // The number of every PR ever opened from this branch of the repository, whatever became of it.
     Task<IReadOnlyList<int>> PrsFrom(string branch, CancellationToken ct = default);
 

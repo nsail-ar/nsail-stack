@@ -28,7 +28,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var bumps = new List<PinBump>();
         var main = await home.Head(home.DefaultBranch, ct);
         var unlinked = new List<UnlinkedPr>();
-        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, unlinked: unlinked));
+        var orphans = new List<(int Pr, string Repository)>();
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, unlinked: unlinked, orphans: orphans));
         // Before the releases: the stamp of a tag is opened after the tag publishes, so a milestone in this
         // list is never newer than the releases it is read against.
         var milestones = await ReadMilestones(ct);
@@ -49,6 +50,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             LockHolders = await locks.Holders(ct),
             MainSha = main,
             Bumps = bumps,
+            PinOrphans = orphans,
             Unlinked = unlinked,
             MergedStories = owesUnread ? new HashSet<int>() : await ReadMerged(issues, prs, flight, owes, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
@@ -805,7 +807,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // where the gate judges. Any other PR of the crew that names no story goes to
     // unlinked. Only, when given, is the one story whose PRs are read.
     internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, int? only = null,
-        List<UnlinkedPr>? unlinked = null)
+        List<UnlinkedPr>? unlinked = null, List<(int Pr, string Repository)>? orphans = null)
     {
         var home = repo == repos.Default;
         var gated = options.Gate && repos.Gates(repo.Name);
@@ -815,6 +817,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         // A gated head's `waits` is of its own repository's main.
         string? gatedOn = null;
         var open = await repo.OpenPrs(ct);
+        if (home && orphans is not null)
+        {
+            orphans.AddRange(open.Where(o => o.Base.Length > 0 && IsCrews(o, repo) && repos.BumpOf(o.Base) is not null && open.All(p => p.Head != o.Base))
+                .Select(o => (o.Number, repos.BumpOf(o.Base)!.Value.Repository)));
+        }
         foreach (var gone in FailureByPr.Keys.Where(k => k.Repo == repo.Name && open.All(p => p.Number != k.Pr)))
         {
             FailureByPr.TryRemove(gone, out _);
@@ -837,6 +844,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                     bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Jobs.PinBumps.Standing(options, Markers.GateAt(said, pr.Sha, main), said, pr.Sha), pr.Ci == CiState.Conflict, waits, released)
                     {
                         Repository = bump.Repository,
+                        Based = open.Any(o => o.Base == pr.Head),
                         Held = Markers.PinHeldAt(said, pr.Sha),
                         HeldSince = Markers.PinHeldSince(said),
                     });

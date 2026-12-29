@@ -127,6 +127,10 @@ public sealed record BoardSnapshot(
     // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
     public IReadOnlyList<PinBump> Bumps { get; init; } = [];
 
+    // The crew's open PRs of the default repository that merge into the branch of a pin PR no longer open, each
+    // with the pinned repository (SnapshotReader.ReadPrs).
+    public IReadOnlyList<(int Pr, string Repository)> PinOrphans { get; init; } = [];
+
     // The open PRs of the crew that name no story and are no pin's (SnapshotReader.ReadPrs).
     public IReadOnlyList<UnlinkedPr> Unlinked { get; init; } = [];
 

@@ -276,11 +276,14 @@ jobs:
       # that passes opens the bump as a PR, `stack/v<version>`, never a push to main: the monorepo's
       # Harness gates it like any PR, lands it green with no read, and sends a red to the story that
       # owns the adaptation the same way. Only forward: a slower run, a newer bump already open, or a
-      # PR that moved the pin already, is left alone; an older bump still open is closed - unless the
-      # Harness is running its suites: that run takes hours and holds the lock `pin-<pr>`, a ref of
-      # the monorepo, and no release ends it. Nothing is offered then, and the Harness offers the
-      # newest version once that verdict is in. A bump that only waits, for its window or on its red
-      # tests, is superseded.
+      # PR that moved the pin already, is left alone; an older bump still open is closed - unless it
+      # is under a verdict of the Harness, which the comments of its PR and the monorepo's refs say.
+      # Its suites are running: that run takes hours and holds the lock `pin-<pr>`, a ref. Its head
+      # stands green (`harness:gate:whole:<sha>`, no lapse after it): it lands by itself. Or it was
+      # held on its red tests (`harness:pin:held:`): a story is built on its branch, and closing it
+      # here would delete that branch under the story's PR. Nothing is offered then, and the Harness,
+      # which reads the story, offers the newest version when that bump is settled. A bump that only
+      # waits for its window is superseded.
       - name: Bump the monorepo
         env:
           VERSION: ${{ needs.build.outputs.released }}
@@ -349,6 +352,14 @@ jobs:
             [ -n "$number" ] && [ "$version" != "$VERSION" ] || continue
             if grep -qx "$number" <<< "$TESTING"; then
               echo "the bump to $version (#$number) is under test - nothing is offered until its verdict is in"; exit 0
+            fi
+            SAID=$(gh api "repos/nsail-ar/nsail/issues/$number/comments" --paginate --jq '.[].body')
+            if grep -q '<!-- harness:pin:held:' <<< "$SAID"; then
+              echo "the bump to $version (#$number) was held on its red tests - the Harness offers the newest version when its story is settled"; exit 0
+            fi
+            HEAD=$(gh pr view "$number" -R nsail-ar/nsail --json headRefOid --jq .headRefOid)
+            if [ "$(grep -o "harness:gate:\(whole\|lapsed\):$HEAD" <<< "$SAID" | tail -1 | cut -d: -f3)" = whole ]; then
+              echo "the bump to $version (#$number) stands green - it lands by itself, and the Harness offers the newest version after it"; exit 0
             fi
           done <<< "$OPEN"
           if ! grep -q " $VERSION\$" <<< "$OPEN"; then

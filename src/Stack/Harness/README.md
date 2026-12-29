@@ -165,16 +165,21 @@ the files it leaves.
     One main has caught up with, or that no longer merges with it, is closed. Main never takes a pin its
     gate found red.
     A release of the pinned repository opens its pin's PR and closes an older open one in its favour
-    (`Texts:PinSuperseded`) — unless that one's whole run is under way, its lock `pin-<pr>` held: the release then
-    opens nothing and its log says so, because a run that takes hours would never reach its verdict under a
-    repository that releases more often. An older one that only waits, for its window or held on its red tests,
-    is superseded. Each pass offers what those releases did not (`PinOffers.Keep`, one machine at a time under the
-    lock `pins`): the pinned repository's newest version (its newest tag named like the pin's `Ref`), past main's
-    pin, when no pin PR is open or each open one is held; and, over an open one under test or not, the version that
-    holds a lit andon's fix the open one lacks, its PR naming that story. A pass offers a version once: one that
-    ever had a PR, whatever became of it — landed, closed red on its build, closed by a person — is not offered
-    again and the pin waits for the next release. The newest version is asked for when the open pin PRs change,
-    not on every pass. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
+    (`Texts:PinSuperseded`) — unless that one is under a verdict (`PinOffers.Stands`): its whole run is under way, its
+    lock `pin-<pr>` held, since a run that takes hours would never reach its verdict under a repository that
+    releases more often; its head stands green, and lands by itself; or its red tests went to a story, at this
+    head or an earlier one, whose work is on the pin's branch. The release then opens nothing and its log says
+    so. An older one that only waits for its window is superseded. Each pass offers what those releases did not
+    (`PinOffers.Keep`, one machine at a time under the lock `pins`): the pinned repository's newest version (its
+    newest tag named like the pin's `Ref`), past main's pin, when no pin PR is open, or each open one is held and
+    nobody builds its story — the story is being built while a job holds it, it stands in In-Progress or Review
+    with no `blocked`, `ruling` or `stalled` and no open blocker, or a PR is open onto the pin's branch; and, over
+    any open one, the version that holds a lit andon's fix the open one lacks, its PR naming that story. A PR open
+    onto the branch of a pin PR that is gone would land where nothing lands from: a pass moves it onto the newest
+    open pin's (`PinOffers.Keep`), so the next round, review and gate of it are of that pin. A pass offers a version once: one that ever had a
+    PR, whatever became of it — landed, closed red on its build, closed by a person — is not offered again and
+    the pin waits for the next release. The newest version is asked for once when the last pin PR is gone, on
+    every pass while a held pin waits with nobody on its story, and never while that story is being built. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
     and lands in: every pin moves every project, so each landing lapses every green of the default
     repository. Outside it the PR waits, and with it the stories that wait for the pin; one whose released
     story is a lit andon's fix goes at once.
@@ -452,7 +457,7 @@ the files it leaves.
     `TagPrefix` the tags' prefix (by default `{product}/`; empty tags the version alone). A cut of another repository
     whose `Pin` has a `Branch` opens the PR that moves the default repository's pin to its tag (`HarnessTexts.PinPr`,
     with `PinStory` naming the `{key}#{n}` of the released commit's subject, the story `PinBumps` reads),
-    once, and closes an older open one in its favour (`PinSuperseded`) unless that one is under test (`PinOffers`); it lights no andon. A Test walks one story with its seat in a fresh browser
+    once, and closes an older open one in its favour (`PinSuperseded`) unless that one is under a verdict (`PinOffers.Stands`); it lights no andon. A Test walks one story with its seat in a fresh browser
     (its `Mcp` servers; `Tools` adds what the walker may call): the harness lays down the story, its
     PRs, and which build each of `Products` runs — the build its tenant serves, the tag `Live.Tag` plus the value
     of its `Live.Header` on `Live.Url` (the tenant's own address when it names none) — or the commit itself when the

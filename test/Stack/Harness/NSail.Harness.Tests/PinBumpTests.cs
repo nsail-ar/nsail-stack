@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Board;
 using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
@@ -886,6 +887,20 @@ public partial class PinBumpTests
 
         public List<string> Left { get; } = [];
 
+        // The head the code host holds for an open PR, when it is not the one the pass read.
+        public Dictionary<int, string> Heads { get; } = [];
+
+        public override Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<OpenPr>>([.. Open.Select(p => new OpenPr(p.Number, p.Title, p.Head, Heads.GetValueOrDefault(p.Number, Sha), CiState.Pending, Name, "",
+                HeadRepo: "acme/app", Base: Bases.GetValueOrDefault(p.Number, "")))]);
+        }
+
+        public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Where(n => n.Pr == pr).Select(n => new PrNote(DateTimeOffset.UtcNow, n.Body, "harness"))]);
+        }
+
         public new Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
         {
             return Task.FromResult<IReadOnlyList<string>>([.. Left.Where(b => b.StartsWith(prefix, StringComparison.Ordinal))]);
@@ -893,9 +908,11 @@ public partial class PinBumpTests
     }
 
     // The pinned repository as a pass asks it: its newest tag, counted, and which tag holds which commit.
-    sealed class Released(string? newest) : DevJobRunTests.FileRepository("unused"), IRepository
+    internal sealed class Released(string? newest) : DevJobRunTests.FileRepository("unused"), IRepository
     {
         public override string Name => "acme/stack";
+
+        public string? Tagged { get; set; } = newest;
 
         public int Asked { get; private set; }
 
@@ -904,7 +921,7 @@ public partial class PinBumpTests
         public new Task<string?> NewestTag(string prefix, CancellationToken ct = default)
         {
             Asked++;
-            return Task.FromResult(newest);
+            return Task.FromResult(Tagged);
         }
 
         public new Task<bool> Holds(string reference, string sha, CancellationToken ct = default)
@@ -928,9 +945,29 @@ public partial class PinBumpTests
         return [new PinBump(Pr, Sha, Version, null) { Repository = "acme/stack", Held = held }];
     }
 
-    static Task Keep(RepositorySet repos, IReadOnlyList<PinBump> open, HashSet<string> asked, IStoryLock? locks = null, params int[] lit)
+    static Task Keep(RepositorySet repos, IReadOnlyList<PinBump> open, HashSet<string> asked, IStoryLock? locks = null, int[]? lit = null, params Issue[] issues)
     {
-        return PinOffers.Keep(repos, locks ?? new PinLocks(), Box, open, lit.ToHashSet(), asked, new HarnessTexts(), "nsail", Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
+        return Keep(repos, open, [], asked, locks, lit, issues);
+    }
+
+    static Task Keep(RepositorySet repos, IReadOnlyList<PinBump> open, (int Pr, string Repository)[] orphans, HashSet<string> asked, IStoryLock? locks = null, int[]? lit = null, params Issue[] issues)
+    {
+        return PinOffers.Keep(repos, locks ?? new PinLocks(), Box, open, orphans, issues, (lit ?? []).ToHashSet(), asked, new HarnessTexts(), "nsail", Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            CancellationToken.None);
+    }
+
+    // What a release asks of an older open pin PR, on a machine holding these locks.
+    static Func<OpenPr, Task<string?>> AsARelease(RepositorySet repos, IStoryLock? locks = null, Action<HarnessOptions>? fleet = null)
+    {
+        var options = Options();
+        fleet?.Invoke(options);
+        var ctx = new JobContext(new MemoryBoard(), repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1)) { Locks = locks };
+        return pr => PinOffers.Stands(ctx, pr, CancellationToken.None);
+    }
+
+    static Issue Story(int n, string stage, int[]? blockers = null, params string[] labels)
+    {
+        return new Issue(n, TestsRedTitle, labels.ToHashSet(), stage, 0, blockers ?? [], -1, true, 0, 0);
     }
 
     // A release that finds an older pin's whole run under way — the lock its gate holds — opens nothing and ends
@@ -940,22 +977,49 @@ public partial class PinBumpTests
     {
         var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
 
-        var offer = await PinOffers.Open(repos, stack, "0.1.1660", null, new PinLocks(PinOffers.LockOf(Pr)), new HarnessTexts(), "nsail", CancellationToken.None);
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", null, AsARelease(repos, new PinLocks(PinOffers.LockOf(Pr))), new HarnessTexts(), "nsail", CancellationToken.None);
 
         Assert.Null(offer.Pr);
-        Assert.Equal($"pin PR #{Pr} (to {Version}) is under test: no PR for 0.1.1660 — the newest version is offered once its verdict is in", offer.Said);
+        Assert.Equal($"pin PR #{Pr} (to {Version}) is under test: no PR for 0.1.1660", offer.Said);
         Assert.Empty(home.Committed);
         Assert.Empty(home.Opened);
         Assert.Empty(home.Closed);
     }
 
-    // One that only waits, with no run of its own — outside its window, or held on its red tests — is superseded.
-    [Fact]
-    public async Task ANewerReleaseSupersedesAPinThatWaitsWithNoRun()
+    // Nor over one a story was sent to on its red tests, at this head or an earlier one — the story's work is on
+    // its branch — nor over one whose head stands green, which lands by itself.
+    [Theory]
+    [InlineData("held", "was held on its red tests, a story's to settle")]
+    [InlineData("held before", "was held on its red tests, a story's to settle")]
+    [InlineData("green", "stands green")]
+    public async Task ANewerReleaseLeavesAPinUnderAVerdict(string state, string why)
     {
         var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
+        home.Said.Add((Pr, state switch
+        {
+            "held" => $"held\n{Markers.PinHeld(Sha, 77, DateTimeOffset.UtcNow)}",
+            "held before" => $"held\n{Markers.PinHeld("0b0b0b0b0b0b0b0b", 77, DateTimeOffset.UtcNow)}",
+            _ => $"**Gate (harness), green**\n{Markers.Gate(true, Sha, Main)}\n{Markers.GateWhole(Sha)}",
+        }));
 
-        var offer = await PinOffers.Open(repos, stack, "0.1.1660", 12, new PinLocks("pin-9", "release-shop"), new HarnessTexts(), "nsail", CancellationToken.None);
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", null, AsARelease(repos, new PinLocks(), Fleet()), new HarnessTexts(), "nsail", CancellationToken.None);
+
+        Assert.Equal($"pin PR #{Pr} (to {Version}) {why}: no PR for 0.1.1660", offer.Said);
+        Assert.Empty(home.Opened);
+        Assert.Empty(home.Closed);
+    }
+
+    // One that only waits for its window, with no verdict — a green that ran less than the fleet's suites is
+    // none — is superseded.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANewerReleaseSupersedesAPinThatOnlyWaits(bool thin)
+    {
+        var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
+        if (thin) home.Said.Add((Pr, $"**Gate (harness), green**\n{Markers.Gate(true, Sha, Main)}"));
+
+        var offer = await PinOffers.Open(repos, stack, "0.1.1660", 12, AsARelease(repos, new PinLocks("pin-9", "release-shop"), Fleet()), new HarnessTexts(), "nsail", CancellationToken.None);
 
         Assert.Equal(101, offer.Pr);
         Assert.Equal("opened PR #101: the pin from 0.1.1650 to 0.1.1660", offer.Said);
@@ -971,7 +1035,7 @@ public partial class PinBumpTests
     {
         var (repos, home, stack) = Offering("0.1.1650", null, open: Pr);
 
-        var offer = await PinOffers.Open(repos, stack, "0.1.1652", null, new PinLocks(), new HarnessTexts(), "nsail", CancellationToken.None);
+        var offer = await PinOffers.Open(repos, stack, "0.1.1652", null, AsARelease(repos), new HarnessTexts(), "nsail", CancellationToken.None);
 
         Assert.Equal($"pin PR #{Pr} (to {Version}) is open: no PR for 0.1.1652", offer.Said);
         Assert.Empty(home.Opened);
@@ -986,7 +1050,7 @@ public partial class PinBumpTests
         stack.Merges[50] = new Merge("f1f1f1f1", DateTimeOffset.UtcNow.AddHours(-1));
         stack.Holding.Add(("v0.1.1660", "f1f1f1f1"));
 
-        await Keep(repos, [], new HashSet<string>(), null, 49, 50);
+        await Keep(repos, [], new HashSet<string>(), null, [49, 50]);
 
         Assert.Contains("Story: nsail#50.", Assert.Single(home.Opened).Body);
     }
@@ -1031,22 +1095,122 @@ public partial class PinBumpTests
         Assert.Equal(1, stack.Asked);
     }
 
-    // A pin held on its red tests waits for a newer version: the one the releases did not offer while it was under
-    // test is offered then, in its place, and with none newer the held pin stays, asked after once.
-    [Theory]
-    [InlineData("v0.1.1660", true)]
-    [InlineData("v0.1.1655", false)]
-    public async Task AHeldPinIsSupersededByTheNewestVersion(string newest, bool superseded)
+    // A pin held on its red tests, its story built by nobody, waits for a newer version: the one the releases did
+    // not offer is offered in its place, once, and the newest is asked for on every pass, a release that finds a
+    // held pin offering nothing.
+    [Fact]
+    public async Task AHeldPinNobodyBuildsIsSupersededByANewerVersionWheneverItComes()
     {
-        var (repos, home, stack) = Offering("0.1.1650", newest, open: Pr);
+        var (repos, home, stack) = Offering("0.1.1650", $"v{Version}", open: Pr);
         var asked = new HashSet<string>();
 
         await Keep(repos, OpenPin(held: 77), asked);
         await Keep(repos, OpenPin(held: 77), asked);
 
-        Assert.Equal(1, stack.Asked);
-        Assert.Equal(superseded ? ["stack/v0.1.1660"] : [], home.Opened.Select(o => o.Branch));
-        Assert.Equal(superseded ? [Pr] : [], home.Closed.Select(c => c.Pr));
+        Assert.Equal(2, stack.Asked);
+        Assert.Empty(home.Opened);
+
+        stack.Tagged = "v0.1.1660";
+        await Keep(repos, OpenPin(held: 77), asked);
+        await Keep(repos, OpenPin(held: 77), asked);
+
+        Assert.Equal(4, stack.Asked);
+        Assert.Equal("stack/v0.1.1660", Assert.Single(home.Opened).Branch);
+        Assert.Equal(Pr, Assert.Single(home.Closed).Pr);
+    }
+
+    // The story a held pin's red tests went to decides: built — in a column it is built in with nothing it waits
+    // for, held by a job, or with a PR open onto the pin's branch — the pin stands and nothing is asked; waiting,
+    // or gone, the newest version takes the pin's place.
+    [Theory]
+    [InlineData(Stages.InProgress, null, false, true)]
+    [InlineData(Stages.Review, null, false, true)]
+    [InlineData(Stages.Ready, Labels.Claimed, false, true)]
+    [InlineData(Stages.Ready, null, true, true)]
+    [InlineData(null, null, true, true)]
+    [InlineData(Stages.Ready, null, false, false)]
+    [InlineData(Stages.Backlog, null, false, false)]
+    [InlineData(Stages.InProgress, Labels.Blocked, false, false)]
+    [InlineData(Stages.InProgress, Labels.Stalled, false, false)]
+    [InlineData(Stages.Review, Labels.Ruling, false, false)]
+    [InlineData(Stages.InProgress, "blocker", false, false)]
+    [InlineData(null, null, false, false)]
+    public async Task AHeldPinStandsWhileItsStoryIsBeingBuilt(string? stage, string? label, bool based, bool built)
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660", open: Pr);
+        string[] labels = label is null or "blocker" ? [] : [label];
+        Issue[] issues = stage is null ? [] : [Story(77, stage, label == "blocker" ? [9] : null, labels)];
+        var open = new[] { OpenPin(held: 77)[0] with { Based = based } };
+
+        await Keep(repos, open, new HashSet<string>(), null, null, issues);
+
+        Assert.Equal(built ? 0 : 1, stack.Asked);
+        Assert.Equal(built ? [] : ["stack/v0.1.1660"], home.Opened.Select(o => o.Branch));
+        Assert.Equal(built ? [] : [Pr], home.Closed.Select(c => c.Pr));
+    }
+
+    // A pin the code host holds at another head than the pass read is not the one the pass weighed: it stands.
+    [Fact]
+    public async Task APinThatMovedSinceThePassReadItIsNotSuperseded()
+    {
+        var (repos, home, _) = Offering("0.1.1650", "v0.1.1660", open: Pr);
+        home.Heads[Pr] = "0d0d0d0d0d0d0d0d";
+
+        await Keep(repos, OpenPin(held: 77), new HashSet<string>());
+
+        Assert.Empty(home.Opened);
+        Assert.Empty(home.Closed);
+    }
+
+    // A failed release's fix supersedes a held pin too, its story being built. The story's PR, open onto the
+    // branch of the pin that is gone, is moved onto the newest open pin's by the pass that reads it so — once,
+    // however many passes read the same — and with no pin PR open it stays where it is.
+    [Fact]
+    public async Task APrOpenOntoAPinThatIsGoneIsMovedOntoTheNewestOpenPin()
+    {
+        var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660", open: Pr);
+        stack.Merges[50] = new Merge("f1f1f1f1", DateTimeOffset.UtcNow.AddHours(-1));
+        stack.Holding.Add(("v0.1.1660", "f1f1f1f1"));
+        var asked = new HashSet<string>();
+
+        await Keep(repos, [OpenPin(held: 77)[0] with { Based = true }], asked, null, [50], Story(77, Stages.Review));
+
+        Assert.Equal("stack/v0.1.1660", Assert.Single(home.Opened).Branch);
+        Assert.Equal(Pr, Assert.Single(home.Closed).Pr);
+        Assert.Empty(home.Bases);
+
+        (int, string)[] orphans = [(4900, "acme/stack")];
+        await Keep(repos, [], orphans, asked);
+        Assert.Empty(home.Bases);
+
+        PinBump[] newer = [new PinBump(4811, Sha, "0.1.1658", null) { Repository = "acme/stack" }, new PinBump(4812, Sha, "0.1.1660", null) { Repository = "acme/stack" }];
+        await Keep(repos, newer, orphans, asked);
+        home.Bases.Remove(4900, out var onto);
+        await Keep(repos, newer, orphans, asked);
+
+        Assert.Equal("stack/v0.1.1660", onto);
+        Assert.Empty(home.Bases);
+    }
+
+    // The pass's read marks a pin with a PR open onto its branch, and lists a PR open onto the branch of a pin
+    // PR that is not open.
+    [Theory]
+    [InlineData("stack/v0.1.1655", true, false)]
+    [InlineData("stack/v0.1.1640", false, true)]
+    [InlineData("release/1.4", false, false)]
+    [InlineData(null, false, false)]
+    public async Task ThePassReadsThePrsOpenOntoAPinsBranch(string? onto, bool based, bool orphan)
+    {
+        var (repos, home, _) = Offering("0.1.1650", null, open: Pr);
+        home.Open.Add(new PrRef(4900, "tidy", "chore/tidy", null, "acme/app"));
+        if (onto is not null) home.Bases[4900] = onto;
+        var bumps = new List<PinBump>();
+        var orphans = new List<(int Pr, string Repository)>();
+
+        await new SnapshotReader(new MemoryBoard(), repos, null!, Options()).ReadPrs(home, Main, CancellationToken.None, bumps, orphans: orphans);
+
+        Assert.Equal(based, Assert.Single(bumps).Based);
+        Assert.Equal(orphan ? [(4900, "acme/stack")] : [], orphans);
     }
 
     // A branch left with no PR is said once, and nothing is sent after it.
@@ -1106,8 +1270,8 @@ public partial class PinBumpTests
         if (carried) stack.Holding.Add(($"v{Version}", "f1f1f1f1"));
         var asked = new HashSet<string>();
 
-        await Keep(repos, OpenPin(), asked, new PinLocks(PinOffers.LockOf(Pr)), 50);
-        await Keep(repos, OpenPin(), asked, new PinLocks(PinOffers.LockOf(Pr)), 50);
+        await Keep(repos, OpenPin(), asked, new PinLocks(PinOffers.LockOf(Pr)), [50]);
+        await Keep(repos, OpenPin(), asked, new PinLocks(PinOffers.LockOf(Pr)), [50]);
 
         if (carried)
         {
@@ -1128,7 +1292,7 @@ public partial class PinBumpTests
         var (repos, home, stack) = Offering("0.1.1650", "v0.1.1660", open: Pr);
         stack.Merges[50] = new Merge("f1f1f1f1", DateTimeOffset.UtcNow.AddHours(-1));
 
-        await Keep(repos, OpenPin(), new HashSet<string>(), null, 50);
+        await Keep(repos, OpenPin(), new HashSet<string>(), null, [50]);
 
         Assert.Empty(home.Opened);
         Assert.Empty(home.Closed);

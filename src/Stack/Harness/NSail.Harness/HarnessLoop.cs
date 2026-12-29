@@ -1760,7 +1760,7 @@ public sealed class HarnessLoop(
                     $"{HarnessTexts.Fill(o.Texts.UnlinkedPr, ("links", LinksOf(o)))} {o.Texts.Signature}", log, stop);
                 if (o.Gate)
                 {
-                    await PinOffers.Keep(jobs.Repos, locks, new LockHolder(o.Machine, PinOffers.Lock, "Pins", DateTimeOffset.UtcNow, _instance), snapshot.Bumps,
+                    await PinOffers.Keep(jobs.Repos, locks, new LockHolder(o.Machine, PinOffers.Lock, "Pins", DateTimeOffset.UtcNow, _instance), snapshot.Bumps, snapshot.PinOrphans, snapshot.Issues,
                         ReleaseAndon.Stories(snapshot.Issues, plan.Andon, PlannerOptionsOf(o)), _pinsAsked, o.Texts, jobs.Names.Key, log, stop);
                 }
                 if (PlannerOptionsOf(o) is { ReleaseLabel: { } releases } asking)

@@ -251,6 +251,11 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         await gh.Send(HttpMethod.Patch, $"repos/{repo}/pulls/{pr}", new { state = "closed" }, ct);
     }
 
+    public async Task Retarget(int pr, string onto, CancellationToken ct = default)
+    {
+        await gh.Send(HttpMethod.Patch, $"repos/{repo}/pulls/{pr}", new { @base = onto }, ct);
+    }
+
     public async Task<IReadOnlyList<int>> PrsFrom(string branch, CancellationToken ct = default)
     {
         var prs = await gh.GetAll($"repos/{repo}/pulls?state=all&head={Uri.EscapeDataString($"{Owner}:{branch}")}&per_page=100", ct: ct);

@@ -715,7 +715,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
     // The PR that moves the default repository's pin to this release (RepositoryOptions.Pin with a
     // Branch), offered as PinOffers.Open says: an older one still open is closed in its favour, and one
-    // under test is left to its verdict, with nothing opened. Its body names the story the released commit's
+    // under a verdict (PinOffers.Stands) is left to it, with nothing opened. Its body names the story the released commit's
     // subject names. Null when it is open or nothing was due; else what failed.
     async Task<string?> OpenPin(string version, string sha, string dir, TextWriter w, CancellationToken ct)
     {
@@ -723,7 +723,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         var subject = await Shell.Run("git", ["log", "-1", "--format=%s", sha], dir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(1), ct: ct, stdoutOnly: true);
         try
         {
-            var offer = await PinOffers.Open(ctx.Repos, Repo, version, subject.ExitCode == 0 ? PinBumps.StoryOf(subject.Output, ctx.Names.Key) : null, ctx.Locks, ctx.Texts, ctx.Names.Key, ct);
+            var offer = await PinOffers.Open(ctx.Repos, Repo, version, subject.ExitCode == 0 ? PinBumps.StoryOf(subject.Output, ctx.Names.Key) : null, pr => PinOffers.Stands(ctx, pr, ct), ctx.Texts, ctx.Names.Key, ct);
             if (offer.Failed) return offer.Said;
             await w.WriteLineAsync(offer.Said);
             return null;

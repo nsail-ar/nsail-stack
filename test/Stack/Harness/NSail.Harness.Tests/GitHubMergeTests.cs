@@ -67,6 +67,30 @@ public class GitHubMergeTests
         Assert.StartsWith("/repos/o/r/pulls?state=all&head=o%3Astack%2Fv0.1.5&per_page=100", Assert.Single(handler.Asked));
     }
 
+    // A retarget sends the PR its new base, and nothing else of it.
+    [Fact]
+    public async Task ARetargetSendsThePrItsNewBase()
+    {
+        var handler = new Sends();
+        var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });
+        var repo = new GitHubRepository(gh, new RepositoryOptions { Name = "o/r" }, new StoryNames("app", ["story"]), "t");
+
+        await repo.Retarget(7, "stack/v0.1.6");
+
+        Assert.Equal(("PATCH /repos/o/r/pulls/7", """{"base":"stack/v0.1.6"}"""), Assert.Single(handler.Seen));
+    }
+
+    sealed class Sends : HttpMessageHandler
+    {
+        public List<(string Call, string Body)> Seen { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Seen.Add(($"{request.Method} {request.RequestUri!.AbsolutePath}", request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct)));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        }
+    }
+
     sealed class Listing(string body) : HttpMessageHandler
     {
         public List<string> Asked { get; } = [];
