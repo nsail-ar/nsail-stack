@@ -207,6 +207,45 @@ public sealed partial class RedCulpritTests
         Assert.Equal(branch ? 1 : 0, rig.Repo.Dispatched.Count);
     }
 
+    // A fix of an older line is the product's newest release, and the branch the red is halved on never held it: the
+    // commits halved start at the newest release that branch holds, not where the line left the default branch.
+    [FactOn("linux")]
+    public async Task TheHalvingStartsAtTheNewestReleaseItsBranchHoldsThoughALinesFixWasPublishedLater()
+    {
+        using var rig = new RedRig();
+        var start = await rig.Start();
+        await rig.Push(start, "release/shop/1.0");
+        await rig.Write($"tests/{Price}", "red, long ago\n");
+        var old = await rig.Commit("feat(shop): an old break (#30)");
+        for (var n = 31; n <= 33; n++)
+        {
+            await rig.Write($"shop/{n}.txt", "more");
+            await rig.Commit($"feat(shop): more (#{n})");
+        }
+        await rig.Write($"tests/{Price}", "green\n");
+        await rig.Commit("fix(shop): the old break (#34)");
+        await Shell.Git(rig.Seed, "tag", "shop/v1.1.0");
+        await Shell.Git(rig.Seed, "checkout", "-q", "-b", "line", start);
+        await rig.Write("shop/patch.txt", "patched");
+        await rig.Commit("fix(shop): patched (#35)", "release/shop/1.0");
+        await Shell.Git(rig.Seed, "tag", "shop/v1.0.1");
+        await Shell.Git(rig.Seed, "push", "-q", "origin", "shop/v1.1.0", "shop/v1.0.1");
+        await Shell.Git(rig.Seed, "checkout", "-q", "main");
+        var culprit = await rig.Break();
+        await rig.Write("shop/later.txt", "later");
+        var tip = await rig.Commit("feat(shop): later (#41)");
+        await rig.Push(tip, Branch);
+        rig.Red(tip, Past);
+        rig.Board.Cards[5].Stage = Stages.Ready;
+        rig.Repo.Older.AddRange([new Release("shop/v1.1.0", DateTimeOffset.UtcNow.AddHours(-5)), rig.Repo.Newest!]);
+        rig.Repo.Newest = new Release("shop/v1.0.1", DateTimeOffset.UtcNow.AddHours(-4));
+
+        await rig.Run(rig.GoesOn(5));
+
+        Assert.Contains(rig.Board.Cards[5].Comments, c => c.Body.Contains(culprit[..8], StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Board.Cards[5].Comments, c => c.Body.Contains(old[..8], StringComparison.Ordinal));
+    }
+
     // The red's own fix merged by a hand while its commits are halved: the search ends and that fix goes on.
     [FactOn("linux")]
     public async Task AFixMergedWhileTheCommitsAreHalvedEndsTheSearchAndIsCarried()

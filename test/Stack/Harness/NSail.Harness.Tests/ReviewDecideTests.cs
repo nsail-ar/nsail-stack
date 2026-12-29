@@ -32,6 +32,8 @@ public class ReviewDecideTests : IDisposable
 
         public string Base { get; set; } = "";
 
+        public string Head { get; set; } = "story/app-1";
+
         // What the code host's CI says of the head.
         public CiState State { get; set; } = CiState.Pending;
 
@@ -52,7 +54,7 @@ public class ReviewDecideTests : IDisposable
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, "a story", true, "story/app-1", HeadSha ?? Sha, false, Base: Base));
+            return Task.FromResult(new PullRequest(number, "a story", true, Head, HeadSha ?? Sha, false, Base: Base));
         }
 
         public ProviderException? Refusal { get; set; }
@@ -197,6 +199,34 @@ public class ReviewDecideTests : IDisposable
         Assert.True(ending.Failed);
         Assert.Equal("clean, merge refused — back to Ready", ending.Summary);
         Assert.Equal(Stages.Ready, board.Cards[1].Stage);
+    }
+
+    // Merged into a line's branch, the fix is owed to main: the story is not Merged yet.
+    [Theory]
+    [InlineData("release/shop/1.4", false, "Carry")]
+    [InlineData("release/shop/1.4", true, "Clean")]
+    [InlineData("release/shop/20261222", false, "Clean")]
+    public async Task CleanOnAPrIntoALinesBranchEndsInCarryUnlessTheStoryWearsNoCarry(string onto, bool noCarry, string ends)
+    {
+        var (job, repo, board) = Arrange();
+        repo.Base = onto;
+        if (noCarry) board.Cards[1].Labels.Add(Labels.NoCarry);
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal(ends, ending.Event);
+        Assert.Equal([7], repo.Merges);
+        Assert.Equal(ends == "Carry", board.Cards[1].Comments.Any(c => c.Body.Contains("Merged into `release/shop/1.4`: PR #7", StringComparison.Ordinal) && c.Body.Contains("owed to `main`", StringComparison.Ordinal)));
+        Assert.Equal(noCarry, board.Cards[1].Comments.Any(c => c.Body.EndsWith(Markers.Carried([7]), StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void ACarrySendsTheStoryBackToReadyAndReleasesItsClaim()
+    {
+        var actions = Workers.WorkerTypes.All["Review"].Defaults["Carry"];
+
+        Assert.Contains(actions, a => a.MoveTo == Stages.Ready);
+        Assert.Contains(actions, a => a.RemoveLabel == Labels.Claimed);
     }
 
     [Fact]
@@ -477,6 +507,26 @@ public class ReviewDecideTests : IDisposable
 
         Assert.Equal($"PR #7 against origin/{Release}", seat.Prompt);
         Assert.Equal("fix.txt", seat.Read);
+    }
+
+    // A carry is read against the merge it carries, which its line holds: the reviewer is told which.
+    [Theory]
+    [InlineData("story/app-1-carry", true)]
+    [InlineData("story/app-1", false)]
+    public async Task TheReviewerOfACarryIsToldTheLineMergeItCarries(string head, bool carry)
+    {
+        var seat = new Reader();
+        var (job, repo, _) = Arrange(seat: seat, reviewer: new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "PR #__PR__ __AGAINST__." });
+        await Remote(repo);
+        await Shell.Git(repo.CloneUrl, "branch", "-f", head, "story/app-1");
+        repo.Head = head;
+        repo.Merged.Add(new PrRef(5, "a story", "story/app-1", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", "1234567", Release));
+
+        await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        Assert.Equal(carry
+            ? $"PR #7 against its story, app#1 (`.voyage/story.md`), as the carry of what merged into `{Release}` as `1234567` (PR #5): the same change, on `origin/main`."
+            : "PR #7 against its story, app#1 (`.voyage/story.md`).", seat.Prompt);
     }
 
     [Fact]

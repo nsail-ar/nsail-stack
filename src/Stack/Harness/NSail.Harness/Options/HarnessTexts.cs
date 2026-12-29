@@ -220,6 +220,10 @@ public sealed class HarnessTexts
     public string RedIdle { get; set; } = "The release job still ends with nothing done on this red, {minutes} min after its fix merged: {why}.\n\n`hand`: no release job takes it again until a hand lifts it.";
     public string NamedRan { get; set; } = "The red's tests ran on it: {tests}.";
     public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
+    public string DoneOwesMain { get; set; } = "This story's fix merged into `{branch}` ({prs}) and `{default}` does not hold it yet: `{verdict}` would end the story short of its carry. The analysis ends `ready`, for the builder to carry it; a fix `{default}` must not get wears `no-carry`, a hand's label.";
+    // A story now built on a line's branch (`{line}`) whose branch on the remote was born on the default one.
+    public string BornOffItsLine { get; set; } = "`{branch}` was born on `{default}`, not on `{line}`: continued, its PR would bring into `{line}` commits that line never took. This voyage starts from `{line}`'s tip and its push replaces the branch; the earlier work is kept at `{kept}`, to pick from.";
+    public string DoneOffItsLine { get; set; } = "This story is of the fix `{version}`, which is cut from `{branch}`, and that branch does not hold {what}: `done` would leave the story out of that version. The analysis ends `ready`, for the builder to bring the change to `{branch}` by the story's PR into it (the commit of `{default}`, picked with `-x`); `{default}` already holds it, so no carry is owed.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
     // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag
@@ -232,13 +236,20 @@ public sealed class HarnessTexts
     // (`{minutes}`), ReleaseNotPressed when the code host refused the press (`{error}`).
     public string ReleaseStarted { get; set; } = "The release job cuts this release: {version}, at `{sha}`.{beyond}{epics}";
     public string ReleasePreview { get; set; } = "a preview";
+    public string LineBeyond { get; set; } = "\n\n**Its line's branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
     public string ReleaseBeyond { get; set; } = "\n\n**The default branch carries beyond this release's scope**, merged since {last}: {stories}{more}.\n\n{titles}";
     public string ReleaseHalfEpics { get; set; } = "\n\n**Epics half done:** {epics}.";
+    // A fix release's own cut went red on its line's branch (`{branch}`) at `{sha}`: LineRedTitle and LineRedBody
+    // are the `bug` story filed for it under the release (#{release}), LineRed what the release says of it.
+    public string LineRedTitle { get; set; } = "fix: {product} {version} is red at {sha} on {branch}";
+    public string LineRedBody { get; set; } = "This is a story of the fix release #{release}: it is built on `{branch}` and its PR merges there, then the fix is carried to `{default}` by a PR of its own. The release is cut again once this story is Merged.";
+    public string LineRed { get; set; } = "Its suite went red at `{sha}`, the tip of `{branch}`: the fix is #{red}, a `bug` story of this release, built on that branch and carried to `{default}`. This release is cut again once it is Merged.";
     public string ReleaseRed { get; set; } = "Its suite went red at `{sha}`: the red is #{red}, and the release job works it at once. This release stays open until it publishes.";
     public string ReleaseHeld { get; set; } = "The red of this release, #{red}, waits under `{hold}`: so does this release, until a hand lifts both.";
     public string ReleaseWaiting { get; set; } = "This release wears `{hold}`: its red, #{red}, is mended on the default branch and nothing is cut. With the hold lifted, the release is cut again from there.";
     public string ReleasePublished { get; set; } = "Published `{tag}` at `{sha}`.{carried}";
     public string ReleaseDispatched { get; set; } = "`{workflow}` is pressed at `{sha}` for {version}: the code host cuts and publishes it, and this issue says it published once the version is out.";
+    public string ReleaseStands { get; set; } = "`{tag}` stands at `{sha}` and this release was never said published: its cut stopped after the tag, and in {minutes} min no machine that publishes {product}'s cut has finished it. The one that reads it now cannot: {cannot}. A machine that can publishes its page and says the word, with nothing cut again.";
     public string ReleaseOverdue { get; set; } = "`{workflow}` was pressed at `{sha}` for {version} and no such version is out after {minutes} min: its run failed or never ran, and it is read on the code host.\n\n`hand`: taking it off presses the workflow again. If the version comes out meanwhile, this issue goes on by itself.";
     public string ReleaseNotPressed { get; set; } = "`{workflow}` was not pressed at `{sha}`: {error}.\n\n`hand`: taking it off presses the workflow again.";
     public string ReleaseWalked { get; set; } = "Every story of this release is closed: the version is walked.";
@@ -246,14 +257,46 @@ public sealed class HarnessTexts
     public string ReleaseFiled { get; set; } = "The release of {product} `{milestone}`: the act of sending that milestone to test. Its scope is the open issues that wear the milestone; Ready arms its cut.";
     public string ReleaseStamped { get; set; } = "The walk of `{tag}` is done: what shipped in it wears this release's milestone.{kept}";
     public string ReleasePreviewStamped { get; set; } = "The walk of `{tag}`, this preview's cut, is done: what shipped in it and wore no milestone wears `{tag}`'s.";
+    // What a release that opens a line says once when a fix entered an earlier line (`{line}`) after its cut began.
+    public string ReleaseOvertaken { get; set; } = "Nothing is published from this cut: it does not hold the fix #{story} merged into the line {line}. Once `{default}` holds its carry, or the story wears `no-carry`, this release is cut again from `{default}` and its suite runs there.";
+    // What a release that opens a line says once of a closed story it waits for: its merge into an earlier line's
+    // branch (`{branch}`) is still owed to the default branch.
+    public string ReleaseLacks { get; set; } = "This release waits for #{story}, which is closed: its fix merged into `{branch}` and the default branch does not hold it. Only its carry settles that, or `no-carry` on the story: reopened to Ready, the story is carried.";
+    // What a published release issue says once of a story that wears its milestone and is worked again.
+    public string ReleaseReturned { get; set; } = "#{story} is being worked on and wears the milestone of this version, which is published — QA sent it back, or it was put there since: what is built for it now is in no cut of this version, and it is built on the default branch. Put it in a new patch's milestone, or in the next version's.";
     public string ReleaseKept { get; set; } = " Shipped in it and left in the open milestone each wears: {stories}.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";
+    // A fix made on a line's branch (`{branch}`) and its way to the default one (`{default}`). LineLanded is the
+    // reviewer's word once the PR into the line merged; CarryOf what the carry's PR says it is, `{picked}` the
+    // merges it carries and `{prs}` their PRs; CarryBody the rest of a PR picked with no hand; CarryMerged its
+    // landing with no read; CarryConflict and CarryRead why a builder is seated for it; CarryHeld that the
+    // default branch already holds the change. CarryListed names the files of the fix that the repository's
+    // `Build.CarryRead` lists (`{files}`), and CarryListedNote is what a deployment adds about them (`{note}`).
+    public string LineLanded { get; set; } = "Merged into `{branch}`: PR #{pr} — {title}. The fix is owed to `{default}`, by a PR of its own: this story is back in **Ready** for that carry, and is Merged once it lands. A fix that must not go there wears `no-carry`, with the reason said here.";
+    public string CarryOf { get; set; } = "Carry of the fix of {story} as it merged into `{branch}` ({picked}; {prs}), onto `{default}`.";
+    public string CarryBody { get; set; } = "Picked with no hand in it. Its gate is its proof: green, it lands with no read.";
+    public string CarryRead { get; set; } = "The fix merged into `{branch}` ({picked}) picks onto `{default}`, and it touches files a carry is always read for. A builder carries it on `{carry}`, and its PR is read as any other.";
+    public string CarryNotSquashed { get; set; } = "{prs} did not merge into `{branch}` as one squash commit that names its PR: the pick holds the last commit of each, which may not be its whole change. The carry brings every commit of it.";
+    public string CarryListed { get; set; } = "These files are carried under the same names as on `{branch}`, never re-created: {files}.{note}";
+    public string CarryListedNote { get; set; } = "";
+    public string CarryMerged { get; set; } = "Merged with no read: PR #{pr} — {title}, the fix carried from its line's branch as it merged there.";
+    public string CarryConflict { get; set; } = "The fix merged into `{branch}` does not apply on `{default}`: {why}. A builder carries it: the same fix on `{default}`, by a PR of its own from `{carry}`, and nothing else.";
+    public string CarryWaived { get; set; } = "This story wears `no-carry`: its merge into `{branch}` ({prs}) is its landing, `{default}` takes no carry of it, and the story goes to **Merged**.";
+    public string CarryClosed { get; set; } = "Closed with no merge: {story} wears `no-carry`, so `{default}` takes no carry of this fix. The reason is on the story.";
+    public string CarryOpened { get; set; } = "The carry to `{default}` is PR #{pr}.";
+    public string CarryShut { get; set; } = "The carry to `{default}`, PR #{pr}, was closed with no merge, and `{default}` still lacks the fix merged into `{branch}`. It is not opened again: a fix `{default}` must not get wears `no-carry`; to carry it again, lift `hand`.";
+    public string CarryHeld { get; set; } = "`{default}` already holds the change merged into `{branch}` ({picked}): there is nothing to carry, and the story goes to **Merged**.";
+    // What a builder's job says once on a story of a fix release ({version}) whose line has no branch
+    // and no tag to make it at. LineNotOpened: what a published release that opens its line says when that branch
+    // could not be pushed at its tag (`{tag}`).
+    public string LineMissing { get; set; } = "This story is of the fix release `{version}`, whose stories are built on `{branch}`, and the repository has neither that branch nor a tag of that line to make it at. No builder takes it until that branch is there.";
+    public string LineNotOpened { get; set; } = "The line's branch `{branch}` could not be opened at `{tag}`, the version this release published: {why}. A hand pushes it there; until it stands, a fix of this line is built from the line's newest tag.";
     public string ReleaseLeft { get; set; } = "**Not in this version:** {stories} — their work is not in what was cut, and they no longer wear its milestone.";
     public string ReleaseVerdict { get; set; } = "The analysis of a release ends `ready` or `ruling`, each with its `comment.md`, or `hand`: a release is never split, sent elsewhere, closed or done by its analysis.";
     public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";
     public string ReleaseBlockersInside { get; set; } = "Not linked as blockers of this release (`blockers.txt`), they are in its milestone and hold it as its scope already: {lines}.";
-    public string ReleaseScopeRefused { get; set; } = "Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: {lines}. One that wears another milestone is that one's, or holds the release as a blocker; a release that wears none is a preview, with none to give.";
+    public string ReleaseScopeRefused { get; set; } = "Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: {lines}. One that wears another milestone is that one's, or holds the release as a blocker; another product's story ships in that product's own release, and holds this one only as a blocker; a release that wears none is a preview, with none to give.";
     public string ReleaseAsked { get; set; } = "This release names no story: it is cut where {check}'s suite first goes green from `{sha}` on, and that suite is asked for there.";
     public string ReleaseNothingNew { get; set; } = "Nothing reaches {product} since `{last}`: there is no preview to cut. Closed with nothing published.";
     public string ReleaseChanged { get; set; } = "This release was analyzed as {read} and asks for {asks} now: nothing is cut, and it goes back to Analyze.";

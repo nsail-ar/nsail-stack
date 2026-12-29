@@ -54,8 +54,18 @@ public partial class DevJobRunTests : IDisposable
 
         public List<PrRef> Merged { get; } = [];
 
+        // The PRs closed with no merge.
+        public List<PrRef> Shut { get; } = [];
+
+        // A PR's description, by its number.
+        public Dictionary<int, string> Bodies { get; } = [];
+
+        // How many times a story's merged PRs were asked for.
+        public int MergedReads { get; private set; }
+
         public Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
         {
+            if (state == "merged") MergedReads++;
             return Task.FromResult<IReadOnlyList<PrRef>>(state switch
             {
                 "open" => [.. Open],
@@ -83,9 +93,9 @@ public partial class DevJobRunTests : IDisposable
         // The head as the remote holds the PR's branch.
         public virtual async Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            var pr = Open.Concat(Merged).Single(p => p.Number == number);
+            var pr = Open.Concat(Merged).Concat(Shut).Single(p => p.Number == number);
             var head = Directory.Exists(remote) ? await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/heads/{pr.Head}"], remote) : null;
-            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false, Base: Bases.GetValueOrDefault(pr.Number, ""));
+            return new PullRequest(pr.Number, pr.Title, Open.Contains(pr), pr.Head, head is { ExitCode: 0 } ? head.Output.Trim() : "", false, Bodies.GetValueOrDefault(pr.Number, ""), Base: Bases.GetValueOrDefault(pr.Number, "")) { Merged = Merged.Contains(pr) };
         }
 
         public virtual Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -207,20 +217,41 @@ public partial class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
-        public Task CreateRelease(string tag, CancellationToken ct = default)
+        public Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true)
         {
             throw new NotSupportedException();
         }
 
+        // The story a merged PR names, by its title (`app#41: ...`) or its branch (`story/app-41`, its carry's).
+        public Task<IReadOnlyList<(int Story, PrRef Pr)>> MergedInto(string prefix, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<(int, PrRef)>>([.. Merged.Where(pr => pr.Base.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(pr => (Story: System.Text.RegularExpressions.Regex.Match($"{pr.Title} {pr.Head}", @"#(\d+):|-(\d+)(-carry)?$"), Pr: pr)).Where(m => m.Story.Success)
+                .Select(m => (int.Parse(m.Story.Groups[1].Success ? m.Story.Groups[1].Value : m.Story.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), m.Pr))]);
+        }
+
+        public async Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
+        {
+            if (!Directory.Exists(remote)) return [];
+            return [.. (await Shell.Git(remote, "for-each-ref", "--format=%(refname:short)", $"refs/heads/{prefix}")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        }
+
+        // The newest tag the code host answers with, whatever prefix is asked for.
+        public string? Newest { get; set; }
+
         public Task<string?> NewestTag(string prefix, CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            return Task.FromResult(Newest);
         }
 
         public List<(string Tag, string File)> Attached { get; } = [];
 
-        public Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+        // Whether each published tag was to be the repository's latest release.
+        public Dictionary<string, bool> Latest { get; } = [];
+
+        public Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true)
         {
+            Latest[tag] = latest;
             Attached.AddRange(files.Select(f => (tag, Path.GetFileName(f))));
             return Task.CompletedTask;
         }
@@ -360,7 +391,7 @@ public partial class DevJobRunTests : IDisposable
 
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default, TimeSpan? guardTime = null, PressureReading? pressure = null)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default, TimeSpan? guardTime = null, PressureReading? pressure = null, Action<HarnessOptions>? configure = null)
     {
         var options = new HarnessOptions
         {
@@ -369,8 +400,9 @@ public partial class DevJobRunTests : IDisposable
             Repositories = [new RepositoryOptions { Name = "acme/app", Build = build }],
             ProtectedPaths = [".github/workflows/**"],
             Seats = { ["gru"] = new AgentOptions { Signature = "— Gru", Model = "m", Prompt = "build __ISSUE__" } },
-            Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Enabled = false } },
+            Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Workflow = "release-acme.yml", Enabled = false } },
         };
+        configure?.Invoke(options);
         var repo = Repo;
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com") { RunsAs = runCodeAs };
         // A routed repository of its own CI goes beside the default one.
@@ -379,7 +411,9 @@ public partial class DevJobRunTests : IDisposable
         IReadOnlyList<(IRepository, RepositoryOptions)> set = repo.Name != "acme/app"
             ? [(new FileRepository(Remote), options.Repositories[0]), (repo, options.Repositories[1])]
             : [(repo, options.Repositories[0])];
-        var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
+        var repos = new RepositorySet(set);
+        repos.Fixes(_fixes);
+        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
             seat, options, lane is null ? [] : [lane], logs, leases ?? new BuildLeases(1))
         {
             Locks = locks,
@@ -474,6 +508,657 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("Opened", outcome.Event);
         Assert.Null(Assert.Single(Repo.Onto));
         Assert.Equal("main", seat.Base);
+    }
+
+    // Story 1 under the release issue 7 of Acme, with this version; main one commit past where the line 1.3 stands.
+    // Whether the board's last pass read an open fix release (RepositorySet.Fixes).
+    bool _fixes;
+
+    async Task<(MemoryBoard Board, string Line)> UnderARelease(string version, bool branch = true)
+    {
+        await Seed();
+        _fixes = !ReleaseVersion.OpensLine(ReleaseVersion.Read(version)!);
+        var seed = Path.Combine(_root, "seed");
+        var line = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        if (branch) await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/acme/1.3");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "later");
+        await Shell.Git(seed, "push", "-q", "origin", "main");
+        var board = Board();
+        var release = board.Add(7, "Acme, a release", stage: Stages.Backlog, labels: ["release", "area:acme"]);
+        release.Milestone = board.Titled($"acme/v{version}").Number;
+        board.Cards[1].Milestone = release.Milestone;
+        return (board, line);
+    }
+
+    static void Releases(HarnessOptions options)
+    {
+        options.Board.ReleaseLabel = "release";
+        options.Products["acme"] = new ProductOptions { Name = "Acme", Labels = ["area:acme"] };
+    }
+
+    // Where no pass read an open fix release and no checkout held a line's branch, a voyage asks nothing of lines:
+    // the board is not read for the story's release, and its labels no more than the landing reads them.
+    [Fact]
+    public async Task WithNoLineKnownAVoyageDoesNotReadTheBoardForTheStorysRelease()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat("src/work.txt", null, "feat: work\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(0, board.StoriesReads);
+    }
+
+    [Fact]
+    public async Task WithNoLineKnownALandedStoryIsFoundSoWithOneReadOfItsLabels()
+    {
+        await Seed();
+        var board = Board();
+        board.Cards[1].Stage = Stages.InProgress;
+        Repo.Merged.Add(new PrRef(7, "done", "story/app-1", DateTimeOffset.UtcNow.AddDays(-1), "acme/app"));
+
+        var outcome = await Run(new Seat(null, null), board, new Lines(), configure: Releases);
+
+        Assert.Equal("already landed", outcome.Summary);
+        Assert.Equal(1, board.LabelReads);
+        Assert.Equal(1, Repo.MergedReads);
+    }
+
+    // A line's branch on the remote, which the voyage's checkout holds, is enough: the story's merge into a line is carried
+    // though no open fix release is on the board.
+    [Fact]
+    public async Task ALinesBranchInTheCheckoutIsEnoughForAStoryThatOwesMainToBeCarried()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        _fixes = false;
+        board.Cards.Remove(7);
+        await MergedOnTheLine();
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(0, seat.Runs);
+        Assert.Equal("story/app-1-carry", Assert.Single(Repo.Opened).Branch);
+    }
+
+    [Fact]
+    public async Task AStoryOfAFixReleaseIsBuiltOnItsLinesBranchAndItsPrGoesThere()
+    {
+        var (board, line) = await UnderARelease("1.3.1");
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+        Assert.Equal("release/acme/1.3", seat.Base);
+        Assert.Equal(line, await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
+    }
+
+    // A story built on main that then takes a fix's milestone has a branch born on main: continued on the line, its PR
+    // would bring main's commits into the line. The voyage starts from the line's tip, and the old work is kept.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStoryBranchBornOnMainIsNotContinuedOnTheLineAndItsWorkIsKept(bool onMain)
+    {
+        var (board, line) = await UnderARelease("1.3.1");
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "story/app-1", onMain ? "main" : line);
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "earlier work");
+        await Shell.Git(seed, "push", "-q", "origin", "story/app-1");
+        var old = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        await Shell.Git(seed, "checkout", "-q", "main");
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(onMain ? line : old, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^")).Trim());
+        Assert.Equal(onMain ? old : null, await RemoteHead("rescue/app-1"));
+        Assert.Equal(onMain, board.Cards[1].Comments.Any(c => c.Body.Contains("was born on `main`, not on `release/acme/1.3`", StringComparison.Ordinal) && c.Body.Contains("kept at `rescue/app-1`", StringComparison.Ordinal)));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("was born on", StringComparison.Ordinal) && c.Body.Contains(Markers.Voyage, StringComparison.Ordinal));
+    }
+
+    // The seat of a voyage that did not go on from the old branch leaves its PR's words and no commit: the branch on
+    // the remote is still the one born on main, and no PR is opened from it.
+    [Fact]
+    public async Task AVoyageThatLeftNoCommitOpensNoPrFromABranchItDidNotGoOnFrom()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "story/app-1", "main");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "earlier work");
+        await Shell.Git(seed, "push", "-q", "origin", "story/app-1");
+        await Shell.Git(seed, "checkout", "-q", "main");
+
+        await Run(new Seat(null, null, "fix: the price\n\nWords."), board, new Lines(), configure: Releases);
+
+        Assert.Empty(Repo.Opened);
+    }
+
+    // Work a refused voyage left on this machine while the story was built on main, with no branch on the remote: once
+    // the story takes a fix's milestone and the screen is lifted it is not delivered into the line. It waits at the
+    // rescue ref, said once, and a seat builds on the line.
+    [Fact]
+    public async Task WorkKeptOnThisMachineAndBornOnMainIsNotDeliveredIntoTheLine()
+    {
+        var (board, line) = await UnderARelease("1.3.1");
+        var fix = board.Cards[1].Milestone;
+        board.Cards[1].Milestone = null;
+        var refused = new Seat(Workflow, null, "fix(stack): a workflow edit\n\nThe first builder's words.");
+        await Run(refused, board, new Lines(), configure: Releases);
+        board.Cards[1].Milestone = fix;
+        Allow(board);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Equal(line, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
+        Assert.Equal(refused.Committed.Trim(), await RemoteHead("rescue/app-1"));
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("was born on `main`, not on `release/acme/1.3`", StringComparison.Ordinal));
+    }
+
+    // What belongs to a fix is what wears its milestone. A story hung from the fix's release issue — the red its cut
+    // filed, what QA found in it — is built on the line where it wears that milestone, and on the default branch
+    // where it wears none: hanging there places nothing.
+    [Theory]
+    [InlineData(true, "release/acme/1.3")]
+    [InlineData(false, null)]
+    public async Task AStoryHungFromAFixsReleaseIssueIsBuiltOnItsLineOnlyWhereItWearsItsMilestone(bool wears, string? onto)
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        board.Cards[7].Children.Add(1);
+        if (!wears) board.Cards[1].Milestone = null;
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(onto, Assert.Single(Repo.Onto));
+    }
+
+    // A release that opens its line is cut from main, and so are its stories built; so is any story where no release label is set.
+    [Theory]
+    [InlineData("1.4", true)]
+    [InlineData("1.3.1", false)]
+    public async Task AStoryOfAnyOtherReleaseIsBuiltOnTheDefaultBranch(string version, bool label)
+    {
+        var (board, _) = await UnderARelease(version);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: label ? Releases : null);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Equal("main", seat.Base);
+        Assert.Equal(await RemoteHead("main"), await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
+    }
+
+    // Story 1's fix merged into the line 1.3 as PR 8: one commit there that writes src/fix.txt. Its sha.
+    async Task<string> MergedOnTheLine(string? mains = null)
+    {
+        var seed = Path.Combine(_root, "seed");
+        if (mains is not null) await Write(mains, "main's own");
+        await Shell.Git(seed, "checkout", "-q", "-B", "line", "origin/release/acme/1.3");
+        await Write("the fix\n", "fix: the price (#8)");
+        await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/acme/1.3");
+        var sha = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        await Shell.Git(seed, "checkout", "-q", "main");
+        Repo.Merged.Add(new PrRef(8, "app#1: fix: the price", Story, DateTimeOffset.UtcNow.AddHours(-1), "acme/app", sha, "release/acme/1.3"));
+        return sha;
+
+        async Task Write(string text, string subject)
+        {
+            Directory.CreateDirectory(Path.Combine(seed, "src"));
+            await File.WriteAllTextAsync(Path.Combine(seed, "src", "fix.txt"), text);
+            await Shell.Git(seed, "add", "src/fix.txt");
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", subject);
+            if (subject == "main's own") await Shell.Git(seed, "push", "-q", "origin", "main");
+        }
+    }
+
+    // Merged into its line, the fix is owed to main: the next voyage picks it there, and no seat runs for a pick that applies.
+    [Theory]
+    [InlineData(Stages.Ready)]
+    [InlineData(Stages.InProgress)]
+    public async Task AFixMergedIntoItsLineIsPickedOntoMainAndItsPrOpenedWithNoSeat(string stage)
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        var fix = await MergedOnTheLine();
+        board.Cards[1].Stage = stage;
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(0, seat.Runs);
+        var pr = Assert.Single(Repo.Opened);
+        Assert.Equal("story/app-1-carry", pr.Branch);
+        Assert.Equal("app#1: fix: the price", pr.Title);
+        Assert.Contains($"Carry of the fix of app#1 as it merged into `release/acme/1.3` (`{fix[..8]}`; #8), onto `main`.", pr.Body);
+        Assert.Contains("Picked with no hand in it.", pr.Body);
+        Assert.Contains($"onto `main`.\n{Markers.Carried([8])}\n", pr.Body);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carried", StringComparison.Ordinal));
+        Assert.Null(Assert.Single(Repo.Onto));
+        var head = await RemoteHead("story/app-1-carry");
+        Assert.Equal(await RemoteHead("main"), (await Shell.Git(Remote, "rev-parse", $"{head}^")).Trim());
+        Assert.Contains($"(cherry picked from commit {fix})", await Shell.Git(Remote, "log", "-1", "--format=%B", head!));
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.Carry(head!), StringComparison.Ordinal));
+    }
+
+    // A pick that does not apply is a builder's: seated on the carry's branch, from main, told why.
+    [Fact]
+    public async Task AFixThatDoesNotApplyOnMainSeatsTheBuilderOnItsCarryAndSaysWhy()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "main wrote this\n");
+        var seat = new Seat("src/carried.txt", null, "fix: the price, on main\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Equal("main", seat.Base);
+        Assert.Equal("story/app-1-carry", Assert.Single(Repo.Opened).Branch);
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Equal(await RemoteHead("main"), (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
+        var said = Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("does not apply on `main`", StringComparison.Ordinal)).Body;
+        Assert.Contains("it conflicts in `src/fix.txt`", said);
+        Assert.Contains("from `story/app-1-carry`", said);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    static Action<HarnessOptions> CarryRead(params string[] globs)
+    {
+        return options =>
+        {
+            Releases(options);
+            options.Repositories[0].Build = new BuildOptions { CarryRead = [.. globs] };
+            options.Texts.CarryListedNote = "Keep each migration's id.";
+        };
+    }
+
+    // A pick that applies in text proves nothing of a file that must reach main as the line holds it: a builder checks it, and it is read.
+    [Fact]
+    public async Task ACleanPickThatTouchesAFileACarryIsAlwaysReadForSeatsTheBuilderOnThePickAndIsNotMarkedToLandUnread()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        var fix = await MergedOnTheLine();
+        var seat = new Seat("src/checked.txt", null, "fix: the price, carried\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: CarryRead("docs/**", "**/fix.txt"));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        var pr = Assert.Single(Repo.Opened);
+        Assert.Equal("story/app-1-carry", pr.Branch);
+        Assert.Contains($"Carry of the fix of app#1 as it merged into `release/acme/1.3` (`{fix[..8]}`; #8), onto `main`.", pr.Body);
+        Assert.Contains($"(cherry picked from commit {fix})", await Shell.Git(Remote, "log", "-1", "--format=%B", $"{seat.Committed.Trim()}^"));
+        var said = Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.CarryRead(fix), StringComparison.Ordinal)).Body;
+        Assert.Contains("it touches files a carry is always read for", said);
+        Assert.Contains("These files are carried under the same names as on `release/acme/1.3`, never re-created: `src/fix.txt`. Keep each migration's id.", said);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACleanPickThatTouchesNoListedFileIsOpenedWithNoSeatWhateverTheRepositoryLists()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: CarryRead("**/Migrations/**"));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(0, seat.Runs);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACarryThatDoesNotApplyNamesTheListedFilesOfTheFixToo()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "main wrote this\n");
+        var seat = new Seat("src/carried.txt", null, "fix: the price, on main\n\nWords.");
+
+        await Run(seat, board, new Lines(), configure: CarryRead("src/*.txt"));
+
+        var said = Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("does not apply on `main`", StringComparison.Ordinal)).Body;
+        Assert.Contains("never re-created: `src/fix.txt`. Keep each migration's id.", said);
+    }
+
+    [Fact]
+    public async Task ACarryABuilderLeftUnfinishedIsGoneOnWithWhereItStood()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "main wrote this\n");
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "half the carry");
+        await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/story/app-1-carry");
+        var left = await RemoteHead("story/app-1-carry");
+        var seat = new Seat("src/carried.txt", null, "fix: the price, on main\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(left, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
+    }
+
+    [Fact]
+    public async Task AFixMainAlreadyHoldsIsNotCarriedAndTheStoryLands()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "the fix\n");
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal(0, seat.Runs);
+        Assert.Empty(Repo.Opened);
+        Assert.Equal(Stages.Merged, board.Cards[1].Stage);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("`main` already holds the change merged into `release/acme/1.3`", StringComparison.Ordinal));
+        Assert.StartsWith("nothing to carry", outcome.Summary, StringComparison.Ordinal);
+    }
+
+    // The carry's PR is on the story as it was opened. Closed by a hand with no merge, it is not opened again: the story
+    // takes `hand`, said once, and the carry is picked again when a hand lifts it.
+    [Fact]
+    public async Task ACarryAHandClosedIsNotOpenedAgainUntilAHandLiftsTheHold()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+        await Run(seat, board, new Lines(), configure: Releases);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("The carry to `main` is PR #101.", StringComparison.Ordinal) && c.Body.EndsWith(Markers.CarryPr(101), StringComparison.Ordinal));
+        Repo.Shut.Add(new PrRef(101, "app#1: fix: the price", "story/app-1-carry", null, "acme/app"));
+        board.Cards[1].Stage = Stages.Ready;
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.True(outcome.Idle);
+        Assert.Single(Repo.Opened);
+        Assert.Contains(Labels.Hand, board.Cards[1].Labels);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        Assert.Equal(Stages.Ready, board.Cards[1].Stage);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("PR #101, was closed with no merge", StringComparison.Ordinal));
+
+        board.Cards[1].Labels.Remove(Labels.Hand);
+        await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal(2, Repo.Opened.Count);
+        Assert.Equal(0, seat.Runs);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("was closed with no merge", StringComparison.Ordinal));
+    }
+
+    // Settled, the merge is owed no more: sent back for more work, the story is built on its line again.
+    [Fact]
+    public async Task AStoryWhoseFixMainAlreadyHeldIsBuiltOnItsLineAgainWhenItComesBack()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "the fix\n");
+        await Run(new Seat("src/other.txt", null, "fix: something else\n\nWords."), board, new Lines(), configure: Releases);
+        board.Cards[1].Stage = Stages.Ready;
+        var seat = new Seat("src/more.txt", null, "fix: what QA found\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Equal("story/app-1", Assert.Single(Repo.Opened).Branch);
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+    }
+
+    // A builder that says there is nothing to build on a carry it could not pick does not land the story: main lacks the fix.
+    [Fact]
+    public async Task ADoneOnACarryThatDoesNotApplyDoesNotLandTheStory()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine(mains: "main wrote this\n");
+
+        var outcome = await Run(new Asking("done.md", "the line has it."), board, new Lines(), configure: Releases);
+
+        Assert.NotEqual("Landed", outcome.Event);
+        Assert.NotEqual(Stages.Merged, board.Cards[1].Stage);
+    }
+
+    // `no-carry` is a hand's word that main is owed nothing: the merge into the line is the story's landing.
+    [Fact]
+    public async Task AFixThatWearsNoCarryIsLandedByItsMergeIntoItsLine()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        board.Cards[1].Stage = Stages.InProgress;
+        board.Cards[1].Labels.Add(Labels.NoCarry);
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("already landed", outcome.Summary);
+        Assert.Equal(Stages.Merged, board.Cards[1].Stage);
+        Assert.Equal(0, seat.Runs);
+        Assert.Empty(Repo.Opened);
+    }
+
+    // The label put on after the merge into the line, the story back in Ready for its carry: it lands there and then, with
+    // no seat, and the merge is settled. Back in Ready after that, it is built as any story of its release.
+    [Fact]
+    public async Task AFixThatTakesNoCarryAfterItsLineHeldItLandsWithNoSeatAndIsBuiltAgainWhenItComesBack()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        board.Cards[1].Labels.Add(Labels.NoCarry);
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("no-carry: its merge into release/acme/1.3 is its landing", outcome.Summary);
+        Assert.Equal(Stages.Merged, board.Cards[1].Stage);
+        Assert.Equal(0, seat.Runs);
+        Assert.Empty(Repo.Opened);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("its merge into `release/acme/1.3` (#8) is its landing", StringComparison.Ordinal) && c.Body.EndsWith(Markers.Carried([8]), StringComparison.Ordinal));
+
+        board.Cards[1].Stage = Stages.Ready;
+        await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal(1, seat.Runs);
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+    }
+
+    // Back in Ready for its carry, the story's merge into the line is on its thread before the code host lists it:
+    // a builder seated then would build again what merged. The job waits for the list, and carries once it shows.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStoryBackForItsCarryWaitsWhileTheCodeHostDoesNotListItsMergeIntoTheLine(bool listed)
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        if (listed) await MergedOnTheLine();
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Merged into `release/acme/1.3`: PR #8. — Bob\n{Markers.LineMerged(8)}", "harness"));
+        var seat = new Seat("src/other.txt", null, "fix: again\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal(0, seat.Runs);
+        Assert.Equal(listed ? "Opened" : null, outcome.Event);
+        Assert.Equal(listed ? ["story/app-1-carry"] : [], Repo.Opened.Select(pr => pr.Branch));
+        if (!listed) Assert.Equal("waits for the code host to list PR #8, merged into its line: its carry is made then", outcome.Summary);
+        if (!listed) Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+    }
+
+    // A hand's rebase merge leaves the PR's commits on the line, and the merge the code host names is the last one:
+    // picked with no seat, main would take that commit alone. The carry is a builder's, told why, and is read.
+    [Fact]
+    public async Task AMergeIntoTheLineThatIsNoSquashOfItsPrIsCarriedByABuilderAndNotLandedUnread()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-B", "line", "origin/release/acme/1.3");
+        foreach (var part in new[] { "one", "two" })
+        {
+            Directory.CreateDirectory(Path.Combine(seed, "src"));
+            await File.WriteAllTextAsync(Path.Combine(seed, "src", $"{part}.txt"), part);
+            await Shell.Git(seed, "add", "src");
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", $"fix: part {part}");
+        }
+        await Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/acme/1.3");
+        Repo.Merged.Add(new PrRef(8, "app#1: fix: the price", Story, DateTimeOffset.UtcNow.AddHours(-1), "acme/app", (await Shell.Git(seed, "rev-parse", "HEAD")).Trim(), "release/acme/1.3"));
+        await Shell.Git(seed, "checkout", "-q", "main");
+        var seat = new Seat("src/one.txt", null, "fix: the price, carried\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("#8 did not merge into `release/acme/1.3` as one squash commit that names its PR", StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("harness:carry:", StringComparison.Ordinal));
+    }
+
+    // What an earlier carry of the story left on the remote under the carry's name holds nothing of a merge made
+    // after it: the new carry does not go on from it, and its push replaces it.
+    [Fact]
+    public async Task ACarryBranchLeftByAnEarlierCarryIsNotGoneOnWith()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "-b", "story/app-1-carry", "main");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "an earlier carry");
+        await Shell.Git(seed, "push", "-q", "origin", "story/app-1-carry");
+        var left = (await Shell.Git(seed, "rev-parse", "HEAD")).Trim();
+        await Shell.Git(seed, "checkout", "-q", "main");
+        Repo.Merged[0] = Repo.Merged[0] with { MergedAt = DateTimeOffset.UtcNow.AddMinutes(5) };
+        var seat = new Seat("src/checked.txt", null, "fix: the price, carried\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: CarryRead("**/fix.txt"));
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(1, seat.Runs);
+        Assert.Contains("(cherry picked from commit ", await Shell.Git(Remote, "log", "-1", "--format=%B", $"{seat.Committed.Trim()}^"));
+        Assert.Equal((await RemoteHead("main"))!, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^^")).Trim());
+        Assert.NotEqual(0, (await Shell.Run("git", ["merge-base", "--is-ancestor", left, (await RemoteHead("story/app-1-carry"))!], Remote)).ExitCode);
+    }
+
+    // The label put on while the carry is open and red: the round asked for the red mends nothing — the carry is
+    // closed as it stands, and the merge into the line is the story's landing.
+    [Fact]
+    public async Task AFixThatTakesNoCarryWhileItsCarryIsRedHasItClosedByTheRoundAskedForTheRed()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "push", "-q", "origin", "main:refs/heads/story/app-1-carry");
+        Repo.Open.Add(new PrRef(7, "app#1: fix: the price", "story/app-1-carry", null, "acme/app"));
+        board.Cards[1].Stage = Stages.InProgress;
+        board.Cards[1].Labels.Add(Labels.NoCarry);
+        var seat = new Seat("src/other.txt", null, "fix: something else\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases, item: Round(await RemoteHead("story/app-1-carry")));
+
+        Assert.Equal("no-carry: its merge into release/acme/1.3 is its landing", outcome.Summary);
+        Assert.Equal(0, seat.Runs);
+        Assert.Equal(7, Assert.Single(Repo.Closed).Pr);
+        Assert.Equal(Stages.Merged, board.Cards[1].Stage);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.EndsWith(Markers.Carried([8]), StringComparison.Ordinal));
+    }
+
+    // A line cut before lines had branches: its branch is made where its newest version was tagged, whatever main and later lines hold.
+    [Fact]
+    public async Task AStoryOfAFixReleaseWhoseLineWasCutBeforeItHadABranchIsBuiltOnOneMadeAtTheLinesNewestTag()
+    {
+        var (board, first) = await UnderARelease("1.3.2", branch: false);
+        var seed = Path.Combine(_root, "seed");
+        var patched = await RemoteHead("main");
+        await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the next line");
+        await Shell.Git(seed, "tag", "acme/v1.3.0", first);
+        await Shell.Git(seed, "tag", "acme/v1.3.1", patched!);
+        await Shell.Git(seed, "tag", "acme/v1.4.0");
+        await Shell.Git(seed, "push", "-q", "origin", "main", "acme/v1.3.0", "acme/v1.3.1", "acme/v1.4.0");
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(patched, await RemoteHead("release/acme/1.3"));
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+        Assert.Equal(patched, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.LineMissing, StringComparison.Ordinal));
+    }
+
+    // An automatic cut's number is a patch too, and its milestone is the stamp of what shipped: a story back from
+    // QA that wears it — closed, or open with its version out — is no fix of a line. It is built on the default
+    // branch and no line's branch is made for it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStoryThatWearsTheMilestoneOfAVersionAlreadyOutIsBuiltOnTheDefaultBranch(bool closed)
+    {
+        var (board, first) = await UnderARelease("1.3.1", branch: false);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "tag", "acme/v1.3.0", first);
+        await Shell.Git(seed, "tag", "acme/v1.3.1");
+        await Shell.Git(seed, "push", "-q", "origin", "acme/v1.3.0", "acme/v1.3.1");
+        var stamp = board.Cards[1].Milestone!.Value;
+        if (closed) board.Plans[stamp] = board.Plans[stamp] with { Open = false };
+        else Repo.Newest = "acme/v1.3.1";
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Null(await RemoteHead("release/acme/1.3"));
+    }
+
+    // A line's branch switches its product to release issues alone: it is made for a fix that has its release issue,
+    // which the pass files for the milestone, and a story taken before that waits with nothing pushed.
+    [Fact]
+    public async Task AStoryOfAFixWhoseReleaseIssueIsNotFiledYetWaitsAndNoBranchIsMade()
+    {
+        var (board, first) = await UnderARelease("1.3.1", branch: false);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "tag", "acme/v1.3.0", first);
+        await Shell.Git(seed, "push", "-q", "origin", "acme/v1.3.0");
+        board.Cards.Remove(7);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("waits for the release issue of 1.3.1: release/acme/1.3 is made once its milestone has it", outcome.Summary);
+        Assert.Equal(0, seat.Runs);
+        Assert.Null(await RemoteHead("release/acme/1.3"));
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStoryOfAFixReleaseWhoseLineHasNoBranchIsNotBuiltAndSaysSoOnce(bool filed)
+    {
+        var (board, _) = await UnderARelease("1.3.1", branch: false);
+        if (!filed) board.Cards.Remove(7);
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+        var again = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.True(outcome.Idle);
+        Assert.Equal("waits for release/acme/1.3: the line of 1.3.1 has no branch, and no tag to make it at", outcome.Summary);
+        Assert.Equal(outcome.Summary, again.Summary);
+        Assert.Equal(0, seat.Runs);
+        Assert.Empty(Repo.Opened);
+        Assert.Equal(Stages.Ready, board.Cards[1].Stage);
+        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("the fix release `1.3.1`, whose stories are built on `release/acme/1.3`", said);
+        Assert.Contains(Markers.LineMissing, said);
     }
 
     [Fact]
@@ -1669,6 +2354,22 @@ public partial class DevJobRunTests : IDisposable
         Assert.Single(board.Cards[1].Comments, c => c.Body.Contains(Markers.Voyage));
     }
 
+    // The same round on a PR into a line's branch: its base moves by no fix of main's, so the red is the head's own and
+    // nothing waits for main.
+    [Fact]
+    public async Task ARoundThatPushedNothingOnARedOfAPrIntoALinesBranchDoesNotWaitForMain()
+    {
+        var (board, head, _) = await RedOnMainsRed();
+        await Shell.Git(Remote, "update-ref", "refs/heads/release/acme/1.3", "refs/heads/main");
+        Repo.Bases[7] = "release/acme/1.3";
+
+        var outcome = await Run(new Acting(_ => Task.CompletedTask, file: "handoff.md"), board, new Lines(), item: Round(head));
+
+        Assert.DoesNotContain("red only where main is red", outcome.Summary);
+        Assert.Empty(((GatedRepository)Repo).Statuses);
+        Assert.DoesNotContain(Repo.Said, s => s.Body.Contains("harness:gate:waits:", StringComparison.Ordinal));
+    }
+
     // nsail#4817, PR #5354: a red of the head's own (and the red-main story's own red) whose round pushes
     // nothing and says why in words buys the head one more gate: the red is taken back, the status reads
     // pending, and the story is told with no voyage marker.
@@ -1903,6 +2604,25 @@ public partial class DevJobRunTests : IDisposable
         Assert.Contains("a workflow edit", pr.Title);
         Assert.Contains("The first builder's words.", pr.Body);
         Assert.Equal("Opened", outcome.Event);
+    }
+
+    // A carry a builder made and the screen refused is kept as any work: delivered once the screen lifts, its PR names
+    // the merges it settles, as the carry of any other voyage does.
+    [Fact]
+    public async Task ACarrysKeptWorkIsDeliveredNamingTheMergesItSettles()
+    {
+        var (board, _) = await UnderARelease("1.3.1");
+        await MergedOnTheLine();
+        await Run(new Seat(Workflow, null, "fix: the price, carried\n\nWords."), board, new Lines(), configure: CarryRead("**/fix.txt"));
+        Allow(board);
+
+        var outcome = await Run(new NoSeat(), board, new Lines(), configure: CarryRead("**/fix.txt"));
+
+        Assert.Equal("Opened", outcome.Event);
+        var pr = Assert.Single(Repo.Opened);
+        Assert.Equal("story/app-1-carry", pr.Branch);
+        Assert.Contains(Markers.Carried([8]), pr.Body);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.CarryPr(101), StringComparison.Ordinal));
     }
 
     [Fact]

@@ -62,6 +62,11 @@ public sealed class BuildOptions
     // Empty: no push is judged before the gate.
     public List<string> Guards { get; set; } = [];
 
+    // The path globs whose files make the carry of a fix from its line's branch a builder's and a reviewer's,
+    // however cleanly it picks (DevJob): files that must reach the default branch as the line holds them, where
+    // a pick that applies in text proves nothing. Empty: a clean pick lands on its gate's green with no read.
+    public List<string> CarryRead { get; set; } = [];
+
     // The most a run of the Guards takes, in minutes, and the most it waits for its build turn; what is left
     // of the voyage's own time bounds both.
     public int GuardMinutes { get; set; } = 10;

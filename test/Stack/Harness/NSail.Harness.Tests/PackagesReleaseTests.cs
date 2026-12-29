@@ -370,7 +370,7 @@ public class PackagesReleaseTests
             return Task.FromResult<IReadOnlyList<Release>>(Published);
         }
 
-        public new Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+        public new Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true)
         {
             Released.Add(tag);
             Attached.AddRange(files.Select(f => (tag, Path.GetFileName(f))));

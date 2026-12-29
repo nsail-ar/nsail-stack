@@ -34,6 +34,8 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     internal const string OnCourse = "en curso";
     internal const string Ready = "lista para salir";
     internal const string Unarmed = "falta armarla";
+    internal const string Leaving = "saliendo";
+    internal const string InTest = "en test";
     const int StoppedMax = 2;
     internal const string LogoId = "logo";
 
@@ -187,8 +189,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return $"después de {version}";
         }
 
+        // Published, it is being walked, whatever came back from the walk; with its cut running it is on its way out.
         string Course(Issue release, bool waits)
         {
+            if (read.Published.Contains(release.Number)) return InTest;
+            if (release.Stage == Stages.InProgress) return Leaving;
             return waits ? OnCourse : release.Stage is Stages.Backlog or Stages.Analyze ? Unarmed : Ready;
         }
 

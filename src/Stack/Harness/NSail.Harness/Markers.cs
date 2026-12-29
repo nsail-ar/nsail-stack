@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -234,6 +235,73 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:revert:{sha} -->";
     }
 
+    // On the comment that opened the carry of a fix from its line's branch (DevJob): the head the harness
+    // pushed, picked with no hand in it, which lands on green with no read while it is the PR's head. And on the
+    // ones that say a merge into a line does not apply on the default branch, or touches files a carry is always
+    // read for: each said once per merge.
+    public static string Carry(string sha)
+    {
+        return $"<!-- harness:carry:{sha} -->";
+    }
+
+    public static string CarryConflict(string sha)
+    {
+        return $"<!-- harness:carry-conflict:{sha} -->";
+    }
+
+    public static string CarryRead(string sha)
+    {
+        return $"<!-- harness:carry-read:{sha} -->";
+    }
+
+    // A merge into a line's branch settled for the default branch, by its PR's number (Carries): in the description of
+    // the carry that brings it there, and on the story where the harness says the default branch takes no carry of it.
+    // One line per merge.
+    public static string Carried(IEnumerable<int> prs)
+    {
+        return string.Join("\n", prs.Select(pr => $"<!-- harness:carried:{pr.ToString(CultureInfo.InvariantCulture)} -->"));
+    }
+
+    public static IReadOnlyList<int> CarriedIn(string text)
+    {
+        return [.. CarriedLine.Matches(text).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))];
+    }
+
+    static readonly Regex CarriedLine = new(@"^<!-- harness:carried:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    // On the story, the carry's PR as the harness opened it (DevJob), and that one a hand closed with no merge was
+    // said: a carry closed so is not opened again until a hand lifts the hold, and is said once.
+    public static string CarryPr(int pr)
+    {
+        return $"<!-- harness:carry-pr:{pr.ToString(CultureInfo.InvariantCulture)} -->";
+    }
+
+    public static int? CarryPrIn(string text)
+    {
+        return CarryPrLine.Matches(text) is { Count: > 0 } found ? int.Parse(found[^1].Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    }
+
+    // On the story, the PR that merged into its line's branch, as the review that merged it said so: a list of merged
+    // PRs that does not show it yet is behind the merge.
+    public static string LineMerged(int pr)
+    {
+        return $"<!-- harness:line-merged:{pr.ToString(CultureInfo.InvariantCulture)} -->";
+    }
+
+    public static IReadOnlyList<int> LineMergedIn(string text)
+    {
+        return [.. LineMergedLine.Matches(text).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))];
+    }
+
+    static readonly Regex LineMergedLine = new(@"^<!-- harness:line-merged:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    static readonly Regex CarryPrLine = new(@"^<!-- harness:carry-pr:([0-9]{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string CarryShut(int pr)
+    {
+        return $"<!-- harness:carry-shut:{pr.ToString(CultureInfo.InvariantCulture)} -->";
+    }
+
     // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.
     public static string RedAt(string sha)
     {
@@ -333,6 +401,37 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     public static string ReleaseRed(int red)
     {
         return $"<!-- harness:release-red:{red} -->";
+    }
+
+    // On a story built on a line: its branch, at that head, was born on the default branch and is not continued.
+    public static string BornOffItsLine(string head)
+    {
+        return $"<!-- harness:born-off-line:{head} -->";
+    }
+
+    // On a release issue: its tag stands with nothing said, and no machine that publishes its product's cut took it.
+    public static string ReleaseStands(string tag)
+    {
+        return $"<!-- harness:release-stands:{tag} -->";
+    }
+
+    // On a release issue that opens a line: nothing was published from its cut, for the story whose fix entered an
+    // earlier line since the cut began. Said once per merge: a story merged into the line again is said again.
+    public static string ReleaseOvertaken(string sha)
+    {
+        return $"<!-- harness:release-overtaken:{sha} -->";
+    }
+
+    // On a release issue that opens a line: the closed story whose fix main lacks, said once per story.
+    public static string ReleaseLacks(int story)
+    {
+        return $"<!-- harness:release-lacks:{story} -->";
+    }
+
+    // On a published release issue: a story that wears its milestone is worked again, said once per story.
+    public static string ReleaseReturned(int story)
+    {
+        return $"<!-- harness:release-returned:{story} -->";
     }
 
     public static string ReleaseHeld(int red, string hold)
@@ -453,6 +552,12 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     public const string ReleaseNothingNew = "<!-- harness:release-nothing-new -->";
+
+    // On the comment that says a story of a fix release has no line's branch to be built on: said once.
+    public const string LineMissing = "<!-- harness:line-missing -->";
+
+    // A published release that opens its line said the line's branch could not be pushed at its tag.
+    public const string LineNotOpened = "<!-- harness:line-not-opened -->";
 
     // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
     // verbs are counted by (Jobs.Verbs).

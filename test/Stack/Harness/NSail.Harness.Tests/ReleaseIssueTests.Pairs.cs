@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.GitHub;
 using NSail.Harness.Planning;
 using NSail.Harness.Workers;
 
@@ -174,6 +176,28 @@ public partial class ReleaseIssueTests
             columnless, asked, pause ?? (_ => Task.CompletedTask));
     }
 
+    // A release pressed with its milestone, which a person then took off it: the press recorded it, so the milestone
+    // has its issue and no second one is filed for it.
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task AMilestoneAnOpenReleaseIssueRecordedAtItsCutIsOwedNoSecondIssue(bool pressed, int owed)
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Shop 1.3", stage: Stages.InProgress, labels: ["release", "area:shop"]);
+        if (pressed) release.Comments.Add(new(DateTimeOffset.UtcNow, $"Pressed.\n{Markers.ReleaseDispatched("abcdef0", "1.3.0", "shop/v1.0.0")}\n{Markers.ReleaseMilestone(plan.Number)}", "harness"));
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["get_Name"] = _ => "acme/app", ["Login"] = _ => Task.FromResult("harness") }), options.Repositories[0])]);
+        var reader = new SnapshotReader(board, repos, null!, options);
+        var issues = await board.Stories();
+        await reader.ReadDispatched(issues, []);
+
+        var snapshot = await Read(board) with { RecordedMilestones = reader.Recorded(issues) };
+
+        Assert.Equal(owed, WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Unfiled().Count);
+    }
+
     // The pass read the releases before the tag published and the milestones after its walk opened the
     // stamp: under the lock the code host is asked again, and the stamp of a tag just published gets no issue.
     [Theory]
@@ -230,11 +254,14 @@ public partial class ReleaseIssueTests
 
     // The issue is filed and its column write fails: the next pass puts it in Backlog, unless a person
     // placed it meanwhile; a release issue of no version's milestone is not the keeper's to place.
+    // `dash`: the board answers "no column" as the code host's does.
     [Theory]
-    [InlineData(false, Stages.Backlog)]
-    [InlineData(true, Stages.Analyze)]
-    public async Task AFiledReleaseIssueLeftInNoColumnIsPutInBacklogByTheNextPass(bool placed, string stage)
+    [InlineData(false, Stages.Backlog, false)]
+    [InlineData(true, Stages.Analyze, false)]
+    [InlineData(false, Stages.Backlog, true)]
+    public async Task AFiledReleaseIssueLeftInNoColumnIsPutInBacklogByTheNextPass(bool placed, string stage, bool dash)
     {
+        var none = dash ? GitHubBoard.StageIn(JsonDocument.Parse("""{"projectItems":null}""").RootElement, 1) : "";
         var board = new MemoryBoard();
         board.Plan(M13);
         board.Add(9, "a release of no milestone, by hand", stage: "", labels: ["release", "area:shop"]);
@@ -242,6 +269,8 @@ public partial class ReleaseIssueTests
         await Keep(board, new PairLocks(), "box1", await Unfiled(board));
         var (number, filed) = Assert.Single(board.Cards, c => c.Key != 9);
         var left = filed.Stage;
+        filed.Stage = none;
+        board.Cards[9].Stage = none;
 
         var columnless = await Columnless(board);
         if (placed) filed.Stage = Stages.Analyze;
@@ -250,7 +279,7 @@ public partial class ReleaseIssueTests
         Assert.Equal("", left);
         Assert.Equal([number], columnless);
         Assert.Equal(stage, filed.Stage);
-        Assert.Equal("", board.Cards[9].Stage);
+        Assert.Equal(none, board.Cards[9].Stage);
         Assert.Equal(2, board.Cards.Count);
     }
 
@@ -534,6 +563,51 @@ public partial class ReleaseIssueTests
         }
     }
 
+    // A story back from QA still wears the milestone of the version that shipped it: that version's release
+    // issue says so once, however many passes and machines read it, and says nothing of a story still walked.
+    [Fact]
+    public async Task AStoryWorkedAgainInAPublishedReleasesMilestoneIsSaidOnceOnThatRelease()
+    {
+        var board = new MemoryBoard();
+        var worn = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        release.Milestone = worn;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
+        board.Add(3, "a story", stage: Stages.Ready, labels: ["area:shop"]).Milestone = worn;
+        board.Add(4, "a story still walked", stage: Stages.Qa, labels: ["area:shop"]).Milestone = worn;
+        var locks = new PairLocks();
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var snapshot = await Read(board) with { PublishedReleases = new HashSet<int> { 7 } };
+            var words = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Words(new HarnessTexts());
+            await ReleasePairs.Tell(board, locks, Box("box1"), new Markers("review"), _ => Task.FromResult(board.Actor), words, new HarnessTexts(), new HashSet<string>(), NullLogger.Instance, CancellationToken.None);
+        }
+
+        var said = Assert.Single(release.Comments, c => c.Body.Contains("harness:release-returned", StringComparison.Ordinal));
+        Assert.StartsWith("#3 is being worked on and wears the milestone of this version, which is published — QA sent it back, or it was put there since", said.Body);
+        Assert.Contains(Markers.ReleaseReturned(3), said.Body);
+    }
+
+    // Two releases wait for the same story's carry: each is told, by the same word.
+    [Fact]
+    public async Task AWordOwedToTwoReleasesForTheSameStoryIsSaidOnEach()
+    {
+        var board = new MemoryBoard();
+        var first = board.Add(7, "Shop 1.4", stage: Stages.Ready, labels: ["release", "area:shop"]);
+        var second = board.Add(8, "Shop 2.0", stage: Stages.Ready, labels: ["release", "area:shop"]);
+        var told = new HashSet<string>();
+        IReadOnlyList<(int, string, string)> words = [(7, Markers.ReleaseLacks(3), "It waits for #3."), (8, Markers.ReleaseLacks(3), "It waits for #3.")];
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await ReleasePairs.Tell(board, new PairLocks(), Box("box1"), new Markers("review"), _ => Task.FromResult(board.Actor), words, new HarnessTexts(), told, NullLogger.Instance, CancellationToken.None);
+        }
+
+        Assert.Single(first.Comments, c => c.Body.Contains(Markers.ReleaseLacks(3), StringComparison.Ordinal));
+        Assert.Single(second.Comments, c => c.Body.Contains(Markers.ReleaseLacks(3), StringComparison.Ordinal));
+    }
+
     // What a pass tells the armed release issues of no pair, and to which.
     static async Task<IReadOnlyList<int>> Refuse(MemoryBoard board, IStoryLock locks)
     {
@@ -641,6 +715,7 @@ public partial class ReleaseIssueTests
         var options = Scheduleless(label: true, check: true);
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
+            ["Branches"] = _ => Task.FromResult<IReadOnlyList<string>>([]),
             ["get_Name"] = _ => "acme/app",
             ["get_DefaultBranch"] = _ => "main",
             ["RunningWorkflows"] = _ => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()),
@@ -653,6 +728,7 @@ public partial class ReleaseIssueTests
                 return Task.FromResult<IReadOnlyList<Release>>([new Release(tag, DateTimeOffset.UtcNow.AddHours(-1))]);
             },
             ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
+            ["NewestTag"] = _ => Task.FromResult<string?>(null),
             ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
             ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([]),
         });
@@ -777,6 +853,7 @@ public partial class ReleaseIssueTests
         var options = Scheduleless(label: true, check: true);
         var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
+            ["Branches"] = _ => Task.FromResult<IReadOnlyList<string>>([]),
             ["get_Name"] = _ => "acme/app",
             ["Login"] = _ => Task.FromResult("harness"),
             ["Holds"] = args =>
@@ -806,6 +883,42 @@ public partial class ReleaseIssueTests
         Assert.True(touched[8].Said);
     }
 
+    // The code host's answer for a product is kept, none included, until a release of the product shows among the
+    // newest; one it fails to give fails no pass.
+    [Theory]
+    [InlineData("shop/v1.5.0", "1.5.0")]
+    [InlineData(null, null)]
+    [InlineData("fails", null)]
+    public async Task TheNewestVersionOfAProductIsAskedForOnceUntilAReleaseOfItShows(string? answer, string? version)
+    {
+        var asked = 0;
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_Name"] = _ => "acme/app",
+            ["LatestRelease"] = _ =>
+            {
+                asked++;
+                if (answer == "fails") throw new ProviderException("repos/acme/app/releases: more than 30 pages; refusing to answer with a prefix");
+                return Task.FromResult(answer is null ? null : new Release(answer, DateTimeOffset.UtcNow.AddDays(-40)));
+            },
+        }), options.Repositories[0])]);
+        var reader = new SnapshotReader(new MemoryBoard(), repos, null!, options);
+        IReadOnlyList<Milestone> milestones = [new Milestone(1, "shop/v0.15.2")];
+        IReadOnlyList<Release> others = [new Release("clinic/v2.0.0", DateTimeOffset.UtcNow)];
+
+        var first = await reader.ReadNewest(others, milestones);
+        var second = await reader.ReadNewest(others, milestones);
+        var once = asked;
+        await reader.ReadNewest([new Release("shop/v1.6.0", DateTimeOffset.UtcNow)], milestones);
+        await reader.ReadNewest(others, milestones);
+
+        Assert.Equal(version, first.GetValueOrDefault("Shop"));
+        Assert.Equal(first, second);
+        Assert.Equal(1, once);
+        Assert.Equal(2, asked);
+    }
+
     // A product idle past the newest page of releases is asked for by its prefix where an open milestone
     // reads as a version of it, so the stamp of its last cut is not read as a version still to come.
     [Fact]
@@ -815,6 +928,7 @@ public partial class ReleaseIssueTests
         var options = Scheduleless(label: true, check: true);
         var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
+            ["Branches"] = _ => Task.FromResult<IReadOnlyList<string>>([]),
             ["get_Name"] = _ => "acme/app",
             ["LatestRelease"] = a =>
             {

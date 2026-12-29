@@ -51,6 +51,27 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         var sha = pr.HeadSha;
         var n = ctx.Names.StoryOf(pr.Title, head);
 
+        // `no-carry` put on a story whose carry is open: the carry is closed, never landed, and the story's
+        // merge into its line is its landing.
+        if (n is { } waived && ctx.Names.IsCarry(head) && ctx.Repos.IsDefault(Repo.Name) && (pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch)
+            && (await board.Labels(waived, ct)).Contains(Labels.NoCarry))
+        {
+            await Repo.ClosePr(prNumber, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.CarryClosed, ("story", ctx.Names.Ref(waived)), ("default", Repo.DefaultBranch)), Seat), ct);
+            if (await Carries.Waived(ctx, waived, ct) is { } settled) await board.Comment(waived, settled);
+            return new Ending($"PR #{prNumber} closed: {ctx.Names.Ref(waived)} wears {Labels.NoCarry}", "Clean").Outcome(null);
+        }
+
+        // The carry's PR is on its story for the day a hand closes it (DevJob.CarryShut): said here where the job that
+        // opened it died before its word.
+        if (n is { } carried && ctx.Names.IsCarry(head) && ctx.Repos.IsDefault(Repo.Name) && (pr.Base.Length == 0 || pr.Base == Repo.DefaultBranch))
+        {
+            var login = await Repo.Login(ct);
+            if (!(await board.Comments(carried, ct)).Any(c => ctx.Markers.Wrote(c, login) && Markers.CarryPrIn(c.Body) == prNumber))
+            {
+                await board.Comment(carried, $"{HarnessTexts.Fill(ctx.Texts.CarryOpened, ("default", Repo.DefaultBranch), ("pr", prNumber))} {ctx.Texts.Signature}\n{Markers.CarryPr(prNumber)}");
+            }
+        }
+
         // A head already read clean, whose green lapsed under it: it lands with no second read once
         // gated again.
         if (Step.Worker.Merge && n is { } approved
@@ -68,7 +89,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             }
             if (await Behind(prNumber, approved, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
-            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct)).Outcome(null);
+            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr)).Outcome(null);
         }
 
         // A release red's fix whose every failed test the analysis found stale, or the harness's own revert
@@ -78,7 +99,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         {
             if (await Selecting(prNumber, sha, ct) is { } running) return new JobOutcome($"unread — {running.Why}", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"unread — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
-            var landed = await Land(prNumber, sha, red, said.Merged, log, ct);
+            var landed = await Land(prNumber, sha, red, said.Merged, log, ct, pr);
             if (!landed.Failed && said.Obvious) await FileReview(red, prNumber, pr.Title, log, ct);
             return landed.Outcome(null);
         }
@@ -125,7 +146,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
 
         var result = await ctx.RunSeat(new AgentRun(
-            await Prompt(doctrine, prNumber, pr.Base, n, reads, last, ct),
+            await Prompt(doctrine, prNumber, pr.Base, n, reads, last, ct, await CarryOf(pr, n, ct)),
             dir, Seat.Model,
             Access: AgentAccess.Reader,
             MaxTurns: 200,
@@ -138,7 +159,16 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return ending.Outcome(result.QuotaRefused ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
     }
 
-    async Task<string> Prompt(string doctrine, int pr, string onto, int? story, int reads, string? last, CancellationToken ct)
+    // What a carry's reviewer reads it against besides its story: the story's newest merge into a line's branch,
+    // whose change the PR brings to the default one. Empty for any other PR.
+    async Task<string> CarryOf(PullRequest pr, int? story, CancellationToken ct)
+    {
+        if (story is not { } n || !ctx.Names.IsCarry(pr.HeadRef) || !ctx.Repos.IsDefault(Repo.Name)) return "";
+        var merged = (await Repo.PrsOf(n, "merged", ct)).Where(p => p.MergeSha is not null && ReleaseJob.IsLineBranch(p.Base)).MaxBy(p => p.MergedAt);
+        return merged is null ? "" : $", as the carry of what merged into `{merged.Base}` as `{merged.MergeSha}` (PR #{merged.Number}): the same change, on `origin/{Repo.DefaultBranch}`";
+    }
+
+    async Task<string> Prompt(string doctrine, int pr, string onto, int? story, int reads, string? last, CancellationToken ct, string carry = "")
     {
         // The branch the PR merges into: the slot's preparation fetched every branch of the remote, so the
         // seat reads it as `origin/<it>`.
@@ -149,7 +179,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             ["REPO"] = Repo.Name,
             ["BASE"] = onBase,
             ["FINDINGS"] = FindingsFile,
-            ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`)" : "against its own description",
+            ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`){carry}" : "against its own description",
         }, ct);
         string? narrow = null;
         if (reads >= 2 && (Seat.NarrowPrompt ?? Seat.NarrowPromptFile) is not null)
@@ -264,7 +294,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeLapsed, ("pr", prNumber)), Seat));
             return new Ending("clean — approved, main moved under its gate: gated again", "Approved");
         }
-        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct);
+        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct, now);
     }
 
     // What a PR that lands with no read says on its merge, and whether it is an obvious fix; null for any
@@ -273,10 +303,17 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
     // obvious and its diff touches only test projects — its merge quotes each sentence the fix rests on —
     // or when its triage is complex and its head is the revert the harness pushed (CulpritRevert). An
     // obvious triage on a diff that touches anything else is refused, said on the story, and the PR is
-    // read as any other.
+    // read as any other. So is the carry of a fix from its line's branch while its head is the one the harness
+    // picked (DevJob): no hand wrote it, and its gate is its proof.
     async Task<(string Merged, bool Obvious)?> Unread(int story, PullRequest pr, ILogger log, CancellationToken ct)
     {
         if (pr.Base.Length > 0 && pr.Base != Repo.DefaultBranch || !ctx.Repos.IsDefault(Repo.Name)) return null;
+        if (ctx.Names.IsCarry(pr.HeadRef))
+        {
+            var harness = await Repo.Login(ct);
+            var picked = (await ctx.Board.Comments(story, ct)).Any(c => ctx.Markers.Says(c, Markers.Carry(pr.HeadSha), harness));
+            return picked ? (HarnessTexts.Fill(ctx.Texts.CarryMerged, ("pr", pr.Number), ("title", pr.Title)), false) : null;
+        }
         var (title, body, _) = await ctx.Board.Story(story, ct);
         if (!ctx.Texts.IsRed(title) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
         var login = await Repo.Login(ct);
@@ -327,8 +364,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
     // The whole green ending: merge, then say what landed; the move to Merged and the claim's release
     // are the Clean event's (WorkerTypes). A story with a half still open is StillOpen instead — back
-    // to Ready: it rides main only when nothing of it is left open.
-    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct)
+    // to Ready: it rides main only when nothing of it is left open. A merge into a line's branch is Carry: the
+    // fix is owed to the default branch by a PR of its own, unless the story wears `no-carry`.
+    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct, PullRequest read)
     {
         var board = ctx.Board;
         try
@@ -351,7 +389,15 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending($"merged, {list} still open — Ready", "StillOpen");
         }
 
-        await board.Comment(story, JobContext.Signed(what, Seat));
+        if (ctx.Repos.IsDefault(Repo.Name) && ReleaseJob.IsLineBranch(read.Base) && !(await board.Labels(story, ct)).Contains(Labels.NoCarry))
+        {
+            await board.Comment(story, $"{JobContext.Signed(HarnessTexts.Fill(ctx.Texts.LineLanded, ("branch", read.Base), ("pr", pr), ("title", read.Title), ("default", Repo.DefaultBranch)), Seat)}\n{Markers.LineMerged(pr)}");
+            return new Ending($"merged into {read.Base} — Ready, for its carry to {Repo.DefaultBranch}", "Carry");
+        }
+
+        // A merge into a line that `no-carry` makes the story's landing is settled as it is said.
+        var settles = ctx.Repos.IsDefault(Repo.Name) && ReleaseJob.IsLineBranch(read.Base) ? $"\n{Markers.Carried([pr])}" : "";
+        await board.Comment(story, $"{JobContext.Signed(what, Seat)}{settles}");
         return new Ending("landed", "Clean");
     }
 

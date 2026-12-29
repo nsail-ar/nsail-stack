@@ -239,11 +239,16 @@ public partial class ReleaseIssueTests
         Assert.Contains("release #7 (Shop 1.3) waits for #5", plan.Notes);
     }
 
-    // A story merged into a pinned repository lands in the product once a release of that repository holds it.
-    [Fact]
-    public void AStoryMergedWhereAPinHasNotBroughtItHoldsIt()
+    // A story merged into a pinned repository lands in the product once a release of that repository holds it — and,
+    // for the release that is cut from the default branch, once that branch's pin carries the merge.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStoryMergedWhereAPinHasNotBroughtItHoldsIt(bool released)
     {
-        var plan = Plan(new Fixture().Story(5, "Merged", "area:stack").Wears(5, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13).AwaitingRelease(5));
+        var board = new Fixture().Story(5, "Merged", "area:stack").Wears(5, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13);
+
+        var plan = Plan(released ? board.AwaitingPin(5) : board.AwaitingRelease(5));
 
         Assert.DoesNotContain(plan.Items, i => i.Story == 7);
         Assert.Contains("release #7 (Shop 1.3) waits for #5", plan.Notes);
@@ -311,6 +316,8 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("#7", StringComparison.Ordinal));
     }
 
+    // It is closed before it is moved to Closed: a pass that dies between the two leaves a closed issue the sweep
+    // of the closed moves, not an open one in Closed no keeper reads.
     // The keeper that closes an epic whose children are all closed closes a published release, and says the
     // version is walked: once the walk of its tag stamped it, no open issue wears its milestone and nothing
     // open hangs from it. One that has not published closes by its cut alone.
@@ -330,7 +337,7 @@ public partial class ReleaseIssueTests
         var plan = WorkerPlanner.Make(board.Build(), ClosingEpics, Asking);
 
         var chores = plan.Chores.Where(c => c.Story == 7).Select(c => (c.Kind, c.Value)).ToList();
-        if (closes) Assert.Equal([(ChoreKind.MoveStage, "Closed"), (ChoreKind.Close, ""), (ChoreKind.Comment, "Every story of this release is closed: the version is walked.")], chores);
+        if (closes) Assert.Equal([(ChoreKind.Close, ""), (ChoreKind.MoveStage, "Closed"), (ChoreKind.Comment, "Every story of this release is closed: the version is walked.")], chores);
         else Assert.Empty(chores);
     }
 
@@ -537,6 +544,75 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
     }
 
+    // A pass that could not read what main is owed does not read it as nothing: a version that opens a line is not
+    // cut on it, and the plan says so.
+    [Fact]
+    public void AReleaseThatOpensALineIsHeldOnAPassThatCouldNotReadWhatMainIsOwed()
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M14).Story(7, "Ready", Release, title: "Shop 1.4").Wears(7, M14)
+            .Story(4, "Merged", "area:shop").Wears(4, "shop/v1.3.1").Story(8, "Ready", Release, title: "Shop 1.3.1").Wears(8, "shop/v1.3.1").Branch("release/shop/1.3")
+            .OwesUnread("what the default branch is owed of the lines' fixes could not be read (the read failed)");
+
+        var plan = Plan(board);
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Contains("release #7 waits: what the default branch is owed of the earlier lines' fixes could not be read", plan.Notes);
+        Assert.Contains("what the default branch is owed of the lines' fixes could not be read (the read failed)", plan.Notes);
+        // A fix is cut from its line's branch, and waits for nothing main is owed.
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("release #8 waits: what the default branch", StringComparison.Ordinal));
+    }
+
+    // Cut from main, a version that opens a later line would publish without a fix its earlier line holds and main does not.
+    [Fact]
+    public void AReleaseThatOpensALineWaitsWhileMainLacksAFixOfAnEarlierLineOfItsProduct()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).Wears(7, M14).Story(3, "Ready", "area:shop").OwesMain(3, "release/shop/1.3"));
+
+        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+        Assert.Contains("release #7 waits for #3: main lacks the fix of 1.3", plan.Notes);
+        Assert.Contains(plan.Items, i => i.Story == 3 && i.Kind == WorkKind.Dev);
+    }
+
+    // Another product's line, a line that is not earlier, a fix release (cut from its own line) and a preview wait for no carry.
+    [Theory]
+    [InlineData("1.4", "release/clinic/1.3")]
+    [InlineData("1.4", "release/shop/1.4")]
+    [InlineData("1.4", "release/shop/2.0")]
+    [InlineData("1.4.1", "release/shop/1.3")]
+    [InlineData("", "release/shop/1.3")]
+    [InlineData("1.4", "")]
+    public void AReleaseWaitsForNoCarryThatIsNotOfAnEarlierLineOfItsProduct(string version, string line)
+    {
+        var board = new Fixture().Story(7, "Ready", Release);
+        if (version.Length > 0) board.Wears(7, $"shop/v{version}");
+        board.Story(3, "Ready", "area:shop");
+
+        var plan = Plan(line.Length > 0 ? board.OwesMain(3, line) : board);
+
+        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Story == 7);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("main lacks", StringComparison.Ordinal));
+    }
+
+    // A fix is cut from its line's branch: it orders the fixes of that line, and neither holds another line's version nor is held by one.
+    [Theory]
+    [InlineData("1.4", "1.3.1", null, null)]
+    [InlineData("1.4.1", "1.3.1", null, null)]
+    [InlineData("1.3.2", "1.3.1", null, "release #7 waits for #8 (1.3.1) to publish")]
+    [InlineData("1.3.2", "1.3.1", "shop/v1.4.0", "release #7 waits for #8 (1.3.1) to publish")]
+    [InlineData("1.3.2", "1.3.1", "shop/v1.3.1", null)]
+    [InlineData("1.3.1", "1.3", null, "release #7 waits for #8 (1.3.0) to publish")]
+    public void AFixReleaseWaitsForAnEarlierVersionOfItsOwnLineAndHoldsNoOtherLine(string version, string other, string? tagged, string? waits)
+    {
+        var board = new Fixture().Story(7, "Ready", Release).Wears(7, $"shop/v{version}").Story(8, "Backlog", Release).Wears(8, $"shop/v{other}");
+        if (tagged == "shop/v1.4.0") board.Line("shop/1.3", "1.3.0");
+
+        var plan = Plan(tagged is null ? board : board.Tagged(tagged));
+
+        Assert.Equal(waits is null, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        if (waits is not null) Assert.Contains(waits, plan.Notes);
+        else Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void OfTwoVersionsOfAProductTheLowerPublishesFirstWhereverItStands()
     {
@@ -586,6 +662,23 @@ public partial class ReleaseIssueTests
 
         Assert.Empty(plan.Items);
         Assert.Contains("release #7 (Shop 1.3) waits for its Integration check: red at abcdef12", plan.Notes);
+    }
+
+    // The check's verdict on main says nothing of a line's branch: a fix is cut whatever it is, and a version cut from main waits.
+    [Theory]
+    [InlineData("1.3.1", true)]
+    [InlineData("1.3", false)]
+    [InlineData(null, false)]
+    public void AFixReleaseDoesNotWaitForTheCheckItsWorkerNeedsOnMain(string? version, bool cut)
+    {
+        var options = Scheduleless(label: true, check: true);
+        var fixture = new Fixture().Story(7, "Ready", Release, title: "Shop, the next").CheckHolds("release-shop.yml", "red at abcdef12");
+        var board = (version is null ? fixture : fixture.Wears(7, $"shop/v{version}")).Build();
+
+        var plan = WorkerPlanner.Make(board, Worker.Compile(options), new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(options) });
+
+        Assert.Equal(cut, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        Assert.Equal(!cut, plan.Notes.Contains("release #7 (Shop, the next) waits for its Integration check: red at abcdef12"));
     }
 
     static HarnessOptions Scheduleless(bool label, bool check = false)

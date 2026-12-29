@@ -53,11 +53,13 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
         await w.WriteLineAsync($"== walk {ctx.Names.Ref(n)} on {ctx.Options.Machine} slot {slot}");
         await ctx.Workspace.Fetch(dir, prune: false, "+refs/tags/*:refs/tags/*");
+        await ReleaseJob.Sight(ctx.Repos, dir);
 
         var labels = await ctx.Board.Labels(n, ct);
         var product = ProductOf(labels, ctx.Options.Products);
         if (product is null) return new JobOutcome("no product to walk it on (Harness:Products)", Idle: true);
         var merge = (await ctx.LandingOf(n, ct))?.Sha;
+        var lines = await ctx.Repos.OnLines(n, ctx.Names, ct);
         // The lane's environment carries the walker's sign-in, which a tenant that tells its build only to a signed-in caller is asked with.
         var env = await ctx.LaneEnv(started.AddMinutes(step.Minutes), Item, step, ct);
         var live = new List<(string Key, ProductOptions Product, string? Tag, string Answer)>();
@@ -66,7 +68,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             var (tag, why) = await LiveBuilds.Tag(dir, p, env, tenants, ct);
             if (why is not null) await w.WriteLineAsync($"{p.Name} says no build: {why}");
             if (p.Live.TagOnly) await w.WriteLineAsync($"{p.Name} read at newest tag (no header)");
-            live.Add((key, p, tag, await LiveBuilds.LiveIn(dir, merge, tag)));
+            live.Add((key, p, tag, await LiveBuilds.LiveIn(dir, merge, tag, lines)));
         }
         // A story of two products is live when both run it: the walker would find the other one missing and spend the walk saying so.
         var behind = Behind(live.Select(l => (l.Product, l.Answer)), product, labels);

@@ -274,9 +274,10 @@ public sealed class StoryLookup(IReadOnlyList<Issue> issues, IReadOnlyList<Story
         return _withPr.Contains(story);
     }
 
-    public bool Merged(int story)
+    // Null where the pass could not read it: a filter on it then takes the story neither way.
+    public bool? Merged(int story)
     {
-        return merged?.Contains(story) ?? false;
+        return merged?.Contains(story);
     }
 
     // A blocker unblocks at Merged, not at its close: the code a dependent needs is on main. One

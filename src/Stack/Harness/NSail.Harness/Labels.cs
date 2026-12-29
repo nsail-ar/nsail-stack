@@ -33,6 +33,10 @@ public static class Labels
     // proof, and no walk is spent on it.
     public const string NoWalk = "no-walk";
 
+    // A hand's word that a fix made on a line's branch is not owed to the default branch, with the reason on the
+    // story: its merge into the line is its landing, and no carry is opened.
+    public const string NoCarry = "no-carry";
+
     // Broken where a customer runs: before everything, a release and any finishing work included.
     public const string Bug = "bug";
 

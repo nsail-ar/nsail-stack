@@ -273,9 +273,11 @@ sealed class RedRig : IDisposable
         return (await Shell.Git(Remote, "show", $"{reference}:{file}")).Trim();
     }
 
+    // The day branches on the remote: a line's branch is none of them.
     public async Task<string> Branch()
     {
-        return (await Shell.Git(Remote, "for-each-ref", "--format=%(refname:short)", "refs/heads/release")).Trim();
+        var branches = (await Shell.Git(Remote, "for-each-ref", "--format=%(refname:short)", "refs/heads/release")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return string.Join('\n', branches.Where(ReleaseJob.IsDayBranch));
     }
 
     public string Thread => string.Join("\n====\n", Board.Cards[5].Comments.Select(c => c.Body));
@@ -292,6 +294,9 @@ sealed class RedRig : IDisposable
 
         public Release? Newest { get; set; }
 
+        // The releases published before the newest, newest first.
+        public List<Release> Older { get; } = [];
+
         public List<(string Workflow, string Inputs)> Dispatched { get; } = [];
 
         // What happens on main right after a merge, and before the merges are read.
@@ -302,7 +307,7 @@ sealed class RedRig : IDisposable
         public new async Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
         {
             if (state == "merged" && Asked is { } first) await first();
-            return [.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head.EndsWith($"-{story}", StringComparison.Ordinal))];
+            return [.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head.EndsWith($"-{story}", StringComparison.Ordinal) || p.Head.EndsWith($"-{story}-carry", StringComparison.Ordinal))];
         }
 
         public override async Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
@@ -315,7 +320,7 @@ sealed class RedRig : IDisposable
         public override async Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
             var pr = Open.Concat(Merged).Single(p => p.Number == number);
-            return new PullRequest(number, pr.Title, Open.Contains(pr), pr.Head, await HeadOf(remote, pr.Head) ?? "", false, Base: "main") { Merged = Merged.Contains(pr) };
+            return new PullRequest(number, pr.Title, Open.Contains(pr), pr.Head, await HeadOf(remote, pr.Head) ?? "", false, Bodies.GetValueOrDefault(number, ""), Base: "main") { Merged = Merged.Contains(pr) };
         }
 
         public new Task<int> CreatePr(string branch, string title, string body, CancellationToken ct = default, string? onto = null)
@@ -374,8 +379,15 @@ sealed class RedRig : IDisposable
             return await HeadOf(remote, branch) ?? "";
         }
 
+        // What a PR's description says, for the ones that say anything.
+        public Dictionary<int, string> Bodies { get; } = [];
+
+        // What happens on the code host when a status of this context is written.
+        public Action<string>? Marking { get; set; }
+
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
         {
+            Marking?.Invoke(context);
             Marks.Add(new StatusMark(sha, context, state == "success", DateTimeOffset.UtcNow));
             return Task.CompletedTask;
         }
@@ -412,7 +424,7 @@ sealed class RedRig : IDisposable
         // The tags a release's page was published for, with no file.
         public List<string> Pages { get; } = [];
 
-        public new Task CreateRelease(string tag, CancellationToken ct = default)
+        public new Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true)
         {
             Pages.Add(tag);
             return Task.CompletedTask;
@@ -420,7 +432,7 @@ sealed class RedRig : IDisposable
 
         public new Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyList<Release>>(Newest is { } newest ? [newest] : []);
+            return Task.FromResult<IReadOnlyList<Release>>(Newest is { } newest ? [newest, .. Older] : [.. Older]);
         }
 
         public new async Task<IReadOnlyList<Merge>> Changes(string path, DateTimeOffset since, CancellationToken ct = default)

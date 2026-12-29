@@ -12,6 +12,32 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
 {
     public IRepository Default { get; } = repositories.Single(r => r.Options.Label is null).Repository;
 
+    // Whether the default repository has work on a line's branch (ReleaseJob.LineBranch), as far as this harness
+    // has seen: the board's last read held an open issue placed in a fix's milestone, or a job's checkout a line's branch. Until then
+    // no story is built on a line and none owes the default branch a carry, so what asks for either is answered
+    // with no call.
+    public bool Lined => _fixes || _lines;
+
+    volatile bool _fixes;
+    volatile bool _lines;
+
+    // The board as a pass read it: whether an open issue wears the milestone of a fix of a line, or hangs from one that does.
+    public void Fixes(bool open)
+    {
+        _fixes = open;
+    }
+
+    // A line's branch was seen on the remote: it stays there.
+    public void Lines()
+    {
+        _lines = true;
+    }
+
+    // The merges into a line's branch found settled, by their PR, each with its story, that branch and the merge
+    // commit of the carry that settled it on the default branch — none where the harness's word waived it. They
+    // stay so: none is asked for again.
+    public ConcurrentDictionary<int, (int Story, string Line, string? Carry)> Settled { get; } = new();
+
     // Every repository, the default first.
     public IEnumerable<IRepository> All => repositories.OrderBy(r => r.Options.Label is null ? 0 : 1).Select(r => r.Repository);
 
@@ -89,6 +115,20 @@ public sealed class RepositorySet(IReadOnlyList<(IRepository Repository, Reposit
             if (landing is null || bump.At > landing.At) landing = bump;
         }
         return landing;
+    }
+
+    // The story's newest merge into each line's branch of the default repository (ReleaseJob.LineBranch), oldest
+    // first: its work as that line's patches hold it. A story worked again merges there again, and what holds only
+    // an earlier merge does not hold its work. The default branch holds it as another commit, the carry's. A story
+    // worked again on the default branch — a merge there that is no carry — after a merge into a line is not held
+    // by that one either: none older than it is given.
+    public async Task<IReadOnlyList<string>> OnLines(int story, StoryNames names, CancellationToken ct = default)
+    {
+        if (!Lined) return [];
+        var merged = (await Default.PrsOf(story, "merged", ct)).Where(pr => pr.MergeSha is not null).ToList();
+        var again = merged.Where(pr => pr.OntoDefault(Default.DefaultBranch) && !names.IsCarry(pr.Head)).Max(pr => pr.MergedAt);
+        return [.. merged.Where(pr => Jobs.ReleaseJob.IsLineBranch(pr.Base) && !(pr.MergedAt < again))
+            .GroupBy(pr => pr.Base).Select(line => line.MaxBy(pr => pr.MergedAt)!).OrderBy(pr => pr.MergedAt).Select(pr => pr.MergeSha!)];
     }
 
     // The pin a PR headed so moves, and the version it moves it to: null for any other head.

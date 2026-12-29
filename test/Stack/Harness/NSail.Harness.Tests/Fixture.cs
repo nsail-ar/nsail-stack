@@ -23,6 +23,8 @@ sealed class Fixture
     DateTimeOffset? _lastCut;
     readonly HashSet<int> _merged = [];
     readonly HashSet<int> _awaitingRelease = [];
+    readonly HashSet<int> _awaitingPin = [];
+    readonly List<string> _unread = [];
     readonly HashSet<int> _shippedFixes = [];
     readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
@@ -32,6 +34,18 @@ sealed class Fixture
     readonly Dictionary<int, ReleaseDispatch> _dispatched = [];
     readonly HashSet<int> _unsettled = [];
     readonly List<Repositories.Release> _published = [];
+    readonly Dictionary<int, string> _owesMain = [];
+    readonly HashSet<int> _waived = [];
+    readonly List<string> _givenUp = [];
+    readonly Dictionary<string, string> _lines = [];
+    readonly List<string> _lineBranches = [];
+
+    // The repository has this line's branch.
+    public Fixture Branch(string name)
+    {
+        _lineBranches.Add(name);
+        return this;
+    }
     readonly List<Milestone> _milestones = [];
     readonly HashSet<int> _stamped = [];
     readonly Dictionary<int, string> _stampedTags = [];
@@ -205,6 +219,41 @@ sealed class Fixture
         return this;
     }
 
+    // The pass could not read what main is owed, and says so.
+    public Fixture OwesUnread(string note)
+    {
+        _unread.Add(note);
+        return this;
+    }
+
+    // A story whose fix merged into this line's branch and is still owed to main.
+    public Fixture OwesMain(int story, string line)
+    {
+        _owesMain[story] = line;
+        return this;
+    }
+
+    // A line of a product the newest releases do not name (`shop/1.3`), with its newest version as the code host said it.
+    public Fixture Line(string line, string newest)
+    {
+        _lines[line] = newest;
+        return this;
+    }
+
+    // A published release whose walk this harness gave up.
+    public Fixture WalkGivenUp(string tag)
+    {
+        _givenUp.Add(tag);
+        return this;
+    }
+
+    // A story in Ready that wears `no-carry` over a merge into a line's branch nothing settled yet.
+    public Fixture Waived(int story)
+    {
+        _waived.Add(story);
+        return this;
+    }
+
     // A closed issue, in no read of the open ones, and the milestone it wears.
     public Fixture ClosedWears(int closed, string title, int parent = 0)
     {
@@ -217,6 +266,12 @@ sealed class Fixture
     public Fixture AwaitingRelease(int story)
     {
         _awaitingRelease.Add(story);
+        return this;
+    }
+
+    public Fixture AwaitingPin(int story)
+    {
+        _awaitingPin.Add(story);
         return this;
     }
 
@@ -236,6 +291,7 @@ sealed class Fixture
             DueReleases = _due,
             MergedStories = _merged,
             AwaitingRelease = _awaitingRelease,
+            AwaitingPin = _awaitingPin,
             Unshipped = _unshipped,
             ShippedFixes = _shippedFixes,
             ReleaseHolds = _releaseHolds,
@@ -246,8 +302,15 @@ sealed class Fixture
             StampedReleases = _stamped,
             StampedTags = _stampedTags,
             WornAbove = _wornAbove,
+            Lines = _lines,
+            LineBranches = _lineBranches,
             Milestones = _milestones,
             Published = _published,
+            OwesMain = _owesMain,
+            OwesUnread = _unread.Count > 0,
+            Unread = _unread,
+            Waived = _waived,
+            WalksGivenUp = _givenUp,
         };
     }
 }

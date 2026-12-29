@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using NSail.Harness.Jobs;
 using NSail.Harness.Repositories;
 
 namespace NSail.Harness.GitHub;
@@ -538,6 +539,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             .Where(r => !r.GetProperty("draft").GetBoolean() && r.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String)
             .Select(r => new Release(r.GetProperty("tag_name").GetString() ?? "", r.GetProperty("published_at").GetDateTimeOffset(),
                 r.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() ?? "" : ""))
+            .Where(r => !ReleaseVersion.PreRelease(r.Tag))
             .OrderByDescending(r => r.PublishedAt).ToList();
     }
 
@@ -565,11 +567,21 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     internal const int TagSettleAttempts = 6;
     internal static readonly TimeSpan TagSettleWait = TimeSpan.FromSeconds(5);
 
-    public async Task CreateRelease(string tag, CancellationToken ct = default)
+    public async Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true)
     {
         try
         {
-            await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", new { tag_name = tag, name = tag, generate_release_notes = true }, ct), ct);
+            if (previous is null)
+            {
+                object page = latest ? new { tag_name = tag, name = tag, generate_release_notes = true } : new { tag_name = tag, name = tag, generate_release_notes = true, make_latest = "false" };
+                await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", page, ct), ct);
+                return;
+            }
+            // The release's own call takes no tag to write its notes from: they are asked for first, and sent as its body.
+            var notes = await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases/generate-notes", new { tag_name = tag, previous_tag_name = previous }, ct), ct);
+            var body = notes.ValueKind == JsonValueKind.Object && notes.TryGetProperty("body", out var written) && written.ValueKind == JsonValueKind.String ? written.GetString() : "";
+            object noted = latest ? new { tag_name = tag, name = tag, body } : new { tag_name = tag, name = tag, body, make_latest = "false" };
+            await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", noted, ct), ct);
         }
         // GitHub refuses a second release of one tag: the first one stands.
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
@@ -579,7 +591,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
 
     // A draft until its last file is on it, so a cut that fails between leaves no published page short of
     // files; a page already published takes the files it lacks.
-    public async Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default)
+    public async Task PublishRelease(string tag, IReadOnlyList<string> files, CancellationToken ct = default, bool latest = true)
     {
         JsonElement release;
         try
@@ -602,7 +614,9 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         }
         if (!release.GetProperty("draft").GetBoolean()) return;
         var id = release.GetProperty("id").GetInt64();
-        await Settled(() => gh.Send(HttpMethod.Patch, $"repos/{repo}/releases/{id}", new { draft = false }, ct), ct);
+        // A draft is never the latest: which release is, is said as the page is published.
+        object publish = latest ? new { draft = false } : new { draft = false, make_latest = "false" };
+        await Settled(() => gh.Send(HttpMethod.Patch, $"repos/{repo}/releases/{id}", publish, ct), ct);
     }
 
     // A tag pushed a moment ago is not yet a tag to the releases API: it answers "must have a valid tag"
@@ -638,13 +652,30 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         return written.GetProperty("commit").GetProperty("sha").GetString()!;
     }
 
+    public async Task<IReadOnlyList<(int Story, PrRef Pr)>> MergedInto(string prefix, CancellationToken ct = default)
+    {
+        return [.. (await Merged(ct)).Where(m => m.Pr.Base.StartsWith(prefix, StringComparison.Ordinal)).Select(m => (m.Story, m.Pr)).OrderBy(m => m.Pr.MergedAt)];
+    }
+
+    public async Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
+    {
+        try
+        {
+            return [.. (await gh.GetAll($"repos/{repo}/git/matching-refs/heads/{prefix}", ct: ct)).Select(r => (r.GetProperty("ref").GetString() ?? "")["refs/heads/".Length..])];
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return [];
+        }
+    }
+
     public async Task<string?> NewestTag(string prefix, CancellationToken ct = default)
     {
         // The query matches anywhere in the name: the prefix is checked here.
         var data = await gh.GraphQl(TagsQuery, new { o = Owner, n = repo.Split('/')[1], q = prefix }, ct);
         return data.GetProperty("repository").GetProperty("refs").GetProperty("nodes").EnumerateArray()
             .Select(t => t.GetProperty("name").GetString() ?? "")
-            .FirstOrDefault(name => name.StartsWith(prefix, StringComparison.Ordinal));
+            .FirstOrDefault(name => name.StartsWith(prefix, StringComparison.Ordinal) && !ReleaseVersion.PreRelease(name));
     }
 
     public async Task<bool> Holds(string reference, string sha, CancellationToken ct = default)

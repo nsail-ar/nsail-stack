@@ -52,7 +52,11 @@ public static class WorkerPlanner
             notes.Add($"release andon ({a.Product}): its work goes first until its cut ships — waits for {a.Waits}");
             if (a is { AwaitsPr: { } own, RevertsAt: { } reverts } && reverts <= board.ReadAt) notes.Add($"#{a.Story}: past its two hours, its own {own} is open and not red — it is proved before any culprit is reverted");
         }
-        var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
+        foreach (var tag in board.WalksGivenUp)
+        {
+            notes.Add($"{tag}'s walk was started {SnapshotReader.WalksMost} times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it ends it");
+        }
+        var lookup = new StoryLookup(issues, board.Prs, board.OwesUnread ? null : board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;
         var prsByStory = board.Prs.GroupBy(p => p.Story).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Number).ToList());
         var released = Released(board, issues, workers, options);
@@ -129,6 +133,7 @@ public static class WorkerPlanner
         Sweep(i => i.Has(Labels.Bug), bug: true);
         notes.AddRange(board.RehearsalNotes);
         notes.AddRange(board.ReleaseNotes);
+        notes.AddRange(board.Unread);
         var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds);
         notes.AddRange(askedNotes);
         items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
@@ -172,13 +177,16 @@ public static class WorkerPlanner
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
                     if (!w.Takes(asks ? i with { SubIssues = 0 } : i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
                     // An ancestor's blocker holds a story's start: never its analysis, a round on its open PR,
-                    // a bug's fix or the andon's own work.
-                    if (w.TakesNew && !bug && !owned && released.Blocked(i) is { } blocked)
+                    // a bug's fix or the andon's own work. Nor the carry of a fix its line already holds, nor
+                    // the landing `no-carry` makes of one: that story started before, and no limit on new work
+                    // holds it either.
+                    var carries = w.TakesNew && (board.OwesMain.ContainsKey(i.Number) || board.Waived.Contains(i.Number));
+                    if (w.TakesNew && !bug && !owned && !carries && released.Blocked(i) is { } blocked)
                     {
                         if (!notes.Contains(blocked)) notes.Add(blocked);
                         continue;
                     }
-                    if (holding && !owned && !Red(i, options) && !asks)
+                    if (holding && !owned && !carries && !Red(i, options) && !asks)
                     {
                         next ??= i.Number;
                         continue;
@@ -361,7 +369,12 @@ public static class WorkerPlanner
         foreach (var (product, prefix) in ReleaseIssues.PrefixesOf(workers.Where(w => w.Kind == WorkKind.Release).Select(w => w.Options))) prefixes.TryAdd(product, prefix);
         return new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options))
         {
+            AwaitingPin = board.AwaitingPin,
             Newest = NewestReleases(board, prefixes),
+            NewestOfLine = NewestOfLines(board, prefixes),
+            LineBranches = board.LineBranches,
+            OwesMain = board.OwesMain,
+            OwesUnread = board.OwesUnread,
             Above = board.Above,
             Worn = board.WornAbove,
             Published = board.PublishedReleases,
@@ -371,6 +384,7 @@ public static class WorkerPlanner
             Stamped = board.StampedReleases,
             Tags = board.StampedTags,
             StampedIn = board.StampedMilestones,
+            Recorded = board.RecordedMilestones,
             Dispatched = board.Dispatched,
             Unsettled = board.UnsettledReleases,
             Now = board.ReadAt,
@@ -387,6 +401,23 @@ public static class WorkerPlanner
             var prefix = $"{tags}v";
             var versions = board.Published.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).Select(r => ReleaseVersion.Read(r.Tag[prefix.Length..])).OfType<string>().ToList();
             if (versions.Count > 0) newest[product] = versions.Aggregate((a, b) => ReleaseVersion.Compare(a, b) >= 0 ? a : b);
+        }
+        return newest;
+    }
+
+    // Each line's newest published version of each product (`{product}/{X.Y}`): among the releases the read holds,
+    // else the one the read asked for by the line (SnapshotReader.ReadLines).
+    static Dictionary<string, string> NewestOfLines(BoardSnapshot board, IReadOnlyDictionary<string, string> prefixes)
+    {
+        var newest = new Dictionary<string, string>(board.Lines, StringComparer.OrdinalIgnoreCase);
+        foreach (var (product, tags) in prefixes)
+        {
+            var prefix = $"{tags}v";
+            var versions = board.Published.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).Select(r => ReleaseVersion.Read(r.Tag[prefix.Length..])).OfType<string>();
+            foreach (var of in versions.GroupBy(ReleaseVersion.LineOf))
+            {
+                newest[$"{product}/{of.Key}"] = of.Aggregate((a, b) => ReleaseVersion.Compare(a, b) >= 0 ? a : b);
+            }
         }
         return newest;
     }
@@ -570,6 +601,9 @@ public static class WorkerPlanner
     {
         if (!w.On.TryGetValue(evt, out var actions)) yield break;
         var why = $"{w.Name}: {evt}";
+        // Closed before it is moved: a closed story left in its column is moved by the sweep of the closed
+        // (HarnessLoop.SweepClosed), and an open one in Closed is no keeper's.
+        if (actions.Any(a => a.Close is true)) yield return new Chore(ChoreKind.Close, i.Number, "", why);
         foreach (var a in actions)
         {
             if (a.MoveTo is { } stage && stage != i.Stage) yield return new Chore(ChoreKind.MoveStage, i.Number, stage, why);
@@ -582,7 +616,6 @@ public static class WorkerPlanner
                 foreach (var l in ActionOptions.Names(add).Where(l => !i.Has(l))) yield return new Chore(ChoreKind.AddLabel, i.Number, l, why);
             }
             if (a.Comment is { } comment) yield return new Chore(ChoreKind.Comment, i.Number, comment, why);
-            if (a.Close is true) yield return new Chore(ChoreKind.Close, i.Number, "", why);
         }
     }
 }

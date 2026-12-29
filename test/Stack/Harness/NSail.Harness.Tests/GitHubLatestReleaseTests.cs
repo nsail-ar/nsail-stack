@@ -24,6 +24,39 @@ public class GitHubLatestReleaseTests
         }
     }
 
+    sealed class Answers(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    static string Published(string tag, int day)
+    {
+        return $$"""{"tag_name":"{{tag}}","draft":false,"prerelease":{{(tag.Contains('-') ? "true" : "false")}},"published_at":"2026-11-{{day:00}}T00:00:00Z","body":""}""";
+    }
+
+    // A build published with a suffix stands beside the versions: it is not the product's last release, and not
+    // among its releases.
+    [Fact]
+    public async Task APreReleaseIsNoReleaseOfItsProduct()
+    {
+        var repo = Repo(new Answers($"[{Published("shop/v1.4.0-rc.1", 20)},{Published("shop/v1.3.0", 10)},{Published("shop/v1.3.0-preview.2", 5)}]"));
+
+        Assert.Equal("shop/v1.3.0", (await repo.LatestRelease("shop/v"))?.Tag);
+        Assert.Equal(["shop/v1.3.0"], (await repo.Releases()).Select(r => r.Tag));
+    }
+
+    // Nor is its tag the newest of a line.
+    [Fact]
+    public async Task APreReleasesTagIsNotTheNewestOfItsLine()
+    {
+        var repo = Repo(new Answers("""{"data":{"repository":{"refs":{"nodes":[{"name":"shop/v1.3.2-rc.1"},{"name":"shop/v1.3.1"},{"name":"shop/v1.3.0"}]}}}}"""));
+
+        Assert.Equal("shop/v1.3.1", await repo.NewestTag("shop/v1.3."));
+    }
+
     static GitHubRepository Repo(HttpMessageHandler handler)
     {
         var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") });

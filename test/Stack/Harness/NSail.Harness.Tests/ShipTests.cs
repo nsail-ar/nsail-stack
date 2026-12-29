@@ -57,8 +57,11 @@ public sealed class ShipTests : IDisposable
     // `clinicHere` off leaves Clinic's Release worker configured and not enabled on this machine;
     // `secondOnly` links the story to the second fix alone, which the cut holds. `releases`: an issue may be
     // a release; `arrange` lays the board before the walk.
+    // The repository of the last walk, and how many times it was asked for a story's merged PRs.
+    DevJobRunTests.FileRepository? _repo;
+
     async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null,
-        bool releases = false, Action<MemoryBoard>? arrange = null)
+        bool releases = false, Action<MemoryBoard>? arrange = null, bool lined = false, bool ships = false, string? alsoTagged = null)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -75,6 +78,7 @@ public sealed class ShipTests : IDisposable
         if (cutBeforeFix) await Shell.Git(seed, "tag", "shop/v1.1.0");
         var second = await Commit(seed, "app#7: fix the second red (#13)");
         if (!cutBeforeFix) await Shell.Git(seed, "tag", "shop/v1.1.0");
+        if (alsoTagged is not null) await Shell.Git(seed, "tag", alsoTagged, first);
         await Shell.Git(seed, "push", "-q", "origin", "--all");
         await Shell.Git(seed, "push", "-q", "origin", "--tags");
 
@@ -85,7 +89,7 @@ public sealed class ShipTests : IDisposable
             Repositories = [new RepositoryOptions { Name = "acme/app" }, new RepositoryOptions { Name = "acme/framework", BranchPrefix = "stack", Label = "area:stack" }],
             Workers =
             {
-                ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" },
+                ["release-shop"] = ships ? new WorkerOptions { Type = "Release", Product = "Shop", Image = new ImageOptions() } : new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" },
                 ["release-clinic"] = new WorkerOptions { Type = "Release", Product = "Clinic", Workflow = "release-clinic.yml", Enabled = clinicHere },
             },
         };
@@ -105,7 +109,10 @@ public sealed class ShipTests : IDisposable
         _cut = second;
         arrange?.Invoke(board);
         var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
-        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        if (lined) repos.Lines();
+        _repo = repo;
+        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace> { [repo.Name] = workspace },
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         var log = Path.Combine(_root, "ship.log");
         for (var i = 0; i < walks; i++)
@@ -303,6 +310,42 @@ public sealed class ShipTests : IDisposable
         Assert.Single(board.Cards[10].Comments);
     }
 
+    // A build published with a suffix is no release: the walk of a version reads what shipped since the version
+    // before it, whatever pre-release stands between them.
+    [Fact]
+    public async Task TheWalkOfAVersionReadsSinceTheVersionBeforeItAndNoPreRelease()
+    {
+        var (board, log) = await Walk("a story", secondOnly: true, alsoTagged: "shop/v1.0.5-rc.1");
+
+        Assert.Contains("== ship shop/v1.1.0 (since shop/v1.0.0)", log);
+        Assert.Equal("Released", board.Cards[7].Stage);
+    }
+
+    // A machine's own cut died between the release's page and its word: the tag is walked with the preview still
+    // In-Progress and nothing said but that its cut started. The tag stands on that commit, so the walk tells the
+    // preview, and once the release job says its word it closes with what shipped in it.
+    [Fact]
+    public async Task APreviewWhoseCutDiedBeforeItsWordIsToldTheWalkOfTheTagThatStandsWhereItStarted()
+    {
+        var (board, _) = await Walk("a story", secondOnly: true, releases: true, ships: true, arrange: b =>
+        {
+            b.Add(9, "Shop, as it is", stage: Stages.InProgress, labels: ["release", "area:shop"])
+                .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Cutting.\n{Markers.ReleaseStarted(_cut)}", "harness"));
+            b.Add(10, "Shop, started elsewhere", stage: Stages.InProgress, labels: ["release", "area:shop"])
+                .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Cutting.\n{Markers.ReleaseStarted(new string('1', 40))}", "harness"));
+        });
+
+        Assert.Equal("shop/v1.1.0", Markers.ReleaseTagOf(board.Cards[9].Comments[1].Body));
+        Assert.Contains(Markers.ReleaseStamped, board.Cards[9].Comments[1].Body);
+        Assert.Single(board.Cards[10].Comments);
+
+        board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}\n{Markers.ReleaseCut(_cut)}\n{Markers.ReleaseTag("shop/v1.1.0")}", "harness"));
+        board.Cards[9].Stage = Stages.Qa;
+        board.Cards[7].ClosedAt = DateTimeOffset.UtcNow;
+
+        Assert.True(await ReleaseIssueTests.Closes(board, 9));
+    }
+
     // A preview wears no milestone and its cut numbers it: the commit it said it published at ties it to
     // the tag that holds it. The walk tells it the tag, and it waits for the stories that wear that tag's
     // milestone, which the walk gave to what shipped wearing none.
@@ -415,6 +458,169 @@ public sealed class ShipTests : IDisposable
 
         Assert.Equal(stage, board.Cards[7].Stage);
         Assert.Equal(stage == "Released", log.Contains("app#7: held by shop/v1.1.0", StringComparison.Ordinal));
+    }
+
+    // main: `first` (shop/v1.3.0), then story 7's carry (#15), cut as shop/v1.4.0. The line 1.3, off
+    // shop/v1.3.0, holds story 7's own merge (#14), cut as shop/v1.3.1. The releases are walked in the order given.
+    Task<(MemoryBoard Board, string Log)> WalkALine(params string[] tags)
+    {
+        return WalkALine(null, tags);
+    }
+
+    // `arrange`: an issue may be a release, and this lays the board before the walks.
+    async Task<(MemoryBoard Board, string Log)> WalkALine(Action<MemoryBoard>? arrange, params string[] tags)
+    {
+        Directory.CreateDirectory(_root);
+        var remote = Path.Combine(_root, "remote.git");
+        await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", remote);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(_root, "clone", "-q", remote, seed);
+        await Commit(seed, "first");
+        await Shell.Git(seed, "tag", "shop/v1.3.0");
+        await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1.3");
+        var onLine = await Commit(seed, "app#7: fix: the price (#14)");
+        await Shell.Git(seed, "tag", "shop/v1.3.1");
+        await Shell.Git(seed, "checkout", "-q", "main");
+        var carry = await Commit(seed, "app#7: fix: the price (#15)");
+        await Shell.Git(seed, "tag", "shop/v1.4.0");
+        await Shell.Git(seed, "push", "-q", "origin", "--all");
+        await Shell.Git(seed, "push", "-q", "origin", "--tags");
+
+        var options = new HarnessOptions
+        {
+            Machine = "box",
+            WorkRoot = Path.Combine(_root, "work"),
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Workers = { ["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml" } },
+        };
+        if (arrange is not null)
+        {
+            options.Board.ReleaseLabel = "release";
+            options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        }
+        var at = DateTimeOffset.UtcNow.AddHours(-3);
+        var repo = new DevJobRunTests.FileRepository(remote) { Landed = new Merge(carry, at.AddHours(1)) };
+        repo.Merged.Add(new PrRef(14, "app#7: fix: the price", "story/app-7", at, "acme/app", onLine, "release/shop/1.3"));
+        repo.Merged.Add(new PrRef(15, "app#7: fix: the price", "story/app-7-carry", at.AddHours(1), "acme/app", carry));
+        var board = new MemoryBoard();
+        board.Add(7, "a story", stage: "Merged");
+        arrange?.Invoke(board);
+        var workspace = new Workspace(Path.Combine(_root, "ws"), remote, null, 1, "Gru", "gru@example.com");
+        var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+            new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
+        var log = Path.Combine(_root, "ship.log");
+        foreach (var tag in tags)
+        {
+            await new ShipJob(new WorkItem(WorkKind.Ship, null, null, "release", $"{tag} published", "release-shop.yml", Worker: "release-shop", ProductName: "Shop", Tag: tag), ctx)
+                .Run(1, log, CancellationToken.None);
+        }
+        return (board, await File.ReadAllTextAsync(log));
+    }
+
+    // The walk asks for a story's merged PRs once, whether or not a line's work is known: what a tag holds of a story
+    // fixed on a line is read off those.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWalkAsksForAStorysMergesOnceWhetherOrNotALinesWorkIsKnown(bool lined)
+    {
+        await Walk("a story", lined: lined);
+
+        Assert.Equal(1, _repo!.MergedReads);
+    }
+
+    // The fix's release issue, published and waiting for its walk, and the story in its milestone.
+    static void AFix(MemoryBoard board)
+    {
+        board.Add(9, "Release shop/v1.3.1", stage: Stages.Qa, labels: ["release", "area:shop"]).Milestone = board.Titled("shop/v1.3.1").Number;
+        board.Cards[7].Milestone = board.Cards[9].Milestone;
+    }
+
+    // The patch holds the story's merge into its line, and never its carry to main.
+    [Fact]
+    public async Task AStoryFixedOnALineIsReleasedByThePatchThatHoldsItsMergeThere()
+    {
+        var (board, log) = await WalkALine(AFix, "shop/v1.3.1");
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Contains("app#7: held by shop/v1.3.1", log);
+        Assert.Equal("shop/v1.3.1", Worn(board, 7));
+    }
+
+    // The tag is walked before the issue says it published, and its milestone was renamed, or taken off the issue,
+    // since the press: the press recorded it, and that is the milestone that stamps what shipped.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWalkBeforeThePublishedWordStampsWithTheMilestoneThePressRecorded(bool worn)
+    {
+        var (board, _) = await WalkALine(b =>
+        {
+            var renamed = b.Titled("shop/the fix").Number;
+            var release = b.Add(9, "Release shop/v1.3.1", stage: Stages.InProgress, labels: ["release", "area:shop"]);
+            if (worn) release.Milestone = renamed;
+            release.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Pressed.\n{Markers.ReleaseDispatched("abcdef0", "1.3.1", "shop/v1.3.0")}\n{Markers.ReleaseMilestone(renamed)}", b.Actor));
+        }, "shop/v1.3.1");
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Equal("shop/the fix", Worn(board, 7));
+        Assert.Contains(board.Cards[9].Comments, c => c.Body.Contains(Markers.ReleaseStamped, StringComparison.Ordinal) && c.Body.Contains(Markers.ReleaseMilestone(board.Titled("shop/the fix").Number), StringComparison.Ordinal));
+        Assert.DoesNotContain("shop/v1.3.1", board.ClosedVersions);
+    }
+
+    // Nothing reads under a walked release: one whose own walk was given up is closed by the walk that goes past it.
+    [Fact]
+    public async Task AWalkThatGoesPastAReleaseGivenUpClosesItsVersionToo()
+    {
+        SnapshotReader.Overtakes("shop/v1.4.0", ["shop/v1.3.1"]);
+
+        var (board, log) = await WalkALine("shop/v1.4.0", "shop/v1.4.0");
+
+        Assert.Equal(["shop/v1.3.1", "shop/v1.4.0"], board.ClosedVersions.Order());
+        Assert.Single(log.Split('\n'), l => l.StartsWith("shop/v1.3.1: its own walk never finished here", StringComparison.Ordinal));
+    }
+
+    // The walk that goes past a release an issue published says that release's walk on its issue, as its own walk
+    // would have: the issue is not left waiting for a walk that never comes.
+    [Fact]
+    public async Task AWalkThatGoesPastAnIssuesReleaseGivenUpSaysItsWalkOnThatIssue()
+    {
+        SnapshotReader.Overtakes("shop/v1.4.0", ["shop/v1.3.1"]);
+
+        var (board, _) = await WalkALine(b => b.Add(9, "Release shop/v1.3.1", stage: Stages.Qa, labels: ["release", "area:shop"]).Milestone = b.Titled("shop/v1.3.1").Number, "shop/v1.4.0");
+
+        var said = Assert.Single(board.Cards[9].Comments).Body;
+        Assert.Contains(Markers.ReleaseStamped, said);
+        Assert.Contains(Markers.ReleaseTag("shop/v1.3.1"), said);
+        Assert.True(board.Plans.Values.Single(m => m.Title == "shop/v1.3.1").Open);
+        Assert.Contains("shop/v1.4.0", board.ClosedVersions);
+    }
+
+    // The later version's commits name the story by its carry: its range is main's since the line left it. A story
+    // the range only names keeps the milestone it wears, which is its fix's.
+    [Fact]
+    public async Task ALaterVersionThatNamesTheCarryLeavesTheStoryInItsFixsMilestone()
+    {
+        var (board, log) = await WalkALine(AFix, "shop/v1.3.1", "shop/v1.4.0");
+
+        Assert.Contains("== ship shop/v1.4.0 (since shop/v1.3.1)", log);
+        Assert.Contains("app#7 named, not stamped: it wears a milestone", log);
+        Assert.Equal("shop/v1.3.1", Worn(board, 7));
+        Assert.Contains("shop/v1.4.0", board.ClosedVersions);
+    }
+
+    // The later version holds the carry and is walked first: the story ships in it and keeps its fix's milestone,
+    // which is open and another's plan; the fix's walk then finds it Released, and named.
+    [Fact]
+    public async Task AVersionWalkedBeforeTheFixReleasesTheStoryByItsCarryAndLeavesItInItsFixsMilestone()
+    {
+        var (board, log) = await WalkALine(AFix, "shop/v1.4.0", "shop/v1.3.1");
+
+        Assert.Equal("Released", board.Cards[7].Stage);
+        Assert.Contains("app#7: held by shop/v1.4.0", log);
+        Assert.Contains("app#7: shipped in shop/v1.4.0 and keeps the open milestone it wears", log);
+        Assert.Equal("shop/v1.3.1", Worn(board, 7));
+        Assert.Contains(Markers.ReleaseTag("shop/v1.3.1"), Assert.Single(board.Cards[9].Comments).Body);
     }
 
     [Fact]

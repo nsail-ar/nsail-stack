@@ -27,6 +27,19 @@ public sealed class StoryNames(string key, IReadOnlyCollection<string> prefixes)
         return $"{prefix}/{Key}-{story}";
     }
 
+    // The branch a story's fix on a line's branch is carried to the default branch on, and whether a head is one.
+    public string CarryBranch(string prefix, int story)
+    {
+        return $"{Branch(prefix, story)}{CarrySuffix}";
+    }
+
+    public bool IsCarry(string head)
+    {
+        return head.EndsWith(CarrySuffix, StringComparison.Ordinal) && BranchStory(head) is not null;
+    }
+
+    const string CarrySuffix = "-carry";
+
     // A title without a leading `{key}#{n}:`, as a seat may write one.
     public string Untitled(string title)
     {

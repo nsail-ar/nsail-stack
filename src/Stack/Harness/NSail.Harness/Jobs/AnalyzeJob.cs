@@ -151,7 +151,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         {
             var stage = await board.StageOf(story.Number, ct);
             titles.Add($"{names.Ref(story.Number)} — {story.Title.ReplaceLineEndings(" ")}");
-            return $"{names.Ref(story.Number)} ({(stage.Length > 0 ? stage : "no stage")}{state})";
+            return $"{names.Ref(story.Number)} ({(Stages.None(stage) ? "no stage" : stage)}{state})";
         }
         var lines = new List<string>();
         if (parent is not null) lines.Add($"Parent: {await Line(parent, "")}");
@@ -280,6 +280,10 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 if (triage is { Kind: RedTriage.None }) return new Ending("Ready — no culprit named: the cut's commits are halved", "Halve");
                 // The move is the Ready event's (WorkerTypes), once the lock is off.
                 return new Ending("Ready", "Ready");
+            // A verdict that ends the story, or hides it under its parts, would leave its merge into a line owed to no one.
+            case "VERDICT: split" or "VERDICT: closed" or "VERDICT: done" when comment.Trim().Length > 0 && await OwesMain(n, verdict["VERDICT: ".Length..], ct) is { } owes:
+                refusal = owes;
+                break;
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
                 return await Split(n, parts, dir, Post, ct);
             case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } pending:
@@ -314,6 +318,11 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 if (refused is not null)
                 {
                     refusal = refused;
+                    break;
+                }
+                if (await OffItsLine(n, fix, ct) is { } offLine)
+                {
+                    refusal = offLine;
                     break;
                 }
                 if (fix.Count > 0) comment = $"{comment.TrimEnd()}\n\n{Markers.Fix(fix)}";
@@ -456,14 +465,48 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // The commits of the default branch a done verdict names as already holding the story's work
     // (fix.txt, one sha per line), each checked in the slot's clone and written whole. A release red
     // with no merge of its own names at least one: the release carries what is named and nothing else.
+    // Why no verdict that ends the story — `done`, `closed`, `split` — ends the analysis of one fixed on a line's
+    // branch: the default branch still lacks its carry (Carries), and the story would end short of it. Null where
+    // nothing is owed, or the story wears `no-carry`.
+    async Task<string?> OwesMain(int n, string verdict, CancellationToken ct)
+    {
+        if (!ctx.Repos.Lined || (await ctx.Board.Labels(n, ct)).Contains(Labels.NoCarry)) return null;
+        var owed = await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
+        if (owed.Count == 0) return null;
+        return HarnessTexts.Fill(ctx.Texts.DoneOwesMain, ("verdict", verdict), ("branch", owed[^1].Base), ("default", ctx.Repos.Default.DefaultBranch), ("prs", string.Join(", ", owed.Select(pr => $"#{pr.Number}"))));
+    }
+
+    // Why `done` cannot end a story of a fix (ReleaseIssues.PatchOf): the fix is cut from its line's branch, and
+    // that branch holds neither the commits the analysis named nor, with none named, a merge of the story. Done
+    // so, the version would publish without it. Null for any other story, and where the line holds the work.
+    async Task<string?> OffItsLine(int n, IReadOnlyList<string> fix, CancellationToken ct)
+    {
+        if (!ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Repo, ctx.Options, n, ct) is not { } patch) return null;
+        var mirror = await ctx.Workspace.Tags();
+        var line = await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, mirror, ct);
+        var lacks = new List<string>();
+        foreach (var sha in fix)
+        {
+            if (line is null || (await Shell.Run("git", ["merge-base", "--is-ancestor", sha, line.Value.Sha], mirror, ct: ct)).ExitCode != 0) lacks.Add($"`{sha[..Math.Min(8, sha.Length)]}`");
+        }
+        if (fix.Count == 0 && (await ctx.Repos.Default.PrsOf(n, "merged", ct)).Any(pr => pr.MergeSha is not null && pr.Base == patch.Branch)) return null;
+        if (fix.Count > 0 && lacks.Count == 0) return null;
+        var what = fix.Count == 0 ? "any work of this story: the analysis named no commit, and no PR of the story merged into it" : $"{string.Join(", ", lacks)}, which the analysis named";
+        return HarnessTexts.Fill(ctx.Texts.DoneOffItsLine, ("version", patch.Version), ("branch", patch.Branch), ("what", what), ("default", ctx.Repos.Default.DefaultBranch));
+    }
+
+    // A commit named for a story of a fix may be one its line's branch alone holds: the fix is cut from there.
     async Task<(IReadOnlyList<string> Shas, string? Refused)> NamedFix(int n, string title, string dir, string named, CancellationToken ct)
     {
         var shas = new List<string>();
+        var line = ctx.Repos.Lined && await ReleaseIssues.PatchOf(ctx.Board, ctx.Repo, ctx.Options, n, ct) is { } patch
+            ? (await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, await ctx.Workspace.Tags(), ct))?.Sha : null;
         foreach (var name in named.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct())
         {
             if (!ShaName().IsMatch(name)) return ([], HarnessTexts.Fill(ctx.Texts.DoneFixNotThere, ("sha", "a line that is no sha")));
             var whole = await Shell.Run("git", ["rev-parse", "--verify", "--quiet", $"{name}^{{commit}}"], dir);
-            if (whole.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), $"origin/{ctx.Repo.DefaultBranch}"], dir)).ExitCode != 0)
+            if (whole.ExitCode != 0 || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), $"origin/{ctx.Repo.DefaultBranch}"], dir)).ExitCode != 0
+                && (line is null || (await Shell.Run("git", ["merge-base", "--is-ancestor", whole.Output.Trim(), line], dir)).ExitCode != 0))
             {
                 return ([], HarnessTexts.Fill(ctx.Texts.DoneFixNotThere, ("sha", $"`{name}`")));
             }

@@ -70,4 +70,23 @@ public partial class ReleaseBranchTests
     {
         Assert.Equal("release/shop/", ReleaseJob.BranchPrefix("shop"));
     }
+
+    [Theory]
+    [InlineData("1.3.0")]
+    [InlineData("1.3.2")]
+    public void ALinesBranchIsNamedForItsFirstTwoNumbers(string version)
+    {
+        Assert.Equal("release/shop/1.3", ReleaseJob.LineBranch("shop", version));
+    }
+
+    [Theory]
+    [InlineData("release/shop/20261222", true)]
+    [InlineData("release/shop/20261222-2", true)]
+    [InlineData("release/shop/1.3", false)]
+    [InlineData("release/shop/2026.12", false)]
+    [InlineData("story/app-20261222", false)]
+    public void ADaysBranchIsToldFromALinesByItsName(string branch, bool day)
+    {
+        Assert.Equal(day, ReleaseJob.IsDayBranch(branch));
+    }
 }
