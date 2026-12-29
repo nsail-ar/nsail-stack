@@ -239,11 +239,16 @@ public partial class ReleaseIssueTests
         Assert.Contains("release #7 (Shop 1.3) waits for #5", plan.Notes);
     }
 
-    // A story merged into a pinned repository lands in the product once a release of that repository holds it.
-    [Fact]
-    public void AStoryMergedWhereAPinHasNotBroughtItHoldsIt()
+    // A story merged into a pinned repository lands in the product once a release of that repository holds it — and,
+    // for the release that is cut from the default branch, once that branch's pin carries the merge.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStoryMergedWhereAPinHasNotBroughtItHoldsIt(bool released)
     {
-        var plan = Plan(new Fixture().Story(5, "Merged", "area:stack").Wears(5, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13).AwaitingRelease(5));
+        var board = new Fixture().Story(5, "Merged", "area:stack").Wears(5, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13);
+
+        var plan = Plan(released ? board.AwaitingPin(5) : board.AwaitingRelease(5));
 
         Assert.DoesNotContain(plan.Items, i => i.Story == 7);
         Assert.Contains("release #7 (Shop 1.3) waits for #5", plan.Notes);

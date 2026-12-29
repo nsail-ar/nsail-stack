@@ -23,6 +23,7 @@ sealed class Fixture
     DateTimeOffset? _lastCut;
     readonly HashSet<int> _merged = [];
     readonly HashSet<int> _awaitingRelease = [];
+    readonly HashSet<int> _awaitingPin = [];
     readonly HashSet<int> _shippedFixes = [];
     readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
@@ -260,6 +261,12 @@ sealed class Fixture
         return this;
     }
 
+    public Fixture AwaitingPin(int story)
+    {
+        _awaitingPin.Add(story);
+        return this;
+    }
+
     public Fixture Cuts(DateTimeOffset? lastCut, DateTimeOffset? lastQa)
     {
         _lastCut = lastCut;
@@ -276,6 +283,7 @@ sealed class Fixture
             DueReleases = _due,
             MergedStories = _merged,
             AwaitingRelease = _awaitingRelease,
+            AwaitingPin = _awaitingPin,
             Unshipped = _unshipped,
             ShippedFixes = _shippedFixes,
             ReleaseHolds = _releaseHolds,

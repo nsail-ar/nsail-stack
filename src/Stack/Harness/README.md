@@ -1054,7 +1054,9 @@ the files it leaves.
     red and wears another milestone, or none, holds nothing and is said in the plan's notes
     (`release #N (title): #a hangs from it and wears another milestone or none — no scope of the release ...`).
     A story is resolved once it is closed or has landed (`Stages.Landed`; one merged in a pinned
-    repository, once a release of it holds the merge), one with stories of its own when each of them is — but those placed in another open version's milestone,
+    repository, once the default branch's pin carries the merge: the release is cut from that branch, and the job
+    asks the same under its lock — `release #N waits for #S: main does not hold yet the pin that carries its merge`),
+    one with stories of its own when each of them is — but those placed in another open version's milestone,
     which are that version's: an epic that spans two versions holds each release by its own stories, and
     such a story neither keeps the epic in the cut's milestone nor takes it off —, and
     a release that blocks it when that one publishes. A closed issue hides nothing: the milestone a closed

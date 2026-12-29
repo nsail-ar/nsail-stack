@@ -52,6 +52,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Unlinked = unlinked,
             MergedStories = await ReadMerged(issues, prs, flight, owes, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
+            AwaitingPin = await ReadAwaitingPin(issues, ct),
             Above = above,
             WornAbove = ReadWorn(issues, above),
             PublishedReleases = published,
@@ -624,6 +625,26 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (!merged.Contains(blocker) || _released.Contains(blocker)) continue;
             if (await repos.AwaitsRelease(blocker, ct)) awaiting.Add(blocker);
             else _released.Add(blocker);
+        }
+        return awaiting;
+    }
+
+    // A pin that holds a merge keeps it: a story found pinned is not asked again while it stays Merged.
+    readonly HashSet<int> _pinned = [];
+
+    // A release is cut from the default branch: a story of its scope merged in a pinned repository is in it once
+    // that branch's pin holds the merge, not once a release of that repository does. Asked while a release issue
+    // is open, of the Merged stories routed to a pinned repository — a call or two each, and there are few.
+    internal async Task<HashSet<int>> ReadAwaitingPin(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var awaiting = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || !issues.Any(i => ReleaseIssues.Is(i, options.Board.ReleaseLabel))) return awaiting;
+        var merged = issues.Where(i => i.Stage == Stages.Merged && repos.IsPinned(i.Labels)).Select(i => i.Number).ToHashSet();
+        _pinned.IntersectWith(merged);
+        foreach (var story in merged.Where(s => !_pinned.Contains(s)).Order())
+        {
+            if (await repos.AwaitsPin(story, ct)) awaiting.Add(story);
+            else _pinned.Add(story);
         }
         return awaiting;
     }

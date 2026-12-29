@@ -70,6 +70,24 @@ public class PinnedBlockerTests
         Assert.Null(await repos.LandingOf(2));
     }
 
+    // A release is cut from the default branch: a story merged in a pinned repository is in it once that branch's
+    // pin holds the merge, whatever release of the repository holds it. Asked only while a release issue is open.
+    [Theory]
+    [InlineData(true, false, "2")]
+    [InlineData(true, true, "")]
+    [InlineData(false, false, "")]
+    public async Task AMergedStoryOfAPinnedRepositoryAwaitsItsPinWhileAReleaseIssueIsOpen(bool release, bool pinned, string awaits)
+    {
+        var (repos, options) = Repos(released: true, pinned: pinned);
+        options.Board.ReleaseLabel = "release";
+        var board = new Fixture().Story(2, "Merged", "area:lib").Story(3, "Merged", "area:shop");
+        if (release) board.Story(7, "Ready", "release,area:shop");
+
+        var read = await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadAwaitingPin(board.Build().Issues);
+
+        Assert.Equal(awaits, string.Join(",", read));
+    }
+
     [Fact]
     public async Task OnlyAMergedBlockerOfAPinnedRepositoryIsAsked()
     {

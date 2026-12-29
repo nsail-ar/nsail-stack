@@ -105,6 +105,10 @@ public sealed partial class ReleaseJob
         {
             return new JobOutcome($"release #{n} waits for {string.Join(", ", waits)}", Idle: true);
         }
+        if (await Unpinned(brief, ct) is { } unpinned)
+        {
+            return new JobOutcome($"release #{n} waits for #{unpinned}: {Repo.DefaultBranch} does not hold yet the pin that carries its merge", Idle: true);
+        }
         if (await Lacks(brief, ct) is { } lacks) return new JobOutcome($"release #{n} waits for #{lacks.Story}: main lacks the fix of {lacks.Line}", Idle: true);
         _asked = brief;
         _before = await LastRelease(p, brief.Prefix, dir, "HEAD", ct);
@@ -452,14 +456,31 @@ public sealed partial class ReleaseJob
         return from;
     }
 
-    // Whether the commit holds what each story of the release's scope landed on the default branch.
+    // Whether the commit holds what each story of the release's scope landed on the default branch. A merge in a
+    // pinned repository that the default branch's pin does not carry yet has no landing, and no commit holds it.
     async Task<bool> HoldsScope(ReleaseBrief release, string dir, string sha, CancellationToken ct)
     {
         foreach (var story in release.Scope())
         {
-            if (await ctx.LandingOf(story, ct) is { } landing && !await Holds(dir, sha, landing.Sha)) return false;
+            if (await ctx.LandingOf(story, ct) is not { } landing)
+            {
+                if (await ctx.Repos.AwaitsPin(story, ct)) return false;
+                continue;
+            }
+            if (!await Holds(dir, sha, landing.Sha)) return false;
         }
         return true;
+    }
+
+    // The story of the release's scope, or its blocker, merged in a pinned repository whose merge the default
+    // branch's pin does not carry yet: the release is cut from that branch, and would publish without it.
+    async Task<int?> Unpinned(ReleaseBrief release, CancellationToken ct)
+    {
+        foreach (var story in release.Scope().Order())
+        {
+            if (await ctx.Repos.AwaitsPin(story, ct)) return story;
+        }
+        return null;
     }
 
     // What a cut's workflow is pressed with: the sha its suite passed and, for a release issue that names

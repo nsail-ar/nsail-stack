@@ -513,6 +513,26 @@ public partial class ReleaseIssueTests
         Assert.StartsWith("This release waits for #6, which is closed: its fix merged into `release/shop/1.2`", word.Text);
     }
 
+    // A story of the scope merged in the pinned repository is in the release once main's pin carries the merge: Merged
+    // before that, main does not hold its work, and a cut from main would publish without it.
+    [FactOn("linux")]
+    public async Task AScopeStoryMergedInAPinnedRepositoryIsWaitedForUntilMainHoldsItsPin()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 45);
+        rig.Board.Add(46, "the library's part", stage: Stages.Merged, labels: ["area:lib"]);
+        rig.LibRepo.Merges[46] = new Merge("libfix", DateTimeOffset.UtcNow.AddMinutes(-2));
+        Issue(rig, "shop/v1.1", scope: [45, 46]);
+
+        var waiting = await rig.Run(Asked());
+        await rig.Write(RedRig.Pin, "<V>1.0.1</V>\n");
+        await rig.Commit("stack: v1.0.1 (#80)");
+        await rig.Run(Asked());
+
+        Assert.Equal("release #7 waits for #46: main does not hold yet the pin that carries its merge", waiting.Summary);
+        Assert.Single(rig.Repo.Dispatched);
+    }
+
     // A story of the fix that ended with no PR is not skipped: its work is the commit its analysis named, which the
     // line's tip must hold; with none named, or one the branch lacks, the fix is not cut and the story is named.
     [TheoryOn("linux")]
