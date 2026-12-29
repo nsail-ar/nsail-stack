@@ -12,15 +12,17 @@ public interface IStoryLock
 
     Task<LockHolder?> Holder(int story, CancellationToken ct = default);
 
-    // Deletes the lock only while `owner` still holds it; false when it did not.
+    // Deletes the lock only while `owner` still holds it; false when it did not. A lock that changed
+    // hands after it was read is left as its new holder wrote it, and answers false.
     Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default);
 
     // Rewrites the lock as `owner` (its At the moment its job last showed alive) only while it still
-    // holds it; false when it did not, and a lock gone stays gone.
+    // holds it; false when it did not, a lock gone stays gone, and one that changed hands after it was
+    // read is left as its new holder wrote it.
     Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default);
 
-    // Every story held, with the machine that holds it.
-    Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default);
+    // Every story held, with who holds it.
+    Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default);
 
     // A lock that is no story's, by name: a product's cut (`release-web`), one harness's at a time
     // across the fleet. Taken, released and listed as a story's is.

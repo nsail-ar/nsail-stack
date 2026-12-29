@@ -173,7 +173,9 @@ that have appeared are never torn down for a second loading state. Content→spi
 defect anywhere, and so is a content-to-content flash of language, brand or gate. **Nothing the
 prerender resolved is asked for a second time** — the session, the brand, the navigation tree's
 arrangement and counts (`NavMenu`), a route gate's settled verdict, and a card's read, which
-goes through `NsPartial.Handoff` rather than `Send`. The language is not asked at all: the
+goes through `NsPartial.Handoff` rather than `Send`. **What is not handed over is not read in
+the prerender at all**: a region's `Send` does not go out there, since its answer would sit under
+the splash and be read again ([ui/hosts.md](ui/hosts.md), *NsLoad*). The language is not asked at all: the
 request pipeline resolved it before the first byte and `NsApp` hands it to the runtime as
 Blazor's own `applicationCulture`. **The test of a handoff is that adoption is SYNCHRONOUS** —
 an awaited round trip on that path costs precisely the render the handoff exists to save, so
@@ -182,7 +184,19 @@ read answers**: a zero shown while a query is in flight is a false claim (cases)
 leaves when the screen answers, not when the runtime does**: `window.nsapp.appReady` is sent by
 `NsAppReady`, which `NsRouter` places inside the routed subtree and its NotFound branch, so the
 signal costs one render of the page it announces and the pixels under it are the ones Blazor
-drew.
+drew. **A boot that fails is said on the splash, never left loading**: Blazor starts the runtime
+without awaiting it, so a module that does not compile or a framework file that does not
+download reaches the page only as an unhandled rejection. `ns.js` recognises it before
+`appReady` (a WebAssembly error, the loader's failed download of a `_framework/` file, the
+runtime's startup assert on a WebAssembly feature, Blazor's failed start) and raises
+`window.nsapp.onBootFailed`. `NsSplash` answers by swapping the bar and «Cargando» for
+«No se pudo iniciar la aplicación en este navegador.» (`Common.BootFailed`) and a «Recargar»
+that reloads the document when pressed. One failure reloads on its own: a failed download of a
+`_framework/` file is a document a retired release rendered, naming fingerprints the current
+release answers with 404, and the document is sent `no-cache`, so `ns.js` loads the document afresh
+and posts nothing of the boot failure it answers (handled, not uncaught) — once per tab until a boot succeeds, the way a bundler's
+client answers a chunk a deploy retired. Every other failure, and a second download failure,
+waits for the press and is posted: a boot that fails that way fails again, and a loop hides the failure.
 
 **Icons are chosen, never defaulted.** A glyph is the entry's one-word name in pictures: it says
 what the thing IS — an envelope for messaging, never the catch-all gear. **No two siblings share
@@ -559,7 +573,10 @@ host that mints it, never a target a card names ([ui/hosts.md](ui/hosts.md)). Fo
     derived from the chrome, never borrowed from the content's
     ([ui/branding.md](ui/branding.md), Chrome). **A line in the drawer is an item somebody
     placed** (`NavMenuItem.Separator`), drawn in the rail's own hairline and never deduced
-    between groups; nothing is divided inside a card, where spacing already says it. **The
+    between groups; nothing is divided inside a card, where spacing already says it — save a
+    line that carries words, which says what spacing cannot: that what follows is an
+    alternative to what came before (the sign-in card's «or continue with»,
+    [ui/styling.md](ui/styling.md), A button's fill). **The
     active entry wears the brand's own hue** — Secondary/Tertiary were refused: where the user
     *is* is the brand's business, and those stay accents for data (states, badges). It wears it
     as the band's INK (`--ns-rail-accent`) and not at full strength: a free pick painted as a

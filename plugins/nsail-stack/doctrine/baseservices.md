@@ -52,10 +52,15 @@ the app (the suspended page, below).
 
 `UseBaseWebApi(app)` configures, in order:
 
-- Outside Development, a refusal to start: `Security:TrustedProxies` empty, or, where a tenant
-  is resolved, `Tenancy:ProxySecret` empty, throws naming the key. A host with nobody named
-  behind a proxy would read every caller as the proxy and every request as `http`; one with no
-  secret would believe the tenant header from whoever reached the port.
+- Outside Development, a refusal to start: `Security:TrustedProxies` empty, or, where a
+  tenant is resolved, `Tenancy:ProxySecret` empty, or `Security:KeyRingCertificate` empty,
+  throws naming the key. A host with nobody named behind a proxy would read every caller as
+  the proxy and every request as `http`; one with no secret would believe the tenant header
+  from whoever reached the port; one with no certificate would keep its key ring in clear, and
+  a copy of the ring opens and forges everything the host seals. In any environment, a
+  `Security:KeyRingCertificate` naming a file that is not there refuses here and not in
+  `AddBaseWebApi`: `restore` runs between the two and is what brings the file back, and until
+  it is there the host writes no key.
 - Forwarded headers, when `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is on: believed only from the
   proxies in `Security:TrustedProxies`. The variable also turns on the framework's own
   middleware, whose defaults believe every peer; `AddBaseWebApi` post-configures the
@@ -287,7 +292,12 @@ re-logs each error under category `Browser.{category}`, so it leaves through `Lo
 line. The WebAssembly side is wired by `AddHttpClients` with no line of the product's: an
 `ILoggerProvider` at Error and above, an `IErrorBoundaryLogger`, and one batching queue, in
 `NSail.BaseServices.Wasm`; the circuit host's pages report through `ns.js`'s `error` and
-`unhandledrejection` listeners to the same door. Four rules keep it a telemetry door and not a
+`unhandledrejection` listeners to the same door. A failed WebAssembly boot is one of those
+rejections: the splash's failure answer only observes it (intentional-ui.md), so it is reported
+like any other and never handled away, except the one failure the document loaded afresh
+answers: that boot failure (the loader's `TypeError`s and `Error`, Blazor's failed start) is
+handled, not posted, while every other error waiting is posted at once, and each after it until the
+page is gone. A failure after the fresh load is posted. Four rules keep it a telemetry door and not a
 second log:
 
 - **The browser sends the type and the frames, never the message or the template.** A message
@@ -299,10 +309,12 @@ second log:
   `[Throttled]` per address plus a per-session budget in the handler (`BrowserErrorBudget`).
   `EndpointGateTests` derives its open doors from the registered built-in policies and keeps no list.
 - **It reports the code the page loaded, not code injected into it.** A `Window` or `Promise`
-  error whose frames name no http(s) script URL came from an automation's `evaluate` or an
-  extension, so `ns.js` does not send it and the handler does not log it. The rule is the
-  frames', not the tool's; the WebAssembly sources (`Log`, `Boundary`) carry .NET frames and are
-  exempt, and an error with no frames at all is still reported.
+  error whose first frame, the one that threw, names no http(s) script URL came from an
+  automation's `evaluate` or an extension, so `ns.js` does not send it, nor spend the page's
+  allowance on it, and the handler does not log it. A frame below may name the page, because
+  injected code that wraps a browser API is called by the page's own code. The rule is the frames', not the tool's; the WebAssembly sources (`Log`,
+  `Boundary`) carry .NET frames and are exempt, and an error with no frames at all is still
+  reported.
 - **Its own failure is not reported again.** The sender's HTTP categories are not exported by the
   provider, and a batch that fails is kept once and then dropped; a client that cannot reach the
   server has nowhere to say so.
@@ -444,8 +456,9 @@ The product is read from the context type (`OpticalDbContext` is Optical), so no
 its own name.
 
 - **One archive is the install.** `manifest.json` (product, database, Postgres version, last
-  applied migration id, whether keys travel), `database.dump` (`pg_dump --format=custom`) and
-  `keyring/*.xml`. The key ring lives in `<content root>/data/keyring`
+  applied migration id, whether keys and their certificate travel), `database.dump`
+  (`pg_dump --format=custom`), `keyring/*.xml` and, where one is configured, `keyring.pfx`.
+  The key ring lives in `<content root>/data/keyring`
   (`PersistKeysToFileSystem`, wired in `AddBaseWebApi`) rather than the framework default,
   which is machine-dependent and could not travel — without it every sealed secret in a
   restored install is unreadable. That folder is git-ignored. The application name is the
@@ -454,6 +467,20 @@ its own name.
   purpose chain, so changing it — an assembly rename included — leaves everything sealed under
   the previous one unreadable, archives and their dumps with it. Each install keeps its own
   keys; what installs of a product share on a box is the name, not the ring.
+- **The ring is encrypted at rest with the environment's certificate.**
+  `Security:KeyRingCertificate` names a password-less PKCS#12 file, absolute or relative to the
+  content root; an install keeps it apart from the ring (an archive of the ring alone, or a
+  copy of `data/`, must not carry what opens it). `AddBaseWebApi` hands it to both
+  `ProtectKeysWithCertificate` and `UnprotectKeysWithAnyCertificate` — on Linux the decryptor
+  otherwise looks the certificate up in a store a file-loaded one is not in, and the host could
+  not read its own keys. A ring copied to another environment, which holds another
+  certificate, opens nothing. A key written before the certificate sits in clear and keeps
+  opening what it sealed: nothing re-encrypts or revokes it. The archive carries the
+  certificate as `keyring.pfx`, sealed whenever the keys are, so losing the environment's copy
+  does not lose the ring; restore writes it to the target's own `Security:KeyRingCertificate`,
+  which need not exist yet (the host builds without it, above), and refuses an install that
+  names none. Such an archive is format 3, so a build that would leave the certificate behind
+  refuses it.
 - **The archive is created `0600` and can be sealed.** `--encrypt` encrypts the dump and keys
   under an operator passphrase (`NSAIL_BACKUP_PASSPHRASE` or a prompt, never an argument); the
   manifest records `Encrypted`, and an unencrypted archive says so. Archives from before this
@@ -477,10 +504,12 @@ its own name.
   `130`; at a prompt the signal ends the process as usual.
 - **A restore refuses before it writes.** `RestorePlan.For` throws `BackupFailure` on an
   archive whose schema this build does not know (newer), whose product is another product,
-  whose Postgres major differs, or whose archive format this build cannot read. An encrypted
-  archive adds a refusal `Restore` raises before it touches the database: no passphrase, a
-  wrong one, or a truncated entry. Then the plan says
-  what it will overwrite — database and key ring — and stops unless the operator passes
+  whose Postgres major differs, whose archive format this build cannot read, or that carries a
+  certificate to an install naming no `Security:KeyRingCertificate`. `Restore` adds refusals it
+  raises before it touches the database: for an encrypted archive no passphrase, a wrong one,
+  or a truncated entry; for a certificate, a target that is a directory, or one holding other
+  bytes that it cannot write. Then the plan says what it will overwrite — database, key ring
+  and certificate — and stops unless the operator passes
   `--confirm RESTORE` (and types the word again when stdin is a terminal). Exit codes: `0`
   done, `2` usage, `3` not confirmed, `4` refused, `130` cancelled.
 - **Restore is replace, not merge.** The public schema is dropped whole and rebuilt from the

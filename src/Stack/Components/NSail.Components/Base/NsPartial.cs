@@ -44,6 +44,16 @@ public abstract class NsPartial : NsComponent
     [CascadingParameter]
     DashboardReads? Reads { get; set; }
 
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        if (!PrerenderRead.IsActive)
+        {
+            return base.SetParametersAsync(parameters);
+        }
+
+        return PrerenderRead.Outside(() => base.SetParametersAsync(parameters));
+    }
+
     /// <summary>Whether the session could send this message at all — the message twin of the
     /// page gate, for a control whose permission is a message rather than a destination page
     /// (a row's delete, a card's own acts). Optimistic like every other client-side check:
@@ -283,12 +293,16 @@ public abstract class NsPartial : NsComponent
     /// is used unless one is passed (an event's own token — search, load, submit).</summary>
     protected Task<TResult> Send<TResult>(IMessage<TResult> message, CancellationToken? cancellationToken = null)
     {
+        PrerenderRead.Refuse();
+
         return Mediator.Send(message, cancellationToken ?? CancellationToken);
     }
 
     /// <summary>Sends a message with no result (see the result overload for the token rule).</summary>
     protected Task Send(IMessage message, CancellationToken? cancellationToken = null)
     {
+        PrerenderRead.Refuse();
+
         return Mediator.Send(message, cancellationToken ?? CancellationToken);
     }
 
@@ -383,7 +397,9 @@ public abstract class NsPartial : NsComponent
 
         try
         {
-            result = await Send(message, cancellationToken);
+            // Past Send's own door: in a region's prerendered read this send is the one that
+            // still goes out (PrerenderRead).
+            result = await Mediator.Send(message, cancellationToken ?? CancellationToken);
         }
         finally
         {

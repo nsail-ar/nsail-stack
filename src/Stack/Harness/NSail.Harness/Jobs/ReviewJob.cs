@@ -21,6 +21,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 {
     const string FindingsFile = ".review.md";
 
+    // Where a prompt places a narrow read's words: filled with them, or with nothing on a read that is not
+    // narrow. A prompt without it gets them after its last line.
+    const string NarrowSlot = "__NARROW__";
+
     public WorkItem Item { get; } = item;
 
     JobStep Step => ctx.StepOf(Item);
@@ -53,9 +57,30 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             && ctx.Markers.ReviewAt(ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct)), sha) == "approved"
             && await CiAt(head, sha, pr, ct) == CiState.Green)
         {
-            if (await Behind(prNumber, sha, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
+            if (await Selecting(prNumber, sha, ct) is { } running)
+            {
+                if (running.Story is { } lost)
+                {
+                    await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(running.Status, ("pr", prNumber)), ct);
+                    await board.Comment(approved, JobContext.Signed(HarnessTexts.Fill(lost, ("pr", prNumber)), Seat));
+                }
+                return new JobOutcome($"approved — {running.Why}", Idle: true);
+            }
+            if (await Behind(prNumber, approved, ct) is { } ahead) return new JobOutcome($"approved — waits for #{ahead}, ahead in the merge queue", Idle: true);
             if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"approved — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
-            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct, pr.Base)).Outcome(null);
+            return (await Land(prNumber, sha, approved, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", pr.Title)), log, ct)).Outcome(null);
+        }
+
+        // A release red's fix whose every failed test the analysis found stale, or the harness's own revert
+        // of a complex red's culprits, lands on its green with no read: an obvious fix's review is a story
+        // of its own, filed after it.
+        if (Step.Worker.Merge && n is { } red && await Unread(red, pr, log, ct) is { } said && await CiAt(head, sha, pr, ct) == CiState.Green)
+        {
+            if (await Selecting(prNumber, sha, ct) is { } running) return new JobOutcome($"unread — {running.Why}", Idle: true);
+            if (await Lapsed(prNumber, sha, () => Workspace.Prepare(slot, sha), log, ct) is { } moved) return new JobOutcome($"unread — main moved under its gate ({moved[..Math.Min(8, moved.Length)]}): gated again", Idle: true);
+            var landed = await Land(prNumber, sha, red, said.Merged, log, ct);
+            if (!landed.Failed && said.Obvious) await FileReview(red, prNumber, pr.Title, log, ct);
+            return landed.Outcome(null);
         }
 
         if (n is { } s0) await board.AddLabels(s0, Labels.Review);
@@ -100,7 +125,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
 
         var result = await ctx.RunSeat(new AgentRun(
-            await Prompt(doctrine, prNumber, n, reads, last, ct),
+            await Prompt(doctrine, prNumber, pr.Base, n, reads, last, ct),
             dir, Seat.Model,
             Access: AgentAccess.Reader,
             MaxTurns: 200,
@@ -113,25 +138,31 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return ending.Outcome(result.QuotaRefused ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
     }
 
-    async Task<string> Prompt(string doctrine, int pr, int? story, int reads, string? last, CancellationToken ct)
+    async Task<string> Prompt(string doctrine, int pr, string onto, int? story, int reads, string? last, CancellationToken ct)
     {
+        // The branch the PR merges into: the slot's preparation fetched every branch of the remote, so the
+        // seat reads it as `origin/<it>`.
+        var onBase = onto.Length > 0 ? onto : Repo.DefaultBranch;
         var text = await SeatPrompt.Read(doctrine, Seat, new Dictionary<string, string>
         {
             ["PR"] = pr.ToString(CultureInfo.InvariantCulture),
             ["REPO"] = Repo.Name,
+            ["BASE"] = onBase,
             ["FINDINGS"] = FindingsFile,
             ["AGAINST"] = story is { } s ? $"against its story, {ctx.Names.Ref(s)} (`.voyage/story.md`)" : "against its own description",
         }, ct);
+        string? narrow = null;
         if (reads >= 2 && (Seat.NarrowPrompt ?? Seat.NarrowPromptFile) is not null)
         {
-            var narrow = await SeatPrompt.Read(doctrine, Seat.NarrowPrompt, Seat.NarrowPromptFile, new Dictionary<string, string>
+            narrow = await SeatPrompt.Read(doctrine, Seat.NarrowPrompt, Seat.NarrowPromptFile, new Dictionary<string, string>
             {
                 ["READS"] = reads.ToString(CultureInfo.InvariantCulture),
                 ["LAST"] = last ?? "",
+                ["BASE"] = onBase,
             }, ct);
-            text = $"{text.TrimEnd()}\n\n{narrow}";
         }
-        return text;
+        if (text.Contains(NarrowSlot, StringComparison.Ordinal)) return text.Replace(NarrowSlot, narrow?.Trim() ?? "", StringComparison.Ordinal);
+        return narrow is null ? text : $"{text.TrimEnd()}\n\n{narrow}";
     }
 
     internal async Task<Ending> Decide(int prNumber, int? n, string sha, string head, string findings, AgentResult result, ILogger log, CancellationToken ct)
@@ -155,8 +186,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
                 return "quota — no verdict, story back in the queue";
             }
             // The agent's API ended the read, not the PR: said as such, and the loop ends the job on the
-            // provider, so the story is not stalled and is reviewed again after the backoff.
-            if (result.ApiFailure is { } failure)
+            // provider, so the story is not stalled and is reviewed again after the backoff. A seat whose process
+            // left no result is no such end here: nothing bounds a review sent again for it, so it is a read with no verdict.
+            if (result.ApiFailure is { Exit: null } failure)
             {
                 if (n is { } p) await board.Comment(p, $"{HarnessTexts.Fill(ctx.Texts.ReviewProviderEnded, ("pr", prNumber), ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
                 throw new AgentApiException(failure, result.Result);
@@ -166,10 +198,11 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
 
         // A green that lapsed stands as an approval: the head is gated again and lands with no second read.
-        // One stacked on a queued head still open waits for it the same way, gated on nothing new.
-        var behind = kind == "clean" && Step.Worker.Merge && n is not null ? await Behind(prNumber, sha, ct) : null;
-        var moved = behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
-        moved ??= behind is { } b ? $"#{b}" : null;
+        // One with an approved head still open before it waits for it the same way, gated on nothing new.
+        var selecting = kind == "clean" && Step.Worker.Merge && n is not null ? await Selecting(prNumber, sha, ct) : null;
+        var behind = selecting is null && kind == "clean" && Step.Worker.Merge && n is { } landing ? await Behind(prNumber, landing, ct) : null;
+        var moved = selecting is null && behind is null && kind == "clean" && Step.Worker.Merge && n is not null ? await Lapsed(prNumber, sha, () => Task.FromResult(Path.GetDirectoryName(findings)!), log, ct) : null;
+        moved ??= behind is { } b ? $"#{b}" : selecting?.Why;
         // The marker counts rounds; the body is what people read.
         var body = JobContext.Stamped(ctx.Markers.Strip(string.Join('\n', text.Split('\n').Skip(1))).TrimEnd(), Seat) + "\n\n" + ctx.Markers.Review(kind == "clean" && (!Step.Worker.Merge || moved is not null) ? "approved" : kind, sha);
         await Repo.Comment(prNumber, body);
@@ -192,9 +225,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
 
         if (kind == "findings")
         {
-            // Counted from the last time a hand lifted a hold: a story sent back gets its rounds anew,
-            // or every rescue would stall again on its first read.
-            var since = await board.LastLift(story, Labels.Lifts, ct);
+            // Counted from the last time a hand lifted a hold. A story the analysis sent back gets no rounds
+            // anew: a loop that renews its own allowance never stops, so its next findings stall it again.
+            var since = await ctx.LastLift(story, ct);
             var rounds = ctx.Markers.Findings(ctx.Markers.Bodies((await Repo.Thread(prNumber, ct)).Where(b => since is null || b.At > since), await Repo.Login(ct))).Count;
             if (rounds >= 4)
             {
@@ -214,6 +247,12 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
             return new Ending("clean — approved, a hand merges", "Approved");
         }
+        if (selecting is { } wait)
+        {
+            await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(wait.Status, ("pr", prNumber)), ct);
+            if (wait.Story is { } said) await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(said, ("pr", prNumber)), Seat));
+            return new Ending($"clean — approved, {wait.Why}", "Approved");
+        }
         if (behind is { } queuedAhead)
         {
             await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
@@ -225,14 +264,71 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeLapsed, ("pr", prNumber)), Seat));
             return new Ending("clean — approved, main moved under its gate: gated again", "Approved");
         }
-        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct, now.Base);
+        return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct);
+    }
+
+    // What a PR that lands with no read says on its merge, and whether it is an obvious fix; null for any
+    // other PR, and for one whose gate found a test the red names gone by its name (Markers.NamedGone). A PR
+    // onto the default branch of a suite's red story is one when its triage (RedTriage) is
+    // obvious and its diff touches only test projects — its merge quotes each sentence the fix rests on —
+    // or when its triage is complex and its head is the revert the harness pushed (CulpritRevert). An
+    // obvious triage on a diff that touches anything else is refused, said on the story, and the PR is
+    // read as any other.
+    async Task<(string Merged, bool Obvious)?> Unread(int story, PullRequest pr, ILogger log, CancellationToken ct)
+    {
+        if (pr.Base.Length > 0 && pr.Base != Repo.DefaultBranch || !ctx.Repos.IsDefault(Repo.Name)) return null;
+        var (title, body, _) = await ctx.Board.Story(story, ct);
+        if (!ctx.Texts.IsRed(title) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+        var login = await Repo.Login(ct);
+        var comments = await ctx.Board.Comments(story, ct);
+        if (RedTriage.Of(comments, c => ctx.Markers.Wrote(c, login)) is not { } triage) return null;
+        if (ctx.Markers.Bodies(await Repo.Thread(pr.Number, ct), login).Any(b => b.Contains(Markers.NamedGone(pr.HeadSha), StringComparison.Ordinal))) return null;
+        if (triage.Kind == RedTriage.Complex)
+        {
+            return comments.Any(c => ctx.Markers.Says(c, Markers.Revert(pr.HeadSha), login))
+                ? (HarnessTexts.Fill(ctx.Texts.RevertMerged, ("pr", pr.Number), ("title", pr.Title)), false) : null;
+        }
+        if (triage.Kind != RedTriage.Obvious) return null;
+        // A red that came after the sort is not sorted: its tests must each be the triage's.
+        if (ReleaseJob.FailedOf(comments, body) is not { } failed || failed.Any(f => triage.Tests.All(t => t.Test != f))) return null;
+        var files = await Repo.Files(pr.Number, ct);
+        if (!RedTriage.TestOnly(files))
+        {
+            var outside = files.Where(f => !RedTriage.TestOnly([f])).Take(10).Select(f => $"`{f}`");
+            log.LogInformation("PR #{Pr}: obvious refused, its diff touches more than test projects", pr.Number);
+            // Said once per PR: every round of its read asks again.
+            if (!comments.Any(c => ctx.Markers.Says(c, Markers.ObviousRefused(pr.Number), login)))
+            {
+                await ctx.Board.Comment(story, $"{JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ObviousRefused, ("pr", pr.Number), ("files", string.Join(", ", outside))), Seat)}\n{Markers.ObviousRefused(pr.Number)}");
+            }
+            return null;
+        }
+        var said = string.Join("\n", triage.Tests.Select(t => $"- `{t.Test}`: {t.Said}"));
+        return (HarnessTexts.Fill(ctx.Texts.ObviousMerged, ("pr", pr.Number), ("title", pr.Title), ("said", said)), true);
+    }
+
+    // The cold read an obvious fix landed without: a story of its own in Ready, whose finding reopens the red.
+    async Task FileReview(int red, int pr, string title, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            var labels = (await ctx.Board.Labels(red, ct)).Where(l => l == Labels.P1 || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)).ToList();
+            var review = await ctx.Board.CreateStory(HarnessTexts.Fill(ctx.Texts.ObviousReviewTitle, ("pr", pr)),
+                $"{HarnessTexts.Fill(ctx.Texts.ObviousReviewBody, ("pr", pr), ("title", title), ("story", ctx.Names.Ref(red)))}\n\n{ctx.Texts.Signature}", [.. labels], ct);
+            await ctx.Board.SetStage(review, Stages.Ready, ct);
+            await ctx.Board.Comment(red, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ObviousReviewFiled, ("pr", pr), ("story", ctx.Names.Ref(review))), Seat));
+        }
+        catch (ProviderException e)
+        {
+            log.LogError("PR #{Pr}: landed obvious, and its review story was not filed: {Error}", pr, e.Message);
+            await ctx.Board.Comment(red, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ObviousReviewNotFiled, ("pr", pr), ("error", e.Message)), Seat));
+        }
     }
 
     // The whole green ending: merge, then say what landed; the move to Merged and the claim's release
     // are the Clean event's (WorkerTypes). A story with a half still open is StillOpen instead — back
-    // to Ready: it rides main only when nothing of it is left open. A merge onto a release branch (a red
-    // release's fix) gets that branch its merge-back PR (MergeBack).
-    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct, string onto = "")
+    // to Ready: it rides main only when nothing of it is left open.
+    async Task<Ending> Land(int pr, string sha, int story, string what, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
         try
@@ -247,19 +343,6 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             return new Ending("clean, merge refused — back to Ready", Failed: true);
         }
 
-        if (onto.Length > 0 && onto != Repo.DefaultBranch && ReleaseJob.IsBranch(onto) && ctx.Repos.IsDefault(Repo.Name))
-        {
-            try
-            {
-                if (await new MergeBack(ctx).Ensure(onto, story, ct) is { } back) log.LogInformation("{Branch}: merge-back PR #{Back} opened", onto, back);
-            }
-            catch (ProviderException e)
-            {
-                log.LogError("{Branch}: no merge-back PR: {Error}", onto, e.Message);
-                await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeBackNotOpened, ("branch", onto), ("error", e.Message)), Seat));
-            }
-        }
-
         var rest = (await ctx.Repos.PrsOf(story, "open", ct)).Where(p => !(p.Number == pr && p.Repo == Repo.Name)).ToList();
         if (rest.Count > 0)
         {
@@ -272,33 +355,63 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return new Ending("landed", "Clean");
     }
 
-    // The first queued head the standing green was stacked on that is still open at the head the gate
-    // merged: this one lands after it (MergeQueue). One gone, or moved on, is no wait — the tree tells.
-    async Task<int?> Behind(int pr, string sha, CancellationToken ct)
+    // Why a clean read cannot land on its head's gate as the thread holds it after the read: the read ran
+    // beside the selected run its green owes (GateJob), which may have taken that green back meanwhile —
+    // a red, a wait on main's own red, or a lapse — or goes on still. Null when the green stands and no
+    // selected run is owed or it said green. One owed past its clock with nothing said lost its job: the
+    // green is taken back, so the head is gated again, and it lands after with no second read. Status is
+    // the review status's words; Story, what the story is told, if anything.
+    async Task<(string Why, string Status, string? Story)?> Selecting(int pr, string sha, CancellationToken ct)
     {
         if (!Gated) return null;
         var bodies = ctx.Markers.Bodies(await Repo.Thread(pr, ct), await Repo.Login(ct));
-        if (Markers.StackOf(bodies, sha) is not { Ahead.Count: > 0 } stack) return null;
-        foreach (var (number, head) in stack.Ahead)
+        switch (Markers.GateAt(bodies, sha))
         {
-            var ahead = await Repo.Pr(number, ct);
-            if (!ahead.Open || ahead.HeadSha != head || ahead.Conflicting) continue;
-            // Only one that can land as it stands is a wait, as the planner's queue reckons it: gated
-            // green or not judged yet, not sent back by its read, and its story one a gate takes (a PR naming
-            // none, or one in a stage no gate judges, is never judged) held by no hand or job.
-            var thread = ctx.Markers.Bodies(await Repo.Thread(number, ct), await Repo.Login(ct));
-            if (Markers.GateAt(thread, head) is not (null or CiState.Green)) continue;
-            if (ctx.Markers.ReviewAt(thread, head) == "findings") continue;
-            if (ctx.Names.StoryOf(ahead.Title, ahead.HeadRef) is not { } story) continue;
-            if (!Stages.Judged(await ctx.Board.StageOf(story, ct))) continue;
-            if ((await ctx.Board.Labels(story, ct)).Overlaps(Planner.Holds)) continue;
-            return number;
+            case CiState.Green:
+                break;
+            case CiState.Red:
+                return ("its gate went red during the read", ctx.Texts.ApprovedRed, null);
+            case CiState.Pending:
+                return ("its gate waits for main's own red to move", ctx.Texts.ApprovedRed, null);
+            default:
+                return ("its green was taken back during the read: gated again", ctx.Texts.ApprovedRed, null);
+        }
+        if (Markers.SelectedAt(bodies, sha) is not { State: CiState.Pending } owed) return null;
+        if (owed.Until > DateTimeOffset.UtcNow) return ("waits for its selected run", ctx.Texts.Approved, null);
+        await Repo.Comment(pr, $"{HarnessTexts.Fill(ctx.Texts.GateSelectedLost, ("sha", sha[..8]))}\n\n{ctx.Texts.Signature}\n{Markers.GateLapsed(sha, Markers.GatedOn(bodies, sha))}");
+        return ("its selected run said nothing by its clock: gated again", ctx.Texts.ApprovedLapsed, ctx.Texts.MergeSelectedLost);
+    }
+
+    // The oldest head before this one that holds a place in the merge queue (MergeQueue): this one lands
+    // after it. Read off the repository as it stands, not off the stack the green recorded: a head read
+    // clean since that gate is a wait too, and one the gate stacked that is gone, moved on or sent back is
+    // none — the tree tells. A red's fix waits for nothing: the planner's queue puts it
+    // behind nothing (MergeQueue).
+    async Task<int?> Behind(int pr, int story, CancellationToken ct)
+    {
+        var title = (await ctx.Board.Story(story, ct)).Title;
+        if (!Gated || ctx.Texts.IsRed(title)) return null;
+        var onto = (await Repo.Pr(pr, ct)).Base;
+        if (onto.Length > 0 && onto != Repo.DefaultBranch) return null;
+        var login = await Repo.Login(ct);
+        foreach (var ahead in (await Repo.OpenPrs(ct)).Where(o => o.Number < pr && (o.Base.Length == 0 || o.Base == Repo.DefaultBranch) && o.Ci != CiState.Conflict).OrderBy(o => o.Number))
+        {
+            // Only one that can land as it stands is a wait, as the planner's queue reckons it: read clean,
+            // gated green or not judged yet, and its story one a gate takes (a PR naming none, or one in a
+            // stage no gate judges, is never judged) held by no hand or job.
+            var thread = ctx.Markers.Bodies(await Repo.Thread(ahead.Number, ct), login);
+            if (ctx.Markers.ReviewAt(thread, ahead.Sha) != "approved") continue;
+            if (Markers.GateAt(thread, ahead.Sha) is not (null or CiState.Green)) continue;
+            if (ctx.Names.StoryOf(ahead.Title, ahead.Head) is not { } its) continue;
+            if (!Stages.Judged(await ctx.Board.StageOf(its, ct))) continue;
+            if ((await ctx.Board.Labels(its, ct)).Overlaps(Planner.Holds)) continue;
+            return ahead.Number;
         }
         return null;
     }
 
-    // A green is of the base its gate merged: the default branch, or the release branch a red
-    // release's fix goes into. Before a merge, when that branch has since changed a project the head
+    // A green is of the base its gate merged: the default branch, or the pin's branch a red
+    // its tests left is fixed on. Before a merge, when that branch has since changed a project the head
     // changes or builds on (or the head one that change builds on), the green has lapsed: said on the
     // PR, and the head is gated again. What moved elsewhere leaves it standing, since nothing the gate
     // judged reads it. The base head it lapsed at, or null.

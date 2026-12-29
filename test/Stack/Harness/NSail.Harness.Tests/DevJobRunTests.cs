@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Logging;
 using NSail.Harness.Agents;
+using NSail.Harness.Builds;
 using NSail.Harness.GitHub;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -13,7 +14,7 @@ namespace NSail.Harness.Tests;
 
 // A whole builder job against a file:// remote: the seat commits in the slot and then dies or returns,
 // and what reaches the remote, the board and the log is read back.
-public class DevJobRunTests : IDisposable
+public partial class DevJobRunTests : IDisposable
 {
     const string Story = "story/app-1";
     const string Rescue = "rescue/app-1";
@@ -37,14 +38,14 @@ public class DevJobRunTests : IDisposable
     // The repository as the job reaches it: pushes go to the slot's origin, and the story has no PR and no push yet.
     internal class FileRepository(string remote) : IRepository
     {
-        readonly GitHubRepository _git = new(null!, new RepositoryOptions { Name = "acme/app" }, new StoryNames("app", ["story"]), "t");
+        readonly GitHubRepository _git = new(null!, new RepositoryOptions { Name = "acme/app" }, new StoryNames("app", ["story"]), "t") { CloneUrl = remote };
 
         public virtual string Name => "acme/app";
         public string DefaultBranch => "main";
         public string CloneUrl => remote;
         public string? CredentialHelper => null;
 
-        public Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
+        public virtual Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
         {
             return _git.Push(workDir, branch, startedAt, ct);
         }
@@ -97,7 +98,7 @@ public class DevJobRunTests : IDisposable
             return Task.FromResult("harness");
         }
 
-        public Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
+        public virtual Task<IReadOnlyList<string>> Files(int pr, CancellationToken ct = default)
         {
             return Task.FromResult<IReadOnlyList<string>>([]);
         }
@@ -142,9 +143,12 @@ public class DevJobRunTests : IDisposable
 
         public Merge? Landed { get; set; }
 
+        // A story's own merge, where it differs from Landed.
+        public Dictionary<int, Merge?> Merges { get; } = [];
+
         public Task<Merge?> MergeOf(int story, CancellationToken ct = default)
         {
-            return Task.FromResult(Landed);
+            return Task.FromResult(Merges.TryGetValue(story, out var merge) ? merge : Landed);
         }
 
         // No CI runs outside the harness here.
@@ -351,21 +355,24 @@ public class DevJobRunTests : IDisposable
 
     FileRepository? _repo;
 
+    // The waits a job asked for, none of them slept.
+    readonly List<TimeSpan> _waits = [];
+
     FileRepository Repo => _repo ??= new FileRepository(Remote);
 
-    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false)
+    async Task<JobOutcome> Run(IAgent seat, MemoryBoard board, Lines logs, WorkerOptions? worker = null, string? runCodeAs = null, WorkItem? item = null, IStoryLock? locks = null, bool gate = false, bool lost = false, BuildOptions? build = null, ILaneEnvironment? lane = null, BuildLeases? leases = null, WorkItem? within = null, CancellationToken stop = default, TimeSpan? guardTime = null, PressureReading? pressure = null)
     {
         var options = new HarnessOptions
         {
             RunCodeAs = runCodeAs,
             WorkRoot = Path.Combine(_root, "work"),
-            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Repositories = [new RepositoryOptions { Name = "acme/app", Build = build }],
             ProtectedPaths = [".github/workflows/**"],
             Seats = { ["gru"] = new AgentOptions { Signature = "— Gru", Model = "m", Prompt = "build __ISSUE__" } },
             Workers = { ["develop"] = worker ?? new WorkerOptions { Type = "Develop", Seat = "gru" }, ["release-acme"] = new WorkerOptions { Type = "Release", Product = "Acme", Enabled = false } },
         };
         var repo = Repo;
-        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com");
+        var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "Gru", "gru@example.com") { RunsAs = runCodeAs };
         // A routed repository of its own CI goes beside the default one.
         if (repo.Name != "acme/app") options.Repositories.Add(new RepositoryOptions { Name = repo.Name, Label = "area:lib" });
         if (gate) options.Workers["verify"] = new WorkerOptions { Type = "Verify", Seat = "gru" };
@@ -373,9 +380,17 @@ public class DevJobRunTests : IDisposable
             ? [(new FileRepository(Remote), options.Repositories[0]), (repo, options.Repositories[1])]
             : [(repo, options.Repositories[0])];
         var ctx = new JobContext(board, new RepositorySet(set), new Dictionary<string, Workspace> { ["acme/app"] = workspace, [repo.Name] = workspace },
-            seat, options, [], logs, new BuildLeases(1)) { Locks = locks };
+            seat, options, lane is null ? [] : [lane], logs, leases ?? new BuildLeases(1))
+        {
+            Locks = locks,
+            Delay = (span, _) => { _waits.Add(span); return Task.CompletedTask; },
+            Pressure = new FixedPressure(pressure),
+            Builder = Builders.For(build, () => options.BuildNodes) is { } builder && guardTime is { } most ? CutGuards.Of(builder, most) : Builders.For(build, () => options.BuildNodes),
+        };
         var job = new DevJob(item ?? new WorkItem(WorkKind.Dev, 1, null, "rest", "rest", Worker: "develop"), ctx, new JobHistory(Path.Combine(_root, "history")));
-        return await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+        if (lost) ctx.Lose(job.Item);
+        using var step = within is null ? null : ctx.Within(job.Item, within);
+        return await job.Run(1, Path.Combine(_root, "job.log"), stop);
     }
 
     static MemoryBoard Board()
@@ -423,9 +438,9 @@ public class DevJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("waits for no hand"));
     }
 
-    // A release's red story is built on the newest release branch its cut opened, and its PR goes there.
+    // A release's red is fixed on main whatever release branch its cut opened: only the fix is carried there.
     [Fact]
-    public async Task AReleaseRedIsBuiltOnItsReleaseBranchAndItsPrGoesThere()
+    public async Task AReleaseRedIsBuiltOnMainWhateverBranchItsCutOpened()
     {
         await Seed();
         var seed = Path.Combine(_root, "seed");
@@ -441,9 +456,9 @@ public class DevJobRunTests : IDisposable
         var outcome = await Run(seat, board, new Lines());
 
         Assert.Equal("Opened", outcome.Event);
-        Assert.Equal("release/acme/20261203", Assert.Single(Repo.Onto));
-        Assert.Equal("release/acme/20261203", seat.Base);
-        Assert.Equal(await RemoteHead("release/acme/20261203"), await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Equal("main", seat.Base);
+        Assert.Equal(await RemoteHead("main"), await Shell.Git(Remote, "rev-parse", $"{seat.Committed}^"));
     }
 
     [Fact]
@@ -493,6 +508,19 @@ public class DevJobRunTests : IDisposable
     }
 
     [Fact]
+    public async Task AProductsRedsElsewhereIsAskedWithNoPrAndNoStall()
+    {
+        await Seed();
+        var board = Board();
+        board.Cards[1].Title = "Regression red on main (Acme)";
+
+        await Run(new Asking("elsewhere.md", "The fix is the library's."), board, new Lines());
+
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains(Markers.ElsewhereAsked));
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
     public async Task AStoryAlreadyOnMainClosesItsPrAndGoesToTheAnalystWithNoVoyageCounted()
     {
         await Seed();
@@ -539,6 +567,60 @@ public class DevJobRunTests : IDisposable
         var outcome = await Run(new Asking("done.md", "main has it."), board, new Lines());
 
         Assert.Equal("Landed", outcome.Event);
+    }
+
+    // Every turn that leaves the builder's words says when it started, where its words go: the next turn's dossier is cut there.
+    static void SaysItsTurn(string body, DateTimeOffset before)
+    {
+        var at = new Markers("harness:review").TurnFromOf("harness", body, "harness");
+        Assert.NotNull(at);
+        Assert.InRange(at.Value, before, DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task ATurnThatOpensAPrSaysWhenItStartedInItsDescription()
+    {
+        await Seed();
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        var outcome = await Run(new Seat("src/fix.txt", null, "feat: a story\n\nWords."), Board(), new Lines());
+
+        Assert.Equal("Opened", outcome.Event);
+        SaysItsTurn(Assert.Single(Repo.Opened).Body, before);
+    }
+
+    [Fact]
+    public async Task ATurnThatPushesToAnOpenPrSaysWhenItStartedOnIt()
+    {
+        await Seed();
+        await Shell.Git(Remote, "update-ref", $"refs/heads/{Story}", "refs/heads/main");
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        var outcome = await Run(new Seat("src/fix.txt", null, "Fixed the finding."), Board(), new Lines(), item: Round(await RemoteHead(Story)));
+
+        Assert.Equal("Pushed", outcome.Event);
+        var said = Repo.Said[^1];
+        Assert.Contains("Fixed the finding.", said.Body);
+        SaysItsTurn(said.Body, before);
+    }
+
+    // A question is told from the builder's other words by its mark: it binds every later turn.
+    [Theory]
+    [InlineData("ruling.md")]
+    [InlineData("handoff.md")]
+    [InlineData("wall.md")]
+    public async Task ATurnThatEndsInWordsOnTheStorySaysWhenItStartedAndAQuestionSaysItIsOne(string file)
+    {
+        await Seed();
+        var board = Board();
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        await Run(new Asking(file, "Left at the dossier."), board, new Lines());
+
+        var said = board.Cards[1].Comments.Single(c => c.Body.Contains("Left at the dossier."));
+        SaysItsTurn(said.Body, before);
+        Assert.Equal(file == "ruling.md", new Markers("harness:review").Says(said, Markers.Asked, "harness"));
     }
 
     [Fact]
@@ -644,6 +726,19 @@ public class DevJobRunTests : IDisposable
         await Assert.ThrowsAsync<OperationCanceledException>(() => Run(seat, Board(), new Lines()));
 
         Assert.Equal(seat.Committed, await RemoteHead(Rescue));
+        Assert.Null(await RemoteHead(Story));
+    }
+
+    // Cancelled because another harness took its story's lock: its commits reach no ref at all.
+    [Fact]
+    public async Task ASeatCancelledForALostLockPushesNothingNotEvenARescue()
+    {
+        await Seed();
+        var seat = new Seat("work.txt", new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Run(seat, Board(), new Lines(), lost: true));
+
+        Assert.Null(await RemoteHead(Rescue));
         Assert.Null(await RemoteHead(Story));
     }
 
@@ -822,6 +917,106 @@ public class DevJobRunTests : IDisposable
         Assert.Null(await RemoteHead(Rescue));
         Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("local branch only", StringComparison.Ordinal));
+    }
+
+    // A remote out of reach for its first pushes: nothing answers, nobody refuses.
+    sealed class Unreachable(string remote, int pushes) : FileRepository(remote)
+    {
+        public int Sent { get; private set; }
+
+        public override Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
+        {
+            if (++Sent <= pushes) throw new ProviderTransportException($"push to {branch} did not reach the remote: Could not resolve host: github.com", new IOException("Could not resolve host: github.com"));
+            return base.Push(workDir, branch, startedAt, ct);
+        }
+    }
+
+    [Fact]
+    public async Task APushThatDidNotReachTheRemoteIsSentAgainAndDelivered()
+    {
+        await Seed();
+        var remote = new Unreachable(Remote, pushes: 2);
+        _repo = remote;
+        var board = Board();
+        var seat = new Seat("work.txt", null, "feat: a story\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines());
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(seat.Committed, await RemoteHead(Story));
+        Assert.Equal(3, remote.Sent);
+        Assert.Equal(2, _waits.Count);
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain("did not reach the remote", c.Body, StringComparison.Ordinal));
+    }
+
+    // The outage outlasts the job's tries: the job ends on the provider, as any call GitHub did not answer, with no
+    // voyage counted, and the story is told the truth about commits nothing holds.
+    [Fact]
+    public async Task APushThatNeverReachesTheRemoteEndsOnTheProviderAndCountsNoVoyage()
+    {
+        await Seed();
+        var remote = new Unreachable(Remote, pushes: int.MaxValue);
+        _repo = remote;
+        var board = Board();
+
+        var ended = await Assert.ThrowsAsync<ProviderTransportException>(() => Run(new Seat("work.txt", null, "feat: a story\n\nWords."), board, new Lines()));
+
+        Assert.NotNull(HarnessLoop.ProviderWait(ended));
+        Assert.Equal(3, remote.Sent);
+        Assert.Null(await RemoteHead(Story));
+        Assert.Null(await RemoteHead(Rescue));
+        Assert.Empty(remote.Opened);
+        var said = Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("did not reach the remote", StringComparison.Ordinal));
+        Assert.Contains("starts from the remote's branch and drops them", said.Body, StringComparison.Ordinal);
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal));
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain("A hand reconciles", c.Body, StringComparison.Ordinal));
+    }
+
+    // The outage is there again on the story's next voyage: that one is the story's, as a refused push is — a dead
+    // voyage any machine counts, said with what failed both times. An ordinary death after it is the second.
+    [Fact]
+    public async Task ASecondPushInARowThatNeverReachesTheRemoteIsADeadVoyage()
+    {
+        await Seed();
+        _repo = new Unreachable(Remote, pushes: int.MaxValue);
+        var board = Board();
+        var seat = new Seat("work.txt", null, "feat: a story\n\nWords.");
+        await Assert.ThrowsAsync<ProviderTransportException>(() => Run(seat, board, new Lines()));
+
+        var second = await Run(seat, board, new Lines());
+        var third = await Run(new Acting(_ => Task.CompletedTask, file: null, exit: 1), board, new Lines());
+
+        Assert.True(second.Failed);
+        Assert.StartsWith("push did not reach the remote twice in a row", second.Summary, StringComparison.Ordinal);
+        var comments = board.Cards[1].Comments.Select(c => c.Body).ToList();
+        Assert.Equal(3, comments.Count);
+        Assert.DoesNotContain(Markers.Voyage, comments[0], StringComparison.Ordinal);
+        Assert.Contains("as the push of the story's voyage before this one did not", comments[1], StringComparison.Ordinal);
+        Assert.Contains(Markers.Voyage, comments[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("provider-ended", Markers.StripStory(comments[1]), StringComparison.Ordinal);
+        Assert.Contains(new HarnessTexts().ThisDeadStalls, comments[2], StringComparison.Ordinal);
+        Assert.True(third.Failed);
+    }
+
+    // A hand pushed the stranded commits: the next push that does not reach the remote is the first again.
+    [Fact]
+    public async Task APushDeliveredBetweenTwoThatNeverReachedTheRemoteStartsTheCountOver()
+    {
+        await Seed();
+        _repo = new Unreachable(Remote, pushes: int.MaxValue);
+        var board = Board();
+        var seat = new Seat("work.txt", null, "feat: a story\n\nWords.");
+        await Assert.ThrowsAsync<ProviderTransportException>(() => Run(seat, board, new Lines()));
+        Repo.Pushes.Add(DateTimeOffset.UtcNow.AddSeconds(1));
+
+        await Assert.ThrowsAsync<ProviderTransportException>(() => Run(seat, board, new Lines()));
+
+        Assert.Equal(2, board.Cards[1].Comments.Count);
+        Assert.All(board.Cards[1].Comments, c =>
+        {
+            Assert.Contains(Markers.ProviderEnded(Markers.UndeliveredPush), c.Body, StringComparison.Ordinal);
+            Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal);
+        });
     }
 
     // What a hand does on GitHub and the planner then does: `allow-protected` on, the screen's hold lifted.
@@ -1095,6 +1290,7 @@ public class DevJobRunTests : IDisposable
             var said = Repo.Said[^1];
             Assert.Equal(7, said.Pr);
             Assert.Contains($"EXPLAIN ANALYZE, read {i}: Index Scan on orders.\n\n— Gru", said.Body);
+            Assert.NotNull(markers.TurnFromOf("harness", said.Body, "harness"));
             var bodies = Repo.Said.Select(s => s.Body).ToList();
             Assert.Null(markers.ReviewAt(bodies, head));
             Assert.Equal(CiState.Green, Markers.GateAt(bodies, head));
@@ -1237,6 +1433,24 @@ public class DevJobRunTests : IDisposable
         Assert.Equal(Stages.Ready, board.Cards[1].Stage);
         Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("Two dead voyages in a row"));
         Assert.Equal(3, board.Cards[1].Comments.Count);
+    }
+
+    // The harness's own lift between two deaths is no fresh start; a hand's is.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeadVoyageBeforeALiftCountsOnlyWhenTheLiftIsTheHarnesss(bool own)
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await board.Lift(1, Labels.Ruling, by: own ? "harness" : "ana", own: own);
+        await Run(dies, board, new Lines());
+
+        await Run(dies, board, new Lines());
+
+        Assert.Equal(own, board.Cards[1].Labels.Contains(Labels.Stalled));
     }
 
     // A thread stalled before the stall's comment carried its marker: the label bounds the deaths, its
@@ -1902,13 +2116,73 @@ public class DevJobRunTests : IDisposable
         Assert.Equal(status, first.Failure.Status);
         Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
         Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
-        Assert.Equal(3, board.Cards[1].Comments.Count);
+        Assert.Single(board.Cards[1].Comments);
         Assert.All(board.Cards[1].Comments, c =>
         {
             Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal);
             Assert.StartsWith($"The voyage ended on the provider on {new HarnessOptions().Machine}: the agent's API {said}. It does not count toward `stalled`", c.Body, StringComparison.Ordinal);
         });
         Assert.Empty(Repo.Opened);
+    }
+
+    // The same failure of the agent's API is said once while it repeats; another failure is said.
+    [Fact]
+    public async Task AnApiFailureThatRepeatsIsSaidOnceOnTheStoryUntilItChanges()
+    {
+        await Seed();
+        var board = Board();
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(529)), board, new Lines()));
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(529)), board, new Lines()));
+        Assert.Single(board.Cards[1].Comments);
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(null)), board, new Lines()));
+
+        Assert.Equal(2, board.Cards[1].Comments.Count);
+        Assert.Contains("the agent's API answered 529", board.Cards[1].Comments[0].Body, StringComparison.Ordinal);
+        Assert.Contains("the agent's API did not answer", board.Cards[1].Comments[1].Body, StringComparison.Ordinal);
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain("provider-ended", Markers.StripStory(c.Body), StringComparison.Ordinal));
+    }
+
+    // A seat whose process left no result is the provider's once: the story's next seat that ends the same way is a
+    // dead voyage, said with what failed both times, and the one after it is the second.
+    [Fact]
+    public async Task ASecondSeatInARowThatLeftNoResultIsADeadVoyage()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new ApiEnded(new AgentApiFailure(null, 137));
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(seat, board, new Lines()));
+        var second = await Run(seat, board, new Lines());
+        var third = await Run(seat, board, new Lines());
+
+        Assert.Equal("dead voyage (exit 1)", second.Summary);
+        Assert.True(third.Failed);
+        var comments = board.Cards[1].Comments.Select(c => c.Body).ToList();
+        Assert.Equal(3, comments.Count);
+        Assert.StartsWith("The voyage ended on the provider", comments[0], StringComparison.Ordinal);
+        Assert.DoesNotContain(Markers.Voyage, comments[0], StringComparison.Ordinal);
+        Assert.Contains(new HarnessTexts().SeatSilentTwice, comments[1], StringComparison.Ordinal);
+        Assert.Contains(new HarnessTexts().NextDeadStalls, comments[1], StringComparison.Ordinal);
+        Assert.Contains(Markers.Voyage, comments[1], StringComparison.Ordinal);
+        Assert.Contains(new HarnessTexts().ThisDeadStalls, comments[2], StringComparison.Ordinal);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    // A voyage that ended on its own between two seats that left no result: the second of them is the first again.
+    [Fact]
+    public async Task AVoyageThatEndedOnItsOwnBetweenTwoSeatsThatLeftNoResultStartsTheCountOver()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new ApiEnded(new AgentApiFailure(null, 137));
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(seat, board, new Lines()));
+        await Run(new Asking(), board, new Lines());
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(seat, board, new Lines()));
+
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal));
+        Assert.Equal(2, board.Cards[1].Comments.Count(c => c.Body.Contains(Markers.ProviderEnded(Markers.SilentSeat), StringComparison.Ordinal)));
     }
 
     // The push comes before the ending: what the seat committed goes up though its API ended it.
@@ -2027,5 +2301,158 @@ public class DevJobRunTests : IDisposable
 
         Assert.Equal("reset .voyage", fault.Step);
         Assert.Null(next.Found);
+    }
+
+    // The counts line of the story.md a seat finds on disk.
+    static string CountsIn(string work)
+    {
+        return File.ReadAllLines(Path.Combine(work, ".voyage", "story.md")).Single(l => l.StartsWith("Voyages so far:", StringComparison.Ordinal));
+    }
+
+    static string Machine => new HarnessOptions().Machine;
+
+    // The account's usage wall meets the seat as it ends.
+    sealed class Spent(IAgent inner) : IAgent
+    {
+        public string Driver => "test";
+
+        public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
+        {
+            return (await inner.Run(run, ct)) with { QuotaRefused = true, QuotaUntil = DateTimeOffset.UtcNow.AddHours(1) };
+        }
+
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
+        {
+            return inner.ScriptEnvironment(name, workDir, ct);
+        }
+
+        public (bool Refused, DateTimeOffset? Until) Quota(string output)
+        {
+            return (false, null);
+        }
+    }
+
+    // The builder committed and wrote its ending, and its closing turn met the usage wall: the voyage ends as that
+    // ending, its PR opened or its question asked, and no wall is said on the story.
+    [Fact]
+    public async Task AnEndingWrittenBeforeTheUsageWallIsTheVoyagesEnding()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat("src/a.txt", null, "feat: a story\n\nWords.");
+
+        var opened = await Run(new Spent(seat), board, new Lines());
+        var asked = await Run(new Spent(new Asking()), board, new Lines());
+
+        Assert.Equal("Opened", opened.Event);
+        Assert.Null(opened.QuotaUntil);
+        Assert.Equal(seat.Committed, await RemoteHead(Story));
+        Assert.Single(Repo.Opened);
+        Assert.Equal("Ruling", asked.Event);
+        Assert.Null(asked.QuotaUntil);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Where does the fix land?", StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("usage limit", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AVoyageTheUsageWallEndedWithNoEndingIsTheWalls()
+    {
+        await Seed();
+        var board = Board();
+
+        var walled = await Run(new Spent(new Acting(_ => Task.CompletedTask, file: null, exit: 1)), board, new Lines());
+
+        Assert.Equal("quota", walled.Summary);
+        Assert.NotNull(walled.QuotaUntil);
+        Assert.Null(walled.Event);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("usage limit", StringComparison.Ordinal));
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal));
+    }
+
+    // AC6, AC11: a voyage that opened the PR, one that pushed a round and one that died make three; the
+    // quota's ending and the voyage starting make none, and a PR closed unmerged takes none back.
+    [Fact]
+    public async Task EveryVoyageThatEndedOnItsOwnCountsHoweverItEnded()
+    {
+        await Seed();
+        var board = Board();
+        var opened = await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords."), board, new Lines());
+        Repo.Open.Add(new PrRef(101, "a story", Story, null, "acme/app"));
+        var pushed = await Run(new Seat("src/b.txt", null, "feat: a story\n\nMore."), board, new Lines());
+        var dead = await Run(new Acting(_ => Task.CompletedTask, file: null, exit: 1), board, new Lines());
+        var walled = await Run(new Spent(new Acting(_ => Task.CompletedTask, file: null, exit: 1)), board, new Lines());
+        string? fourth = null;
+        await Run(new Seat("src/c.txt", null, "feat: a story\n\nAgain.", w => fourth = CountsIn(w)), board, new Lines());
+        Repo.Open.Clear();
+        string? fifth = null;
+        await Run(new Seat("src/d.txt", null, "feat: a story\n\nOnce more.", w => fifth = CountsIn(w)), board, new Lines());
+
+        Assert.Equal("Opened", opened.Event);
+        Assert.Equal("Pushed", pushed.Event);
+        Assert.Equal("dead voyage (exit 1)", dead.Summary);
+        Assert.Equal("quota", walled.Summary);
+        Assert.Equal($"Voyages so far: 3 · dead in a row: 1 · stalls since a person last moved it: 0 · builds today on {Machine}: 0", fourth);
+        Assert.StartsWith("Voyages so far: 4 · dead in a row: 1 ·", fifth);
+        Assert.Single(board.Cards[1].Comments, c => c.Body.Contains("PR #101 opened"));
+    }
+
+    // K6: the comment a voyage leaves only to say it ended is no word between two breaks, as the nothing it
+    // said before was not; one that said something on the story still is.
+    [Fact]
+    public async Task AVoyagesBareEndKeepsTheBreaksInARow()
+    {
+        await Seed();
+        var board = Board();
+        var markers = new Markers("review");
+        await board.Comment(1, $"The job broke. — harness\n{Markers.Broke}");
+        await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords."), board, new Lines());
+
+        Assert.Equal(1, markers.InARow(board.Cards[1].Comments, Markers.Broke, "harness"));
+
+        await Run(new Acting(_ => Task.CompletedTask, file: null, exit: 1), board, new Lines());
+
+        Assert.Equal(0, markers.InARow(board.Cards[1].Comments, Markers.Broke, "harness"));
+    }
+
+    // AC12: the builder after a stall's analysis reads the deaths before it spent.
+    [Fact]
+    public async Task TheBuilderAfterADeadStallReadsNoDeathInARow()
+    {
+        await Seed();
+        var board = Board();
+        var dies = new Acting(_ => Task.CompletedTask, file: null, exit: 1);
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await Run(dies, board, new Lines());
+        await board.Lift(1, Labels.Stalled, own: true);
+
+        string? read = null;
+        await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords.", w => read = CountsIn(w)), board, new Lines());
+
+        Assert.Equal($"Voyages so far: 2 · dead in a row: 0 · stalls since a person last moved it: 1 · builds today on {Machine}: 0", read);
+    }
+
+    // AC6, AC14: this machine's builds of the story against its worker's cap; by hand, the number alone.
+    [Fact]
+    public async Task TheBuilderReadsThisMachinesBuildsAgainstTheCap()
+    {
+        await Seed();
+        var history = new JobHistory(Path.Combine(_root, "history"));
+        for (var i = 0; i < 3; i++)
+        {
+            var at = DateTimeOffset.UtcNow.AddHours(-i - 1);
+            history.Record(new JobRecord($"{i}-dev-1", "dev #1", 1, at, at.AddMinutes(1), "handed off", "x.log", "ok", true));
+        }
+        var worker = new WorkerOptions { Type = "Develop", Seat = "gru", DailyCap = 6 };
+        var board = Board();
+
+        string? capped = null;
+        await Run(new Seat("src/a.txt", null, "feat: a story\n\nWords.", w => capped = CountsIn(w)), board, new Lines(), worker);
+        string? manual = null;
+        await Run(new Seat("src/b.txt", null, "feat: a story\n\nMore.", w => manual = CountsIn(w)), board, new Lines(), worker,
+            item: new WorkItem(WorkKind.Dev, 1, null, "manual", "manual", Worker: "develop"));
+
+        Assert.EndsWith($"builds today on {Machine}: 3 of 6", capped);
+        Assert.EndsWith($"builds today on {Machine}: 3", manual);
     }
 }

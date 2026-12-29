@@ -26,6 +26,17 @@ public class MarksTests
     }
 
     [Fact]
+    public void AnotherHarnessesRedGateMarkKeepsTheHeadFromASecondGate()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var hold = HarnessLoop.PendingGate(100);
+
+        Assert.Equal("c1", HarnessLoop.MainGatedOf([new StatusMark("c1", Markers.GateContext, false, now.AddMinutes(-5))], now, hold));
+        Assert.Equal("c1", HarnessLoop.MainGatedOf([new StatusMark("c1", Markers.GateContext, false, now.AddDays(-3))], now, hold));
+        Assert.Equal("c1", HarnessLoop.MainGatedOf([new StatusMark("c1", Markers.GateContext, true, now.AddDays(-3))], now, hold));
+    }
+
+    [Fact]
     public void ThePendingHoldIsTheLongestMainWorkersCutPlusAnHour()
     {
         var longest = SampleWorkers.Workers.Where(w => w.Kind == WorkKind.Main).Max(w => w.Options.Minutes ?? w.Type.Minutes);
@@ -46,6 +57,23 @@ public class MarksTests
         };
 
         Assert.Equal(2, Own.InARow(comments, Markers.Broke, "harness"));
+    }
+
+    [Fact]
+    public void AVoyagesBareEndIsNoWordBetweenTwoBreaks()
+    {
+        var comments = new[]
+        {
+            Said(1, $"broke\n{Markers.Broke}"),
+            Said(2, $"The voyage ended.\n{Markers.Sailed}\n{Markers.SailedOnly}"),
+            Said(3, $"PR #4 opened.\n{Markers.Sailed}"),
+            Said(4, $"broke\n{Markers.Broke}"),
+            Said(5, $"The voyage ended.\n{Markers.Sailed}\n{Markers.SailedOnly}"),
+            Said(6, $"broke\n{Markers.Broke}"),
+        };
+
+        Assert.Equal(2, Own.InARow(comments, Markers.Broke, "harness"));
+        Assert.Equal(1, Own.InARow([Said(1, $"broke\n{Markers.Broke}"), Said(2, $"x\n{Markers.SailedOnly}", author: "stranger"), Said(3, $"broke\n{Markers.Broke}")], Markers.Broke, "harness"));
     }
 
     [Fact]

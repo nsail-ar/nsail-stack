@@ -8,6 +8,7 @@ namespace NSail.Harness.Planning;
 
 // Gate: a story PR in the default repository is judged by the harness's own build gate instead of the
 // code host's CI, and so is one in a repository Gated names; any other repository's PRs keep their own CI.
+// It says nothing of who runs that gate: this machine does with an enabled Verify worker (HarnessOptions.Gate).
 public sealed record PlannerOptions(bool Gate = false)
 {
     // The other repositories whose story PRs the gate judges and the harness reads and lands (RepositoryOptions.Gated).
@@ -38,6 +39,29 @@ public sealed record PlannerOptions(bool Gate = false)
     // release's work goes first on every harness, the ones that cut nothing included.
     public IReadOnlyCollection<string> ReleaseProducts { get; init; } = [];
 
+    // The label that makes an issue a release (BoardOptions.ReleaseLabel) and, per product
+    // (Harness:Products), the labels that name it: a release issue is its product's (ReleaseIssues).
+    public string? ReleaseLabel { get; init; }
+    public IReadOnlyDictionary<string, IReadOnlyCollection<string>> Products { get; init; } = new Dictionary<string, IReadOnlyCollection<string>>();
+
+    // What the tags of each product a Release worker of the fleet cuts from the default repository start
+    // with (ReleaseIssues.PrefixesOf): a milestone titled so names that product's version.
+    public IReadOnlyDictionary<string, string> ReleasePrefixes { get; init; } = new Dictionary<string, string>();
+
+    // What is said on a published release issue when it closes, its version walked (HarnessTexts.ReleaseWalked).
+    public string ReleaseWalked { get; init; } = new HarnessTexts().ReleaseWalked;
+
+    // The products whose browser suite every pin's gate runs (PinSuites.Fleet), and those of them this
+    // machine lacks — worker off, no record of its cut here, or a record with more reds than a whole run
+    // leaves out (PinSuites.Skipped): a machine that lacks one plans no pin's first gate.
+    public IReadOnlyList<string> PinSuites { get; init; } = [];
+    public IReadOnlyList<string> PinSuitesLacked { get; init; } = [];
+
+    // Whether the fleet's configuration names a round worker (a Develop over open PRs) and this machine
+    // runs none: a red PR then waits for a machine that runs one, and only that machine can tell the wait
+    // from a story nobody takes (WorkerPlanner.Stuck).
+    public bool RoundsElsewhere { get; init; }
+
     public string SuiteRedTitleOf(string product)
     {
         return HarnessTexts.Fill(SuiteRedTitle, ("product", product));
@@ -58,6 +82,9 @@ public sealed record PlannerOptions(bool Gate = false)
     // it for this long: a job's ending (its label off, its PR opening) lands inside it. As long as
     // StaleLock, the age a `claimed` with no job behind it is lifted at.
     public TimeSpan OrphanGrace { get; init; } = TimeSpan.FromMinutes(10);
+
+    // What links a PR to its story, as a note says it (HarnessTexts.Links).
+    public string Links { get; init; } = "a title that opens with its story's reference or a branch named for its story";
 }
 
 // What every planner shares: the urgency of a tier for whoever waits for a turn, the holds that
@@ -93,7 +120,7 @@ public static class Planner
     }
 
     // The labels by which a hand or a job holds a story.
-    public static readonly string[] Holds = [Labels.Claimed, Labels.Review, Labels.Ruling, Labels.Stalled, Labels.Blocked, Labels.Analyzing, Labels.Walking, Labels.Hand, Labels.Unwalkable];
+    public static readonly string[] Holds = [Labels.Claimed, Labels.Review, Labels.Ruling, Labels.Stalled, Labels.Blocked, Labels.Analyzing, Labels.Walking, Labels.Hand, Labels.Unwalkable, Labels.Halving];
 
     public static string? HoldOf(Issue i, PlannerOptions options)
     {
@@ -168,7 +195,7 @@ public static class Planner
             return [Labels.Screened];
         }
         if (!i.Has(Labels.AllowProtected)) return [];
-        chores.Add(new Chore(ChoreKind.Unlock, i.Number, Labels.Ruling, $"`{Labels.AllowProtected}` lifts the screen"));
+        chores.Add(new Chore(ChoreKind.Unlock, i.Number, Labels.Ruling, $"`{Labels.AllowProtected}` lifts the screen") { Hand = true });
         chores.Add(new Chore(ChoreKind.Unlock, i.Number, Labels.Screened, $"`{Labels.AllowProtected}` lifts the screen"));
         notes.Add($"#{i.Number} wears `{Labels.AllowProtected}` — the screen's `{Labels.Ruling}` lifted, back in the queue");
         return [Labels.Ruling, Labels.Screened];

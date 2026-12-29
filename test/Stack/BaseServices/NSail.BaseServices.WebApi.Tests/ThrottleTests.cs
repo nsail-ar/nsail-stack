@@ -455,6 +455,8 @@ sealed class ThrottleHost : IAsyncDisposable
             builder.Configuration[$"Security:TrustedProxies:{index}"] = trustedProxies[index];
         }
 
+        builder.Configuration["Security:KeyRingCertificate"] = KeyRingCertificates.Shared;
+
         builder.WebHost.UseTestServer();
 
         builder.AddBaseWebApi();

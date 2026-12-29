@@ -124,8 +124,8 @@ the handler never reads it — see Paged lists in [data.md](data.md).
 
 ## NSail.BclExtensions
 
-Low-level BCL helpers (`DelegateDisposable` — used by `Mediator.Subscribe` for cleanup;
-other small extensions). Keep this project minimal. Do not add domain types here.
+Low-level BCL helpers: `DelegateDisposable`, which `Mediator.Subscribe` returns for cleanup.
+Keep this project minimal. Do not add domain types here.
 
 ---
 

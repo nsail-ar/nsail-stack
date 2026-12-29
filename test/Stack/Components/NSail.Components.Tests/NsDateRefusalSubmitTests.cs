@@ -187,6 +187,31 @@ public sealed class NsDateRefusalSubmitTests : BunitContext, IAsyncLifetime
         Assert.Empty(start.FindAll(".mud-input-helper-text"));
     }
 
+    /// <summary>Locked and refused are two marks on the time box, and one does not drop the other:
+    /// a refused hour on a form that turns read-only still reads invalid, and now locked too.</summary>
+    [Fact]
+    public async Task ARefusedHourOnAFormTurnedReadOnly_CarriesBothMarks()
+    {
+        var model = new RefusedDateModel
+        {
+            Delivery = new DateOnly(2026, 1, 3),
+            Start = new DateTime(2026, 8, 24, 9, 0, 0)
+        };
+
+        var cut = Render<RefusedDateHost>(p => p.Add(x => x.Model, model));
+
+        await LeaveStartHour(cut, "25:99");
+        cut.Render(p => p.Add(x => x.Model, model).Add(x => x.ReadOnly, true));
+
+        var time = TimeBox(cut);
+        var input = time.QuerySelector("input")!;
+
+        Assert.Contains("mud-input-error", time.ClassList);
+        Assert.Equal("true", input.GetAttribute("aria-invalid"));
+        Assert.Equal("true", input.GetAttribute("aria-readonly"));
+        Assert.Single(cut.FindComponent<NsDateTimeField<DateTime>>().FindAll(".mud-input-helper-text"));
+    }
+
     // The time half's own picker root, which is where a class handed to the component lands.
     static IElement TimeBox(IRenderedComponent<RefusedDateHost> cut)
     {

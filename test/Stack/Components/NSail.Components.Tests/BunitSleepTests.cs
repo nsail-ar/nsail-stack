@@ -18,6 +18,8 @@ public sealed class BunitSleepTests
         ["Fixtures/SelectStore.cs"] = (2, "the store's own simulated read latency, cancelled by the caller's token"),
         ["NsAutocompleteResolveTests.cs"] = (2, "a handler's simulated read latency, cancelled by the caller's token"),
         ["NsRemoteImageTests.cs"] = (2, "an absence has nothing to await after the handler unwound (one hop), and a poll under the leash where the disposed provider cannot serve WaitFor*"),
+        ["NsAutocompleteNoValueTests.cs"] = (1, "an absence: the list an outlived search would open lands on the vendor's own continuation, which nothing exposes to await"),
+        ["NsAutocompleteClearTests.cs"] = (1, "an absence: the list an outlived search would open lands on the vendor's own continuation, which nothing exposes to await"),
         ["NsDateRangeTests.cs"] = (1, "an absence past the vendor picker's own debounce, which no TimeProvider drives"),
         ["PickerEchoTests.cs"] = (2, "an absence past the vendor picker's own debounce, which no TimeProvider drives"),
     };

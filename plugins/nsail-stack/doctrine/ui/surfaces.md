@@ -40,7 +40,9 @@ app-wide splash. Of its *own*, not the page's: the page's `Runner` is what every
 and a `Run` that starts while another is in flight throws — a load that held it would fault the
 first click landing on a slow backend, which is the splash again. That is the *floor*, not the
 answer: what it buys is a toast, which fades and carries no retry. A page whose content is
-worth a failure surface of its own declares one — `NsLoad`, [hosts.md](hosts.md).
+worth a failure surface of its own declares one — `NsLoad`, [hosts.md](hosts.md). In the
+prerender it runs up to its first `Send` and no further, a region's read like any other
+([hosts.md](hosts.md), *NsLoad*): what a page needs to draw is set before that send.
 
 **A `Runner` whose component has ended runs nothing**, and says nothing. The component's own
 disposal cancels what it had in flight, and an act in flight routinely keeps going for a line

@@ -86,6 +86,37 @@ public class PlannerTests
         Assert.Equal(["analyze #2673 (stalled)"], plan.Items.Select(i => i.ToString()));
     }
 
+    [Theory]
+    [InlineData("Ready", false)]
+    [InlineData("In-Progress", false)]
+    [InlineData("Review", true)]
+    [InlineData("Analyze", false)]
+    public void AStoryHeldForAHandIsNotPlannedAndSaidOnce(string stage, bool pr)
+    {
+        var f = new Fixture().Story(5, stage, "stalled");
+        if (pr) f.Pr(5, 50, CiState.Red);
+
+        var plan = SampleWorkers.Plan(f.Build() with { HandHeld = new HashSet<int> { 5 }, UnjudgedFixes = new HashSet<int> { 5 } });
+
+        Assert.Empty(plan.Items);
+        Assert.Empty(plan.Chores);
+        Assert.Equal("#5: held for a hand, until one lifts `stalled`", Assert.Single(plan.Notes, n => n.Contains("#5", StringComparison.Ordinal)));
+    }
+
+    // The job refuses each of them, whatever its worker's filter leaves in.
+    [Theory]
+    [InlineData("ruling")]
+    [InlineData("hand")]
+    [InlineData("blocked")]
+    [InlineData("unwalkable")]
+    public void AStalledStoryUnderAnotherHoldIsNotPlanned(string hold)
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(5, "Analyze", $"stalled,{hold}").Build());
+
+        Assert.Empty(plan.Items);
+        Assert.Empty(plan.Chores);
+    }
+
     [Fact]
     public void AStalledStoryUnderALockWaitsForIt()
     {
@@ -131,11 +162,11 @@ public class PlannerTests
     }
 
     [Fact]
-    public void AStackPrOfAStoryAHandHoldsIsNotSaid()
+    public void AStackPrOfAStoryAHandHoldsIsSaidByItsHoldNotAsUnread()
     {
         var plan = SampleWorkers.Plan(new Fixture().Story(8, "In-Progress", "hand").Pr(8, 142, repo: Fixture.Stack, greenFor: TimeSpan.FromMinutes(61)).Build());
 
-        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("#8:", StringComparison.Ordinal));
+        Assert.Equal("#8: framework PR #142 waits — its story wears `hand`", Assert.Single(plan.Notes, n => n.StartsWith("#8:", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -350,7 +381,7 @@ public class PlannerTests
         var f = new Fixture()
             .Story(1, "Ready", "p1")
             .Story(2, "In-Progress").Pr(2, 20)
-            .Story(3, "Ready", title: "Regression red on main (Shop)");
+            .Story(3, "Ready", title: "Regression red on main (Shop)").Release(3, sha: null);
 
         // A red suite story lights the andon: its work takes the turn above every other.
         var plan = SampleWorkers.Plan(f.Build());

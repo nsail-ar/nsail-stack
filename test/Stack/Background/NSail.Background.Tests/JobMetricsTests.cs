@@ -12,6 +12,9 @@ sealed class Metered
     public TimeSpan Interval { get; init; } = TimeSpan.FromHours(1);
 
     public bool Throws { get; init; }
+
+    // The one tenant whose pass completes while Throws fails every other.
+    public string? Succeeds { get; init; }
 }
 
 // Job types of this suite's own, never the sweep suite's: the meter's name is a constant, so a
@@ -19,11 +22,13 @@ sealed class Metered
 // type would let two classes running in parallel read each other's numbers.
 sealed class MeteredJob : IBackgroundJob
 {
+    readonly TenancyProvider _tenancy;
     readonly Metered _metered;
     readonly Signal _signal;
 
-    public MeteredJob(Metered metered, Signal signal)
+    public MeteredJob(TenancyProvider tenancy, Metered metered, Signal signal)
     {
+        _tenancy = tenancy;
         _metered = metered;
         _signal = signal;
     }
@@ -36,7 +41,7 @@ sealed class MeteredJob : IBackgroundJob
     {
         _signal.Record();
 
-        if (_metered.Throws)
+        if (_metered.Throws && _tenancy.Current.Slug != _metered.Succeeds)
         {
             throw new InvalidOperationException("this pass cannot be completed");
         }
@@ -188,6 +193,22 @@ public sealed class JobMetricsTests
         Assert.True(meters.Gauge(BackgroundJobMetrics.Overdue, nameof(MeteredJob)) > 3d);
     }
 
+    // One tenant current is not the job current: a sweep with a failed pass leaves the clock
+    // running, however many of its other passes completed.
+    [Fact]
+    public async Task A_sweep_with_a_failed_pass_leaves_the_job_overdue_though_another_completed()
+    {
+        using var meters = new Meters();
+
+        await using var provider = Harness.Build(services =>
+        {
+            Tenants(services, "alfa,beta,gamma");
+            Job<MeteredJob>(services, new Signal(), new Metered { Interval = TimeSpan.FromMilliseconds(50), Throws = true, Succeeds = "alfa" });
+        });
+
+        await Harness.Run(provider, () => meters.Passes(nameof(MeteredJob), BackgroundJobMetrics.Succeeded) >= 5 && Read(meters, BackgroundJobMetrics.Overdue) > 3d);
+    }
+
     [Fact]
     public async Task A_completed_pass_puts_the_job_back_inside_one_cadence()
     {
@@ -229,10 +250,11 @@ public sealed class JobMetricsTests
         Assert.Equal(1, meters.Passes(nameof(MeteredInstallJob), BackgroundJobMetrics.Succeeded));
     }
 
-    // Two kits' jobs of one simple name are two jobs to the meter too: each keeps its own state,
-    // so one's completed pass cannot reset the other's overdue clock.
+    // Two kits' jobs of one simple name are two jobs to the meter too: each keeps its own state
+    // and its own series, under its full name, so one's completed pass cannot reset the other's
+    // overdue clock and an alert names the one that broke.
     [Fact]
-    public async Task Two_jobs_of_one_simple_name_report_a_roster_each()
+    public async Task Two_jobs_of_one_simple_name_report_a_series_each_by_full_name()
     {
         using var meters = new Meters();
         var gate = new Gate();
@@ -257,8 +279,13 @@ public sealed class JobMetricsTests
 
             meters.Poll();
 
-            Assert.Equal(2, meters.Readings(BackgroundJobMetrics.Roster, nameof(KitOne.TallyJob)).Count);
-            Assert.Equal(2, meters.Readings(BackgroundJobMetrics.Overdue, nameof(KitOne.TallyJob)).Count);
+            Assert.Empty(meters.Readings(BackgroundJobMetrics.Roster, nameof(KitOne.TallyJob)));
+
+            foreach (var job in new[] { typeof(KitOne.TallyJob).FullName!, typeof(KitTwo.TallyJob).FullName! })
+            {
+                Assert.Single(meters.Readings(BackgroundJobMetrics.Roster, job));
+                Assert.Single(meters.Readings(BackgroundJobMetrics.Overdue, job));
+            }
         }
         finally
         {

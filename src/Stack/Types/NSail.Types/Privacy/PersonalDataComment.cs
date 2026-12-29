@@ -46,12 +46,41 @@ public static class PersonalDataComment
         throw new ArgumentOutOfRangeException(nameof(kind), kind, "No comment word is declared for this personal-data kind.");
     }
 
-    /// <summary>The kind <paramref name="comment"/> declares, or null where it declares
-    /// none — no comment, prose, or a word this version does not know. An unknown word
-    /// reads as no declaration rather than throwing: the catalog is written by whatever
-    /// version ran the migration, and a copy must not fall over because a newer kind
-    /// reached it.</summary>
+    /// <summary>Whether <paramref name="comment"/> declares the column personal at all,
+    /// whether or not this version knows the word. Where this is true and <see cref="In"/>
+    /// is null, a newer kind reached an older reader: the column still holds a person's
+    /// datum, and a reader that fakes must not copy it verbatim.</summary>
+    public static bool Declares(string? comment)
+    {
+        return Word(comment) is not null;
+    }
+
+    /// <summary>The kind <paramref name="comment"/> declares, or null where it names no
+    /// kind this version knows — no comment, prose, or an unknown word. An unknown word
+    /// reads as null rather than throwing: the catalog is written by whatever version ran
+    /// the migration, and a copy must not fall over because a newer kind reached it;
+    /// <see cref="Declares"/> tells that case from no declaration.</summary>
     public static PersonalData? In(string? comment)
+    {
+        var word = Word(comment);
+
+        if (word is null)
+        {
+            return null;
+        }
+
+        foreach (var (kind, candidate) in Words)
+        {
+            if (string.Equals(word, candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                return kind;
+            }
+        }
+
+        return null;
+    }
+
+    static string? Word(string? comment)
     {
         if (string.IsNullOrWhiteSpace(comment))
         {
@@ -65,16 +94,6 @@ public static class PersonalDataComment
             return null;
         }
 
-        var word = trimmed[Prefix.Length..];
-
-        foreach (var (kind, candidate) in Words)
-        {
-            if (string.Equals(word, candidate, StringComparison.OrdinalIgnoreCase))
-            {
-                return kind;
-            }
-        }
-
-        return null;
+        return trimmed[Prefix.Length..];
     }
 }

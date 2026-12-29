@@ -24,15 +24,23 @@ and no `<NsLoad`.
    `NsPartial.Handoff`, never `Send`, still inside `OnLoad`: **pass the token by name**
    (`Handoff(message, cancellationToken: args.CancellationToken)`) — the second positional
    parameter is the scope.
-3. Route the screen's re-reads (a filter moved, a `*Saved` event, a deleted row) through
-   **`Reload()`** on an `@ref`. A paged list keeps its `OnQuery`, which writes the question down
-   and calls `Reload()`.
+3. Declare what invalidates the read: **`ReloadOn="[typeof(PartySaved)]"`** names the published
+   events that re-read the region, or **`ReadOnce="true"`** when no door of the running app can
+   change what it shows during the visit (a legal notice; never a session's avatar, a consent or
+   a card's figures). A handler that must filter the event (only the session's own party) keeps
+   its own `Subscribe` and calls **`Reload()`** on an `@ref`, the same door a moved filter or a
+   deleted row goes through. A paged list keeps its `OnQuery`, which writes the question down and
+   calls `Reload()`.
 4. Keep the empty states honest: nothing found renders the content's own empty state; a read that
    never happened prints no figures (`DailySalesCard`); a failure replaces the content.
 5. A card with no subject reads once on mount; a subject card guards on the subject a read has
    STARTED for, claimed before the await (hosts.md, *NsDashboard*: the handoff is take-once).
 
 ## Check
+
+In the prerender a region's `Send` does not go out and only a `Handoff` does (hosts.md,
+*NsLoad*): a screen that read through an injected client or `Mediator` directly moves to
+`Send`/`Handoff`, and what `OnCreatedAsync` sets for the markup is set before its first send.
 
 `NsLoad` reads once, from its own `OnInitializedAsync`: delete any read left in
 `OnCreatedAsync`/`OnParametersSetAsync` that the region now owns — two owners is the double

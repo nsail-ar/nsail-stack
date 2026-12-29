@@ -74,6 +74,68 @@ public class DotNetBuilderTests
         Assert.Null(Affected("src/Orphan/Orphan.cs"));
     }
 
+    const string LinkedFile = "test/Shared/Ui/KnownReds.cs";
+
+    static CompileLinks Links(params (string At, string Xml)[] files)
+    {
+        var texts = files.ToDictionary(f => f.At, f => f.Xml);
+        return new CompileLinks([.. texts.Keys.Where(f => f.EndsWith(".csproj", StringComparison.Ordinal))], [.. texts.Keys.Where(f => !f.EndsWith(".csproj", StringComparison.Ordinal))], f => texts.GetValueOrDefault(f));
+    }
+
+    static string Item(string include, string kind = "Compile")
+    {
+        return $"<Project><ItemGroup><{kind} Include=\"{include}\" /></ItemGroup></Project>";
+    }
+
+    // A file no project sits above touches the projects that compile it by link, and what builds on them.
+    [Fact]
+    public void ALinkedFileTouchesTheProjectsThatLinkIt()
+    {
+        var links = Links(
+            ("test/App.E2E/App.E2E.csproj", Item(@"..\Shared\Ui\KnownReds.cs")),
+            ("test/Kit.Tests/Kit.Tests.csproj", Item(@"..\Shared\**\*.cs")),
+            ("src/Kit/Kit.csproj", Item(@"..\Shared\Other.cs")),
+            ("Directory.Build.targets", Item(@"$(MSBuildThisFileDirectory)test\Shared\Culture.cs")));
+        var builder = new DotNetBuilder(new BuildOptions { Solution = "S.sln", Roots = ["src", "test"] }, 4);
+
+        Assert.Equal(["test/App.E2E/App.E2E.csproj", "test/Kit.Tests/Kit.Tests.csproj"],
+            builder.Closure([LinkedFile], Solution, Solution.ToHashSet().Contains, p => Refs.GetValueOrDefault(p) ?? [], linked: links.Of));
+        Assert.Null(builder.Closure(["test/Shared/Culture.cs"], Solution, Solution.ToHashSet().Contains, p => Refs.GetValueOrDefault(p) ?? [], linked: links.Of));
+        Assert.Null(builder.Closure(["test/Loose/Nobody.cs"], Solution, Solution.ToHashSet().Contains, p => Refs.GetValueOrDefault(p) ?? [], linked: links.Of));
+    }
+
+    // What is not proven to be all that uses the file is no answer: a shared file's link, whatever its
+    // path is written from, a path with a property, or a file nobody compiles.
+    [Fact]
+    public void ALinkThatMayReachMoreProjectsProvesNothing()
+    {
+        var own = ("test/App.E2E/App.E2E.csproj", Item(@"..\Shared\Ui\KnownReds.cs"));
+
+        Assert.Equal(["test/App.E2E/App.E2E.csproj"], Links(own).Of(LinkedFile));
+        Assert.Empty(Links(own, ("Directory.Build.props", Item(@"$(MSBuildThisFileDirectory)test\Shared\Ui\*.cs"))).Of(LinkedFile));
+        Assert.Empty(Links(own, ("test/Directory.Build.targets", Item(@"..\Shared\Ui\KnownReds.cs"))).Of(LinkedFile));
+        Assert.Empty(Links(own, ("src/Kit/Kit.csproj", Item(@"$(Shared)\KnownReds.cs"))).Of(LinkedFile));
+        Assert.Empty(Links(("src/Kit/Kit.csproj", Item(@"..\..\test\Shared\Ui\KnownReds.cs", "None"))).Of(LinkedFile));
+    }
+
+    // A run plans no more than the clock holds past one hang cut, so the cut is never shortened to fit.
+    [Theory]
+    [InlineData(45, 2100)]
+    [InlineData(17, 420)]
+    [InlineData(10, 0)]
+    [InlineData(8, -120)]
+    public void ASelectedRunLeavesTheClockRoomToCutAHungTest(int left, double seconds)
+    {
+        Assert.Equal(seconds, DotNetBuilder.RoomFor(TimeSpan.FromMinutes(left)));
+    }
+
+    [Fact]
+    public void EveryTestRunningWhenItsHostWasCutIsNamed()
+    {
+        Assert.Equal(["A.Tests.One", "A.Tests.Two"], DotNetBuilder.Unended("x\nThe test running when the crash occurred: \nA.Tests.One\nA.Tests.Two\n\nThis test may, or may not be the source of the crash.\n"));
+        Assert.Empty(DotNetBuilder.Unended("  Failed A.Tests.One [1 s]\n"));
+    }
+
     static IReadOnlyList<string>? Owned(BuildOptions options, params string[] changed)
     {
         var builder = new DotNetBuilder(options, 4);

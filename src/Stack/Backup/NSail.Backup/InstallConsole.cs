@@ -88,7 +88,7 @@ public static class InstallConsole
 
         try
         {
-            var install = await InstallBackup.Describe(dbContext, environment, scope.ServiceProvider.GetService<IConfiguration>(), cancelToken);
+            var install = await InstallBackup.Describe(dbContext, environment, scope.ServiceProvider.GetRequiredService<IConfiguration>(), cancelToken);
 
             return Verb(args) switch
             {
@@ -137,11 +137,11 @@ public static class InstallConsole
             await BackupAudit.Record(dbContext, BackupAudit.Backed, manifest, Path.GetFileName(archivePath), Actor(), cancelToken);
 
             Console.WriteLine($"Backed up {manifest.Product} to {archivePath}");
-            Console.WriteLine($"  schema {manifest.SchemaVersion}, PostgreSQL {manifest.PostgresVersion}, key ring {(manifest.HasKeyRing ? "carried" : "empty")}");
+            Console.WriteLine($"  schema {manifest.SchemaVersion}, PostgreSQL {manifest.PostgresVersion}, key ring {(manifest.HasKeyRing ? "carried" : "empty")}, certificate {(manifest.HasKeyRingCertificate ? "carried" : "none")}");
 
             if (!manifest.Encrypted)
             {
-                Console.Error.WriteLine($"  NOT encrypted: whoever holds this file holds the database and the key ring. Pass {EncryptFlag} to seal it.");
+                Console.Error.WriteLine($"  NOT encrypted: whoever holds this file holds the database, the key ring and the certificate that opens it. Pass {EncryptFlag} to seal it.");
             }
 
             return 0;

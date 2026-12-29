@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using NSail.Components.Tests.Fixtures;
@@ -54,6 +55,43 @@ public sealed class NsReadOnlyPickerTests : BunitContext, IAsyncLifetime
 
         Assert.NotEmpty(writable.FindAll(".mud-input-adornment"));
         Assert.Empty(locked.FindAll(".mud-input-adornment"));
+    }
+
+    // Two boxes, and the at-rest look hangs off the mark (ns-mud.css): a time box without it
+    // lights on focus like one that takes typing.
+    static IEnumerable<string?> BoxMarks<T>(IRenderedComponent<T> cut) where T : IComponent
+    {
+        return cut.FindAll("input").Select(input => input.GetAttribute("aria-readonly"));
+    }
+
+    [Fact]
+    public void ADateTimeMarksBothBoxesReadOnlyOnItsOwnFlag()
+    {
+        var cut = Render<DateTimeValueHost>(p => p
+            .Add(x => x.Value, new DateTime(2026, 12, 23, 15, 30, 0))
+            .Add(x => x.ReadOnly, true));
+
+        Assert.Equal(["true", "true"], BoxMarks(cut));
+    }
+
+    [Fact]
+    public void ADateTimeMarksBothBoxesReadOnlyInsideAReadOnlyForm()
+    {
+        var model = new RefusedDateModel { Start = new DateTime(2026, 12, 23, 15, 30, 0) };
+        var cut = Render<RefusedDateHost>(p => p.Add(x => x.Model, model).Add(x => x.ReadOnly, true));
+
+        Assert.Equal(["true", "true"], BoxMarks(cut.FindComponent<NsDateTimeField<DateTime>>()));
+    }
+
+    [Fact]
+    public void AWritableDateTimeMarksNeitherBox()
+    {
+        var own = Render<DateTimeValueHost>(p => p.Add(x => x.Value, new DateTime(2026, 12, 23, 15, 30, 0)));
+        var model = new RefusedDateModel { Start = new DateTime(2026, 12, 23, 15, 30, 0) };
+        var form = Render<RefusedDateHost>(p => p.Add(x => x.Model, model));
+
+        Assert.Equal([null, null], BoxMarks(own));
+        Assert.Equal([null, null], BoxMarks(form.FindComponent<NsDateTimeField<DateTime>>()));
     }
 
     [Fact]

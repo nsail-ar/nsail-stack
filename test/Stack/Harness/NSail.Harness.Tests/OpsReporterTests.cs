@@ -6,11 +6,15 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
+using NSail.Harness.Watching;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
@@ -34,13 +38,14 @@ public sealed class OpsReporterTests : IDisposable
         public List<string> Bodies { get; } = [];
         public List<string?> Tokens { get; } = [];
         public string? Reply { get; set; }
+        public string Type { get; set; } = "application/json";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             Tokens.Add(request.Headers.Authorization?.Parameter);
             var answer = Answers.Count >= Bodies.Count ? Answers[Bodies.Count - 1] : HttpStatusCode.OK;
-            return new HttpResponseMessage(answer) { Content = new StringContent(Reply ?? "") };
+            return new HttpResponseMessage(answer) { Content = new StringContent(Reply ?? "", Encoding.UTF8, Type) };
         }
 
         public IReadOnlyList<EndedJob> Jobs(int post)
@@ -60,6 +65,7 @@ public sealed class OpsReporterTests : IDisposable
     sealed class Warnings : ILogger<OpsReporter>
     {
         public int Count { get; private set; }
+        public List<string> Texts { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
@@ -73,7 +79,9 @@ public sealed class OpsReporterTests : IDisposable
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (logLevel == LogLevel.Warning) Count++;
+            if (logLevel != LogLevel.Warning) return;
+            Count++;
+            Texts.Add(formatter(state, exception));
         }
     }
 
@@ -86,7 +94,30 @@ public sealed class OpsReporterTests : IDisposable
     {
         var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token } };
         if (signer is not null) options.Ops.Signers["ops-1"] = signer;
-        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), log ?? new Warnings());
+        return Reporter(options, history, root, ops, log, board);
+    }
+
+    static OpsReporter Reporter(HarnessOptions options, JobHistory history, string root, Ops ops, Warnings? log = null, IBoard? board = null)
+    {
+        options.WorkRoot = root;
+        var loop = new HarnessLoop(null!, null!, null!, null!, history, null!, null!, null!, null!, Options.Create(options), null!, new HarnessMetrics(), new WatchState(null), new HarnessState(null), NullLogger<HarnessLoop>.Instance);
+        return new OpsReporter(null!, options, new Clients(ops), new OpsLedger(root, history), board ?? new MemoryBoard(), new OpsSettings(options, NullLogger<OpsSettings>.Instance), loop, log ?? new Warnings());
+    }
+
+    // Forty workers of long names, each with the conditions and the numbers a worker may set.
+    static HarnessOptions Forty()
+    {
+        var options = new HarnessOptions { Machine = "box", Repositories = [new RepositoryOptions { Name = "acme/app" }], Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token } };
+        foreach (var name in new[] { "cpu-free", "memory-free", "night", "quota" }) options.Conditions[name] = new WhenOptions { Cpu = new LoadCondition { Below = 60 }, Schedule = new ScheduleCondition { Start = "0 22 * * *", End = "0 6 * * *", TimeZone = "America/Montevideo" } };
+        for (var n = 0; n < 40; n++)
+        {
+            options.Workers[$"a-worker-of-the-fleet-{n}"] = new WorkerOptions
+            {
+                Type = "Verify", Command = "gate.sh", Priority = n * 10, Enabled = n % 2 == 0, DailyCap = 12, Max = 3, Minutes = 240,
+                When = new WhenOptions { Use = ["cpu-free", "memory-free", "night"], Schedule = new ScheduleCondition { Start = "0 22 * * *", End = "0 6 * * *", TimeZone = "America/Montevideo" } },
+            };
+        }
+        return options;
     }
 
     static Task<HarnessReport> Read(int running = 0, Pass? last = null)
@@ -120,6 +151,13 @@ public sealed class OpsReporterTests : IDisposable
             .Story(7, "Closed", labels: "ruling")
             .Build();
         return BoardViews.Of(snapshot);
+    }
+
+    // The board with a story held by a hand and blocked besides.
+    static BoardView Held()
+    {
+        var view = Board();
+        return view with { Held = [.. view.Held, new HeldStory(8, "story 8", "Review", Labels.Blocked), new HeldStory(8, "story 8", "Review", Labels.Hand)] };
     }
 
     static HarnessReport Body(Ops ops, int post)
@@ -178,6 +216,7 @@ public sealed class OpsReporterTests : IDisposable
 
         Assert.Equal(
             [
+                new HeldStory(2, "story 2", "Backlog", "blocked"),
                 new HeldStory(4, "story 4", "In-Progress", "stalled"),
                 new HeldStory(4, "story 4", "In-Progress", "gate"),
                 new HeldStory(6, "story 6", "QA", "ruling"),
@@ -186,6 +225,40 @@ public sealed class OpsReporterTests : IDisposable
             ],
             Body(ops, 0).Status.Last!.Board!.Held.OrderBy(h => h.Story));
         Assert.Contains("\"hold\":\"ruling\"", ops.Bodies[0]);
+    }
+
+    // A story gated on another machine while it wears `ruling` + `screened`.
+    static readonly DateTimeOffset Renewed = new(2026, 12, 23, 14, 2, 0, TimeSpan.Zero);
+
+    static BoardView LockedOnRuling()
+    {
+        return BoardViews.Of(new Fixture()
+            .Story(6441, "Review", labels: "ruling,screened,allow-protected", title: "the gate runs elsewhere")
+            .HeldBy(6441, "box2", "gate-6441", Renewed)
+            .Story(6442, "In-Progress", labels: "claimed")
+            .HeldBy(6442, "box2", "dev-6442", Renewed)
+            .Story(6443, "Ready", labels: "ruling")
+            .Build());
+    }
+
+    [Fact]
+    public async Task AStoryAnotherMachineLockedReadsItsLockFirstThenItsRulingAndStillReachesTheRulings()
+    {
+        var ops = new Ops();
+        var board = new MemoryBoard();
+        board.Add(6441, "the gate runs elsewhere", stage: "Review", labels: "ruling,screened,allow-protected")
+            .Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "lift the screen?", "harness", 21));
+
+        await Reporter(History(), _root, ops, board: board).Tick(_ => Read(last: Passed(LockedOnRuling())), default);
+
+        Assert.Equal(
+            [
+                new HeldStory(6441, "the gate runs elsewhere", "Review", BoardViews.Locked) { Lock = new HeldLock("box2", "gate-6441", Renewed) },
+                new HeldStory(6441, "the gate runs elsewhere", "Review", "ruling"),
+                new HeldStory(6443, "story 6443", "Ready", "ruling"),
+            ],
+            Body(ops, 0).Status.Last!.Board!.Held);
+        Assert.Contains(Body(ops, 0).Rulings!, r => r.Story == 6441);
     }
 
     [Fact]
@@ -243,7 +316,7 @@ public sealed class OpsReporterTests : IDisposable
         var ops = new Ops();
         var options = new HarnessOptions { Machine = "box", Ops = new OpsOptions { Url = "https://ops.example.com/", Token = Token, MaxBytes = 0 } };
 
-        await new OpsReporter(null!, options, new Clients(ops), new OpsLedger(_root, history), new MemoryBoard(), new Warnings()).Tick(_ => Read(running: 16, last: Passed(Board())), default);
+        await Reporter(options, history, _root, ops).Tick(_ => Read(running: 16, last: Passed(Board())), default);
 
         Assert.Equal(["job-0", "job-1", "job-2"], ops.Jobs(0).Select(j => j.Id));
         Assert.NotNull(Body(ops, 0).Status.Last!.Board);
@@ -267,6 +340,29 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Empty(ops.Jobs(2));
     }
 
+    [Theory]
+    [InlineData("<html><body>Sign in</body></html>", "text/html")]
+    [InlineData("""["jobs"]""", "application/json")]
+    public async Task ASuccessWhoseBodyIsNotOpsReplySettlesNoJobAndCostsOneWarningWithItsStatusAndContentType(string page, string type)
+    {
+        var history = History();
+        Ran(history, 2);
+        var ops = new Ops { Reply = page, Type = type };
+        var warnings = new Warnings();
+        var reporter = Reporter(history, _root, ops, warnings);
+
+        await reporter.Tick(_ => Read(), default);
+        ops.Reply = null;
+        await reporter.Tick(_ => Read(), default);
+        await reporter.Tick(_ => Read(), default);
+
+        Assert.Equal(["job-0", "job-1"], ops.Jobs(1).Select(j => j.Id));
+        Assert.Empty(ops.Jobs(2));
+        var warned = Assert.Single(warnings.Texts);
+        Assert.Contains("200", warned, StringComparison.Ordinal);
+        Assert.Contains(type, warned, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AfterRefusalsTheReportsCatchUpInPiecesUnderTheLimitUntilNothingIsOwed()
     {
@@ -286,7 +382,7 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Equal(Enumerable.Range(0, 400).Select(n => $"job-{n}"), accepted);
         Assert.True(ops.Jobs(2).Count < 400, "the first accepted report is one piece, not all of them");
         Assert.Empty(ops.Jobs(ops.Bodies.Count - 1));
-        Assert.All(ops.Bodies, b => Assert.Equal(5, JsonSerializer.Deserialize<HarnessReport>(b, JsonSerializerOptions.Web)!.Status.Last!.Board!.Held.Count));
+        Assert.All(ops.Bodies, b => Assert.Equal(6, JsonSerializer.Deserialize<HarnessReport>(b, JsonSerializerOptions.Web)!.Status.Last!.Board!.Held.Count));
     }
 
     [Fact]
@@ -375,11 +471,19 @@ public sealed class OpsReporterTests : IDisposable
         var history = History();
         Ran(history, 500);
         var ops = new Ops();
+        var (board, read) = Asked();
+        var status = (await read(default)).Status;
+        var options = Forty();
 
-        await Reporter(history, _root, ops).Tick(_ => Read(running: 16), default);
+        await Reporter(options, history, _root, ops, board: board).Tick(_ => Read(running: 16, last: status.Last), default);
 
         Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= new OpsOptions().MaxBytes);
         Assert.NotEmpty(ops.Jobs(0));
+        Assert.Equal(4107, Assert.Single(Body(ops, 0).Rulings!).Story);
+        // Every setting of the forty workers, with its bounds.
+        var settings = Body(ops, 0).Settings!;
+        Assert.Equal(0, settings.Missing);
+        Assert.Equal(options.Workers.Keys.Order(StringComparer.Ordinal), settings.All().Where(s => s.Path.EndsWith(".DailyCap", StringComparison.Ordinal) && (s.Floor, s.Ceiling) == (1, 1000)).Select(s => s.Path.Split('.')[1]));
         Assert.Equal(16, JsonSerializer.Deserialize<HarnessReport>(ops.Bodies[0], JsonSerializerOptions.Web)!.Status.Running.Count);
         Assert.Equal(Token, ops.Tokens[0]);
         Assert.DoesNotContain(Token, ops.Bodies[0]);
@@ -409,7 +513,10 @@ public sealed class OpsReporterTests : IDisposable
         var card = board.Add(4107, "the report carries the board", stage: "Ready", labels: "ruling");
         card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "first", "harness", 11));
         card.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "which one?", "harness", 12));
-        return (board, _ => Read(last: Passed(Board())));
+        // Held by a hand and blocked, said on and never asked (K2).
+        board.Add(8, "story 8", stage: "Review", labels: [Labels.Hand, Labels.Blocked]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "waits for a hand", "harness", 13));
+        board.Add(2, "story 2", stage: "Backlog", labels: "blocked").Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "blocked by #1", "harness", 14));
+        return (board, _ => Read(last: Passed(Held())));
     }
 
     static string Reply(params RulingAnswer[] answers)
@@ -443,6 +550,75 @@ public sealed class OpsReporterTests : IDisposable
         Assert.Contains("Option 2. — Ana (Ops)", card.Comments[^1].Body);
         Assert.DoesNotContain("ruling", card.Labels);
         Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+        // The harness's login took it off for a person: a hand's lift.
+        Assert.DoesNotContain(card.Comments, c => c.Body.Contains("harness:lifting"));
+        Assert.NotNull(await board.LastLift(4107, new Markers("reviewer"), "harness"));
+    }
+
+    [Theory]
+    [InlineData("""{ "Bash": "/tmp/x", "Agents": -1 }""", "Agents,Bash")]
+    [InlineData("""["no", "set"]""", "")]
+    public async Task AnAnswerBesideRefusedSettingsIsPostedAndItsOutcomeReported(string settings, string refused)
+    {
+        var answers = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2. — Ana (Ops)"));
+        var ops = new Ops { Reply = $$"""{{answers[..^1]}}, "settings": {{settings}}, "act": 7 }""" };
+        var (board, read) = Asked();
+        var reporter = Reporter(History(), _root, ops, board: board);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.Contains("Option 2. — Ana (Ops)", board.Cards[4107].Comments[^1].Body);
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+        Assert.Equal(refused, string.Join(',', Body(ops, 1).Settings!.Refused.Select(r => r.Path)));
+    }
+
+    // A machine whose limit is short for its workers says how many rows it left out, and still reports.
+    [Fact]
+    public async Task SettingsThatDoNotFitAreCountedAndTheJobsStillGo()
+    {
+        var history = History();
+        Ran(history, 3);
+        var ops = new Ops();
+        var options = Forty();
+        options.Ops.MaxBytes = 0;
+
+        await Reporter(options, history, _root, ops).Tick(_ => Read(running: 16, last: Passed(Board())), default);
+
+        Assert.True(Encoding.UTF8.GetByteCount(ops.Bodies[0]) <= OpsReporter.MinBytes);
+        Assert.NotEmpty(ops.Jobs(0));
+        var settings = Body(ops, 0).Settings!;
+        Assert.True(settings.Missing > 0);
+        Assert.Equal(45, settings.Missing + settings.Tables.Sum(t => t.Rows.Count));
+    }
+
+    [Fact]
+    public async Task AReportNamesEverySettingWithItsValueItsOwnerAndItsBounds()
+    {
+        var root = Path.Combine(_root, "rig");
+        Directory.CreateDirectory(root);
+        await using var rig = new OpsRig(root);
+
+        await rig.Tick("""{ "Builds": 1, "Workers.release-shop.DailyCap": 4 }""");
+        Assert.Equal((3, false), (rig.Reported("Builds").Value.GetInt32(), rig.Reported("Builds").FromOps));
+        await rig.Tick();
+
+        var builds = rig.Reported("Builds");
+        Assert.Equal((SettingType.Int, 1, true, 1d, 1000d), (builds.Type, builds.Value.GetInt32(), builds.FromOps, builds.Floor!.Value, builds.Ceiling!.Value));
+        Assert.Equal((5, false), (rig.Reported("Agents").Value.GetInt32(), rig.Reported("Agents").FromOps));
+        // A worker that is off is named, and one that sets no Minutes or Every reads its type's.
+        Assert.False(rig.Reported("Workers.release-shop.Enabled").Value.GetBoolean());
+        Assert.Equal((4, true), (rig.Reported("Workers.release-shop.DailyCap").Value.GetInt32(), rig.Reported("Workers.release-shop.DailyCap").FromOps));
+        Assert.Equal(WorkerTypes.All["Release"].Minutes, rig.Reported("Workers.release-shop.Minutes").Value.GetInt32());
+        Assert.Equal((60, 5), (rig.Reported("Workers.watch.Every").Value.GetInt32(), rig.Reported("Workers.watch.MaxStories").Value.GetInt32()));
+        Assert.Equal("0 2 * * *", rig.Reported("Workers.release-shop.When.Schedule").Value.GetProperty("start").GetString());
+        Assert.Equal("cpu-free", Assert.Single(rig.Reported("Workers.verify-pr.When.Use").Value.EnumerateArray()).GetString());
+        Assert.Equal(60, rig.Reported("Conditions.cpu-free.Cpu").Value.GetProperty("below").GetInt32());
+        // Every one named is one Ops may change, and none of the machine's own is.
+        var named = rig.Reports[^1].Settings!.All().Select(s => s.Path).ToList();
+        Assert.Equal(OpsCatalog.Tables.Sum(t => t.Columns.Count * t.RowsOf(rig.Options).Count()), named.Distinct().Count());
+        Assert.All(named, path => OpsCatalog.Find(rig.Options, path));
     }
 
     [Fact]
@@ -508,6 +684,68 @@ public sealed class OpsReporterTests : IDisposable
         var outcome = Assert.Single(Body(ops, 1).Answered!);
         Assert.Equal(AnswerOutcome.Failed, outcome.Result);
         Assert.NotEmpty(outcome.Reason!);
+    }
+
+    [Fact]
+    public async Task ALiftTheBoardRefusesIsTriedAgainAndTheAnswerComesBackPosted()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2.")) };
+        var (board, read) = Asked();
+        board.RemovalsRefused = OpsReporter.LiftTries - 1;
+        var reporter = Reporter(History(), _root, ops, board: board);
+        reporter.LiftWait = TimeSpan.Zero;
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal(3, board.Cards[4107].Comments.Count);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 1).Answered);
+    }
+
+    [Fact]
+    public async Task AnAnswerPostedWhoseRulingStaysOnIsFailedSayingSoAndHandedAgainItOnlyLifts()
+    {
+        var ops = new Ops { Reply = Reply(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2.")) };
+        var (board, read) = Asked();
+        board.RemovalsRefused = OpsReporter.LiftTries;
+        var reporter = Reporter(History(), _root, ops, board: board);
+        reporter.LiftWait = TimeSpan.Zero;
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        var failed = Assert.Single(Body(ops, 1).Answered!);
+        Assert.Equal(AnswerOutcome.Failed, failed.Result);
+        Assert.Contains("the answer was posted, but `ruling` was not lifted", failed.Reason, StringComparison.Ordinal);
+        Assert.Contains("ruling", board.Cards[4107].Labels);
+
+        await reporter.Tick(read, default);
+        await reporter.Tick(read, default);
+
+        Assert.DoesNotContain("ruling", board.Cards[4107].Labels);
+        Assert.Equal(3, board.Cards[4107].Comments.Count);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], Body(ops, 3).Answered);
+    }
+
+    [Fact]
+    public async Task ANullAmongTheAnswersIsSkippedWithOneWarningAndTheRestOfTheReplyStands()
+    {
+        var root = Path.Combine(_root, "rig");
+        Directory.CreateDirectory(root);
+        await using var rig = new OpsRig(root);
+        rig.Board.Add(4107, "a story", stage: "Ready", labels: "ruling").Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "which one?", "harness", 12));
+        var answer = JsonSerializer.Serialize(new RulingAnswer("a1", "acme/app", 4107, 12, "Option 2."), JsonSerializerOptions.Web);
+        rig.Reply = $$"""{ "answers": [null, {{answer}}, null], "settings": { "Builds": 1 }, "act": { "id": "p1", "kind": "pause", "why": "a freeze" } }""";
+
+        await rig.Tick();
+        await rig.Tick();
+
+        Assert.DoesNotContain("ruling", rig.Board.Cards[4107].Labels);
+        Assert.Equal([new AnswerOutcome("a1", AnswerOutcome.Posted)], rig.Reports[^1].Answered);
+        Assert.Equal((1, "a freeze"), (rig.Options.Builds, rig.Loop.Paused));
+        Assert.Equal(2, rig.Logged("of the answers in the reply").Count);
+        Assert.Empty(rig.Logged("the report to"));
     }
 
     [Fact]

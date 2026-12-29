@@ -6,12 +6,14 @@
 @inherits NsCollectionBase
 @implements IFormRow
 @using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
 @using NSail.Localization
 @using NSail.Metadata
 
 @inject StringManager Strings
 @inject MetadataProvider Metadata
 @inject IServiceProvider Services
+@inject IJSRuntime JS
 
 @if (Title is not null)
 {
@@ -54,7 +56,7 @@ else
        confirmed and the cursor goes to the row below, by pressing the row's own controls (ns.js,
        the Enter policy). A list offering no way into a row is read, so its Enter is the
        document's. *@
-    <ul class="@(Editable ? "ns-list-editor ns-cells" : "ns-list-editor")">
+    <ul class="@(Editable ? $"ns-list-editor ns-cells {_instance}" : "ns-list-editor")">
         @foreach (var item in Items)
         {
             <li class="@ItemClasses(IsEditing(item))" @key="item">
@@ -137,6 +139,11 @@ else
     TItem? _editing;
     bool _editingIsNew;
     bool _claimed;
+
+    // Add opened a row, so the render that draws it puts the cursor in it (ns.js, placeOpenRow).
+    bool _placePending;
+
+    readonly string _instance = $"ns-list-editor-{Guid.NewGuid():N}";
 
     RefusalPlacement? _placement;
     EditContext? _own;
@@ -320,6 +327,19 @@ else
 
         _editing = item;
         _editingIsNew = true;
+        _placePending = true;
+
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_placePending)
+        {
+            _placePending = false;
+
+            await JS.InvokeVoidAsync("nsapp.placeOpenRow", $".{_instance}");
+        }
     }
 
     Task RaiseOnAdd()

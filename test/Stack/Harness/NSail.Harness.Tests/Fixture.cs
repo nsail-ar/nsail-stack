@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Locks;
 
 namespace NSail.Harness.Tests;
 
@@ -15,7 +16,7 @@ sealed class Fixture
     readonly List<StoryPr> _prs = [];
     readonly List<ReleaseCandidate> _releases = [];
     readonly Dictionary<(int, string), TimeSpan> _ages = [];
-    readonly Dictionary<int, string> _holders = [];
+    readonly Dictionary<int, LockHolder> _holders = [];
     Flight _flight = Flight.Empty;
     readonly List<string> _due = [];
     DateTimeOffset? _lastQa;
@@ -25,6 +26,16 @@ sealed class Fixture
     readonly HashSet<int> _shippedFixes = [];
     readonly List<PinBump> _bumps = [];
     readonly Dictionary<string, string> _unshipped = [];
+    readonly Dictionary<string, string> _releaseHolds = [];
+    readonly Dictionary<int, int> _above = [];
+    readonly HashSet<int> _publishedReleases = [];
+    readonly Dictionary<int, ReleaseDispatch> _dispatched = [];
+    readonly HashSet<int> _unsettled = [];
+    readonly List<Repositories.Release> _published = [];
+    readonly List<Milestone> _milestones = [];
+    readonly HashSet<int> _stamped = [];
+    readonly Dictionary<int, string> _stampedTags = [];
+    readonly Dictionary<int, Milestone> _wornAbove = [];
     readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
@@ -40,9 +51,55 @@ sealed class Fixture
         return this;
     }
 
+    // The milestone the story wears, by its title: opened where the board holds none titled so.
+    public Fixture Wears(int story, string title)
+    {
+        Planned(title);
+        var at = _issues.FindIndex(i => i.Number == story);
+        _issues[at] = _issues[at] with { Milestone = _milestones.First(m => m.Title == title) };
+        return this;
+    }
+
+    // An open milestone of the board, whatever wears it.
+    public Fixture Planned(string title)
+    {
+        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title));
+        return this;
+    }
+
+    // A published release issue the walk of its tag stamped; `tag`: the one the walk named on a preview.
+    public Fixture Stamped(int release, string? tag = null)
+    {
+        _stamped.Add(release);
+        if (tag is not null) _stampedTags[release] = tag;
+        return this;
+    }
+
+    // How many of the story's sub-issues are open, the ones the board does not read among them.
+    public Fixture OpenSubIssues(int story, int open)
+    {
+        var at = _issues.FindIndex(i => i.Number == story);
+        _issues[at] = _issues[at] with { OpenSubIssues = open };
+        return this;
+    }
+
+    // A release the code host published, by its tag.
+    public Fixture Tagged(string tag)
+    {
+        _published.Add(new Repositories.Release(tag, _now.AddDays(-1)));
+        return this;
+    }
+
+    // A release key whose issue's cut waits for the check its worker needs.
+    public Fixture CheckHolds(string workflow, string why)
+    {
+        _releaseHolds[workflow] = why;
+        return this;
+    }
+
     public Fixture Pr(int story, int number, CiState ci = CiState.Green, string? word = null, string repo = Repo, string sha = "abcdef1234567890", CiState? gate = null, TimeSpan? greenFor = null, bool shared = false, bool queued = false)
     {
-        _prs.Add(new StoryPr(story, number, sha, ci, repo, word, gate, _now - greenFor, shared, queued));
+        _prs.Add(new StoryPr(story, number, sha, ci, repo, word, gate, _now - greenFor, shared, queued, word == "approved"));
         return this;
     }
 
@@ -59,7 +116,7 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture Release(int story, string workflow = "release-shop.yml", string sha = "fixfixfixfix")
+    public Fixture Release(int story, string workflow = "release-shop.yml", string? sha = "fixfixfixfix")
     {
         _releases.Add(new ReleaseCandidate(story, workflow, sha));
         return this;
@@ -101,21 +158,59 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false, bool waits = false, int? story = null)
+    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false, bool waits = false, int? story = null, int? held = null, DateTimeOffset? heldSince = null)
     {
-        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict, waits, story));
+        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict, waits, story) { Held = held, HeldSince = heldSince });
         return this;
     }
 
-    public Fixture HeldBy(int story, string machine)
+    public Fixture HeldBy(int story, string machine, string job = "job", DateTimeOffset? at = null)
     {
-        _holders[story] = machine;
+        _holders[story] = new LockHolder(machine, job, "Dev", at ?? DateTimeOffset.UnixEpoch);
         return this;
     }
 
     public Fixture MergedPr(int story)
     {
         _merged.Add(story);
+        return this;
+    }
+
+    // A release issue that pressed its workflow this long ago and has not published; `said`: that nothing
+    // came of it; `tag`: the release the code host shows for it.
+    public Fixture Pressed(int release, TimeSpan ago, bool said = false, string? tag = null)
+    {
+        _dispatched[release] = new ReleaseDispatch(new string('a', 40), null, null, _now - ago, said, tag);
+        return this;
+    }
+
+    // A release issue In-Progress that says it published.
+    public Fixture Unsettled(int release)
+    {
+        _unsettled.Add(release);
+        return this;
+    }
+
+    // A release issue whose cut said it published.
+    public Fixture ReleasePublished(int release)
+    {
+        _publishedReleases.Add(release);
+        return this;
+    }
+
+    // A closed issue, in no read of the open ones, and what it hangs from.
+    public Fixture Above(int closed, int parent)
+    {
+        _above[closed] = parent;
+        return this;
+    }
+
+    // A closed issue, in no read of the open ones, and the milestone it wears.
+    public Fixture ClosedWears(int closed, string title, int parent = 0)
+    {
+        Planned(title);
+        _above[closed] = parent;
+        _wornAbove[closed] = _milestones.First(m => m.Title == title);
         return this;
     }
 
@@ -143,6 +238,16 @@ sealed class Fixture
             AwaitingRelease = _awaitingRelease,
             Unshipped = _unshipped,
             ShippedFixes = _shippedFixes,
+            ReleaseHolds = _releaseHolds,
+            Above = _above,
+            PublishedReleases = _publishedReleases,
+            Dispatched = _dispatched,
+            UnsettledReleases = _unsettled,
+            StampedReleases = _stamped,
+            StampedTags = _stampedTags,
+            WornAbove = _wornAbove,
+            Milestones = _milestones,
+            Published = _published,
         };
     }
 }

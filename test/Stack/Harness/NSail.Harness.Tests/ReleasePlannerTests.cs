@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Planning;
+using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
@@ -36,6 +37,33 @@ public class ReleasePlannerTests
         Assert.Equal(5, cuts[0].Story);
     }
 
+    // Only a cut that runs a suite or a command opens a browser: one that builds and ships with neither
+    // takes none of the machine's, so a walk or a suite beside it still starts.
+    [Fact]
+    public void ACutWithNoSuiteAndNoCommandTakesNoBrowser()
+    {
+        WorkerOptions Cut(int priority, string product, string? suite = null, string? command = null)
+        {
+            return new WorkerOptions
+            {
+                Type = "Release", Priority = priority, Product = product, Workflow = $"release-{product.ToLowerInvariant()}.yml", Paths = $".github/products/{product.ToLowerInvariant()}.paths",
+                Suite = suite, Command = command, When = new WhenOptions { Schedule = new ScheduleCondition { Start = "0 2 * * *" } },
+            };
+        }
+        var o = new HarnessOptions
+        {
+            Workers = { ["release-shop"] = Cut(1, "Shop", suite: "test/Shop.E2E/Shop.E2E.csproj"), ["release-tool"] = Cut(2, "Tool", command: "walk.sh"), ["release-docs"] = Cut(3, "Docs") },
+        };
+        var board = new Fixture().Due("release-shop.yml").Due("release-tool.yml").Due("release-docs.yml").Build();
+
+        var cuts = WorkerPlanner.Make(board, Worker.Compile(o), new PlannerOptions()).Items.Where(i => i.Kind == WorkKind.Release).ToList();
+
+        Assert.Equal(["shop", "tool", "docs"], cuts.Select(c => c.Product));
+        Assert.Equal([false, false, true], cuts.Select(c => c.Browserless));
+        Assert.Equal([Resource.Build], Capacity.Needs(cuts[2]));
+        Assert.Equal(["shop", "docs"], Capacity.Pick(cuts, new Dictionary<Resource, int>(), new Limits(Agents: 5, Builds: 3, Browsers: 1)).Select(c => c.Product));
+    }
+
     [Fact]
     public void APublishedReleaseIsWalkedEvenWhileItsProductCuts()
     {
@@ -52,5 +80,58 @@ public class ReleasePlannerTests
         var plan = SampleWorkers.Plan(new Fixture().Published("shop", "shop/v1.2.0").Shipping("shop/v1.2.0").Build());
 
         Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Ship);
+    }
+
+    // A product's red is its release job's alone, whatever a job that died left of it on the board.
+    [Theory]
+    [InlineData("Analyze", null, null, "")]
+    [InlineData("Ready", null, null, "")]
+    [InlineData("Ready", null, null, "halving")]
+    [InlineData("In-Progress", null, null, "claimed")]
+    [InlineData("Review", null, null, "")]
+    [InlineData("Review", CiState.Green, null, "")]
+    [InlineData("Review", CiState.Green, "approved", "review")]
+    [InlineData("In-Progress", CiState.Red, null, "")]
+    [InlineData("Ready", CiState.Green, "findings", "")]
+    [InlineData("Merged", null, null, "")]
+    public void ASuitesRedIsPlannedAsItsReleaseJobAndNoOther(string stage, CiState? gate, string? word, string labels)
+    {
+        var board = new Fixture().Story(1, stage, labels, title: "Regression red on main (Shop)").Release(1, sha: stage == "Merged" ? "fixfixfixfix" : null);
+        if (stage is "Review" or "In-Progress" || word is not null) board.Pr(1, 10, gate: gate, word: word);
+
+        var plan = SampleWorkers.Plan(board.Build(), new PlannerOptions(Gate: true));
+
+        var item = Assert.Single(plan.Items, i => i.Story == 1);
+        Assert.Equal(WorkKind.Release, item.Kind);
+        Assert.Equal("shop", item.Product);
+        Assert.Equal(ReleaseAndon.Tier, item.Tier);
+    }
+
+    // Any other red keeps its planned jobs: a red main, whose fix is a story's, and one a pin's tests left.
+    [Fact]
+    public void ARedMainsStoryIsStillBuiltByAPlannedJob()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(9, "Ready", title: "CI red on main").Build(), new PlannerOptions(Gate: true));
+
+        Assert.Equal(WorkKind.Dev, Assert.Single(plan.Items, i => i.Story == 9).Kind);
+    }
+
+    // The red's lock is a job's, wherever it runs: this harness starts none beside it.
+    [Fact]
+    public void ARedAnotherMachineWorksIsPlannedHereByNothing()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "Ready", title: "Regression red on main (Shop)").Release(1, sha: null).HeldBy(1, "dev2").Build(), new PlannerOptions(Gate: true));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 1);
+        Assert.Contains(plan.Notes, n => n.StartsWith("#1: dev2 holds its lock", StringComparison.Ordinal));
+    }
+
+    // Nothing is merged back from a release branch: a story or a PR about one holds no cut.
+    [Fact]
+    public void ADaysCutWaitsForNoFixCarriedBackToMain()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(7, "Ready", "p1", title: "fix: carry release/shop/20261221's fixes to the default branch").Due("release-shop.yml").Build(), new PlannerOptions(Gate: true));
+
+        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Product == "shop");
     }
 }

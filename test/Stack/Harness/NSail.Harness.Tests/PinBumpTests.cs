@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -8,9 +9,10 @@ using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Tests;
 
-// A pinned repository's release moves the pin by a PR the gate judges: green lands with no read, red is
-// closed and goes to the story that owns the adaptation, and main stays as green as it was.
-public class PinBumpTests
+// A pinned repository's release moves the pin by a PR the gate judges, every browser suite included:
+// green lands with no read, a red of its tests waits open for the story built on its branch, any other
+// red is closed and goes to the story that owns the adaptation, and main stays as green as it was.
+public partial class PinBumpTests
 {
     const int Pr = 4810;
     const string Sha = "5a5a5a5a5a5a5a5a";
@@ -26,13 +28,49 @@ public class PinBumpTests
     };
 
     // The bump PR's one thread, main's pin, and what the job did to the PR.
-    sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.") : DevJobRunTests.FileRepository("unused")
+    sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.", string name = "acme/app", string remote = "unused") : DevJobRunTests.FileRepository(remote)
     {
+        // The PR's head, and the PR as the list of open ones holds it.
+        public string Head { get; init; } = Sha;
+        public OpenPr? Listed { get; init; }
+
+        public override Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
+        {
+            return Listed is { } listed ? Task.FromResult<IReadOnlyList<OpenPr>>([listed]) : base.OpenPrs(ct);
+        }
+
+        public override string Name => name;
+
         public List<(int Pr, string Sha)> Merges { get; } = [];
+
+        // What the code host does with a merge sent: a refusal throws, and is none of Merges.
+        public Func<int, string, CancellationToken, Task>? Merging { get; set; }
+
+        // The waits its job asked for, none of them slept.
+        public List<TimeSpan> Waits { get; } = [];
+
+        public Task Wait(TimeSpan span, CancellationToken ct)
+        {
+            Waits.Add(span);
+            return Task.CompletedTask;
+        }
+
+        // The PR as the code host holds it now: open, else merged or closed unmerged.
+        public bool IsOpen { get; set; } = true;
+        public bool IsMerged { get; set; }
+
+        public bool Unreadable { get; set; }
+
+        public int FailedReads { get; private set; }
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
-            return Task.FromResult(new PullRequest(number, $"stack: v{Version}", true, $"stack/v{Version}", Sha, conflicting, body));
+            if (Unreadable)
+            {
+                FailedReads++;
+                throw new ProviderException("the provider is down");
+            }
+            return Task.FromResult(new PullRequest(number, $"stack: v{Version}", IsOpen, $"stack/v{Version}", Head, conflicting, body) { Merged = IsMerged });
         }
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -45,10 +83,10 @@ public class PinBumpTests
             return Task.FromResult<string?>(string.Format(System.Globalization.CultureInfo.InvariantCulture, Pin, mainPin));
         }
 
-        public override Task Merge(int pr, string sha, CancellationToken ct = default)
+        public override async Task Merge(int pr, string sha, CancellationToken ct = default)
         {
+            if (Merging is { } merging) await merging(pr, sha, ct);
             Merges.Add((pr, sha));
-            return Task.CompletedTask;
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
@@ -59,15 +97,22 @@ public class PinBumpTests
 
     // The job a pass plans for the bump: no story, the PR alone. Its machine has no workspace, so a job
     // that would build throws.
-    static GateJob Gate(BumpRepo repo, MemoryBoard board)
+    static GateJob Gate(BumpRepo repo, MemoryBoard board, Action<HarnessOptions>? fleet = null, PressureReading? pressure = null)
+    {
+        var ctx = Context(repo, board, fleet, pressure);
+        return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
+    }
+
+    static JobContext Context(BumpRepo repo, MemoryBoard board, Action<HarnessOptions>? fleet = null, PressureReading? pressure = null)
     {
         var options = Options();
-        var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version), options.Repositories[1])]);
-        var ctx = new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+        fleet?.Invoke(options);
+        var repos = new RepositorySet([(repo, options.Repositories[0]), (new BumpRepo(Version, name: "acme/stack"), options.Repositories[1])]);
+        return new JobContext(board, repos, new Dictionary<string, Workspace>(), new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
         {
-            Pressure = new FixedPressure(null),
+            Pressure = new FixedPressure(pressure),
+            Delay = repo.Wait,
         };
-        return new GateJob(new WorkItem(WorkKind.Gate, null, Pr, "gate", $"pin to {Version}, no gate at this head", Worker: "verify-pr"), ctx);
     }
 
     static HarnessOptions Options()
@@ -183,6 +228,109 @@ public class PinBumpTests
         Assert.Contains($"#{n}", Assert.Single(repo.Closed).Why);
     }
 
+    // A red verdict as the gate writes it for failed tests: the list, and the failure set packed.
+    static BumpRepo RedAtTests(params string[] tests)
+    {
+        var repo = new BumpRepo("0.1.1650");
+        var failed = tests.Select(t => $"Failed {t}").ToHashSet();
+        repo.Said.Add((Pr, $"**Gate (harness), red**\n\n```\n{string.Join('\n', failed)}\n```\n{Markers.Gate(false, Sha, "c1c1c1c1c1c1c1c1")}\n{Markers.GateFailed(Sha, "c1c1c1c1c1c1c1c1", failed)}"));
+        return repo;
+    }
+
+    const string TestsRedTitle = "fix: the default branch's tests pass at the newest stack pin";
+
+    [Fact]
+    public async Task ARedOfItsTestsHoldsThePinOpenAndFilesTheStoryBuiltOnItsBranch()
+    {
+        var repo = RedAtTests("NSail.Shop.E2E.CartTests.AddsALine", "NSail.Ops.E2E.SignInTests.Opens");
+        var board = new MemoryBoard();
+
+        var outcome = await Run(Gate(repo, board));
+
+        Assert.Empty(repo.Closed);
+        Assert.Empty(repo.Merges);
+        var (n, card) = Assert.Single(board.Cards);
+        Assert.Equal(TestsRedTitle, card.Title);
+        Assert.Contains("p1", card.Labels);
+        Assert.Equal("Ready", card.Stage);
+        Assert.Contains("test files only", card.Body);
+        var said = Assert.Single(card.Comments).Body;
+        Assert.Contains("Failed NSail.Shop.E2E.CartTests.AddsALine", said);
+        Assert.Contains("Failed NSail.Ops.E2E.SignInTests.Opens", said);
+        Assert.Contains($"stack/v{Version}", said);
+        Assert.Equal(n, Markers.PinHeldAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.True(outcome.Failed);
+    }
+
+    [Fact]
+    public async Task AHeldHeadIsNotSentAgainAndALaterRedGoesToTheSameStory()
+    {
+        var repo = RedAtTests("NSail.Shop.E2E.CartTests.AddsALine");
+        var board = new MemoryBoard();
+        board.Add(90, TestsRedTitle, stage: "In-Progress");
+
+        await Run(Gate(repo, board));
+        var again = await Run(Gate(repo, board));
+
+        Assert.Single(board.Cards);
+        Assert.Single(board.Cards[90].Comments);
+        Assert.True(again.Idle);
+        Assert.Empty(repo.Closed);
+    }
+
+    [Fact]
+    public async Task ARedWithNoFailedTestIsStillClosedToTheOwner()
+    {
+        var repo = new BumpRepo("0.1.1650");
+        var errors = new HashSet<string> { "src/A.cs(1,1): error CS0246: The type 'NsGone' could not be found" };
+        repo.Said.Add((Pr, $"**Gate (harness), red**\n\n```\n{errors.Single()}\n```\n{Markers.Gate(false, Sha, "c1c1c1c1c1c1c1c1")}\n{Markers.GateFailed(Sha, "c1c1c1c1c1c1c1c1", errors)}"));
+        var board = new MemoryBoard();
+
+        await Run(Gate(repo, board));
+
+        Assert.Single(repo.Closed);
+        Assert.StartsWith("fix: the default branch builds at ", Assert.Single(board.Cards).Value.Title);
+    }
+
+    [Fact]
+    public async Task ThePinsRedStoryIsBuiltOnTheNewestOpenPinsBranch()
+    {
+        var repo = new BumpRepo(Version);
+        repo.Open.Add(new PrRef(Pr, "stack: v0.1.1655", "stack/v0.1.1655", null, "acme/app"));
+        repo.Open.Add(new PrRef(Pr + 1, "stack: v0.1.1700", "stack/v0.1.1700", null, "acme/app"));
+        repo.Open.Add(new PrRef(Pr + 2, "a story", "story/nsail-12", null, "acme/app"));
+        var ctx = Context(repo, new MemoryBoard());
+
+        Assert.Equal("stack/v0.1.1700", await PinBumps.RedBranch(ctx, TestsRedTitle, CancellationToken.None));
+        Assert.Null(await PinBumps.RedBranch(ctx, "fix: something else", CancellationToken.None));
+    }
+
+    [Fact]
+    public void AHeldPinWaitsUnplannedAndThePlanNamesWhatItWaitsOn()
+    {
+        var since = DateTimeOffset.UtcNow.AddDays(-2);
+        var f = new Fixture().Story(90, "Ready", title: TestsRedTitle).Bump(12, "0.1.12", CiState.Red, held: 90, heldSince: since);
+
+        var plan = SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true));
+
+        Assert.DoesNotContain(plan.Items, i => i.Pr == 12);
+        Assert.Contains(plan.Notes, n => n.Contains("pin PR #12 (to 0.1.12) waits open on its red tests: #90"));
+        var held = Assert.Single(plan.HeldPins);
+        Assert.Equal((12, "0.1.12", since), (held.Pr, held.Version, held.Since));
+        Assert.Equal([90], held.Stories);
+    }
+
+    [Fact]
+    public void APinsHoldsReadTheStoryAtTheHeadAndTheFirstHold()
+    {
+        var first = DateTimeOffset.FromUnixTimeSeconds(1_797_000_000);
+        var bodies = new[] { $"red\n{Markers.PinHeld("aaaa1111", 90, first)}", $"red\n{Markers.PinHeld(Sha, 91, first.AddHours(5))}" };
+
+        Assert.Equal(91, Markers.PinHeldAt(bodies, Sha));
+        Assert.Null(Markers.PinHeldAt(bodies, "cccc2222"));
+        Assert.Equal(first, Markers.PinHeldSince(bodies));
+    }
+
     [Fact]
     public async Task APinMainHasCaughtUpWithIsClosedUngated()
     {
@@ -237,8 +385,11 @@ public class PinBumpTests
         var f = new Fixture().Bump(10, "0.1.10").Bump(11, "0.1.11", CiState.Green).Bump(12, "0.1.12", CiState.Red)
             .Bump(13, "0.1.13", CiState.Pending).Bump(14, "0.1.14").Flying(reviewPrs: [14]);
 
-        Assert.Equal(["gate PR #10 (pin to 0.1.10, no gate at this head)", "gate PR #11 (pin to 0.1.11, green: lands)", "gate PR #12 (pin to 0.1.12, red: to the story that owns the adaptation)"], Lines(f));
+        Assert.Equal(["gate PR #10 (pin to 0.1.10, no gate at this head)", "gate PR #11 (pin to 0.1.11, green: lands)", "gate PR #12 (pin to 0.1.12, red: its tests to the story built on its branch, else to the story that owns the adaptation)"], Lines(f));
         Assert.Empty(Lines(new Fixture().Bump(10, "0.1.10"), gate: false));
+        // Only a head with no verdict runs the browser suites: a judged one lands or goes on its way.
+        var plan = SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true));
+        Assert.Equal([10], plan.Items.Where(i => i.Suites).Select(i => i.Pr));
     }
 
     [Fact]
@@ -261,5 +412,408 @@ public class PinBumpTests
 
         Assert.True(NSail.Harness.Workers.Conditions.IsOpen(window, DateTimeOffset.Parse("2026-12-04T04:00:00Z")));
         Assert.False(NSail.Harness.Workers.Conditions.IsOpen(window, DateTimeOffset.Parse("2026-12-03T19:00:00Z")));
+    }
+
+    const string E2E = "test/Apps/{Product}/NSail.{Product}.E2E.Tests/NSail.{Product}.E2E.Tests.csproj";
+
+    // The fleet as the shared file names it: three Release workers with a browser suite and the
+    // integration check, which runs none; this machine turns off the ones `off` names in its Local.
+    static Action<HarnessOptions> Fleet(params string[] off)
+    {
+        return o =>
+        {
+            foreach (var product in new[] { "Optical", "Site", "Therapy" })
+            {
+                o.Workers[$"release-{product.ToLowerInvariant()}"] = new WorkerOptions { Type = "Release", Product = product, Suite = E2E, Enabled = !off.Contains(product) };
+            }
+            o.Workers["integration"] = new WorkerOptions { Type = "Release", Product = "Integration", Integration = true };
+        };
+    }
+
+    // The fleet with every suite's record of its cut on this machine, under a fresh work root.
+    static HarnessOptions FleetOptions(params string[] off)
+    {
+        var o = Options();
+        Fleet(off)(o);
+        o.WorkRoot = Record(Directory.CreateTempSubdirectory().FullName, "Optical", "Site", "Therapy");
+        return o;
+    }
+
+    [Fact]
+    public void AnUngatedPinWaitsForAMachineThatRunsEveryBrowserSuiteOfTheFleet()
+    {
+        var f = new Fixture().Bump(6552, "0.1.2411").Bump(6553, "0.1.2412", CiState.Green).Bump(6554, "0.1.2413", conflict: true);
+
+        var none = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(FleetOptions("Optical", "Site", "Therapy")));
+        var one = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(FleetOptions("Site")));
+        var all = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(FleetOptions()));
+
+        Assert.DoesNotContain(none.Items, i => i.Pr == 6552);
+        Assert.Contains("pin PR #6552 (to 0.1.2411) waits for a machine that runs Optical's, Site's and Therapy's browser suites; this one lacks all three", none.Notes);
+        Assert.DoesNotContain(one.Items, i => i.Pr == 6552);
+        Assert.Contains("pin PR #6552 (to 0.1.2411) waits for a machine that runs Optical's, Site's and Therapy's browser suites; this one lacks Site's", one.Notes);
+        // A judged head lands or goes on its way, and one that no longer merges is closed, on any machine.
+        Assert.All([none, one], p => Assert.Equal([6553, 6554], p.Items.Where(i => i.Kind == WorkKind.Gate).Select(i => i.Pr!.Value)));
+        Assert.Contains(all.Items, i => i.Pr == 6552 && i.Suites);
+        Assert.DoesNotContain(all.Notes, n => n.Contains("waits for a machine", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnUngatedPinWaitsOnAMachineWhoseCutsLeftNoRecordOfASuite()
+    {
+        var f = new Fixture().Bump(6552, "0.1.2411");
+        var o = FleetOptions();
+        File.Delete(Directory.GetFiles(o.WorkRoot, "release-site.json", SearchOption.AllDirectories).Single());
+
+        var plan = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(o));
+
+        Assert.DoesNotContain(plan.Items, i => i.Pr == 6552);
+        Assert.Contains("pin PR #6552 (to 0.1.2411) waits for a machine that runs Optical's, Site's and Therapy's browser suites; this one lacks Site's", plan.Notes);
+    }
+
+    // The fleet's records on this machine, Site's cut having left that many tests red.
+    static HarnessOptions SiteLeftRed(int tests)
+    {
+        var o = FleetOptions();
+        SuiteRecords.Save(o.WorkRoot, "acme/app", new SuiteRecord
+        {
+            Worker = "release-site",
+            Suite = E2E.Replace("{Product}", "Site", StringComparison.Ordinal),
+            Sha = "cafe1234",
+            Red = [.. Enumerable.Range(1, tests).Select(i => $"NSail.Site.E2E.Tests.Old.Broken{i}")],
+        });
+        return o;
+    }
+
+    [Fact]
+    public void AnUngatedPinWaitsOnAMachineWhoseRecordOfASuiteHoldsMoreRedsThanAWholeRunLeavesOut()
+    {
+        var f = new Fixture().Bump(6552, "0.1.2411");
+        var over = SiteLeftRed(DotNetBuilder.WholeLeavesOutMost + 1);
+        var within = SiteLeftRed(DotNetBuilder.WholeLeavesOutMost);
+
+        var waits = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(over));
+        var gates = SampleWorkers.Plan(f.Build(), HarnessLoop.PlannerOptionsOf(within));
+
+        Assert.Equal(["Site"], PinSuites.Skipped(over, "acme/app", command: false).Select(s => s.Product));
+        Assert.DoesNotContain(waits.Items, i => i.Pr == 6552);
+        Assert.Contains("pin PR #6552 (to 0.1.2411) waits for a machine that runs Optical's, Site's and Therapy's browser suites; this one lacks Site's", waits.Notes);
+        Assert.Empty(PinSuites.Skipped(within, "acme/app", command: false));
+        Assert.Contains(gates.Items, i => i.Pr == 6552 && i.Suites);
+    }
+
+    [Fact]
+    public async Task APinsGateOverARecordWithMoreRedsThanAWholeRunLeavesOutEndsIdleWithNoVerdictAndNamesItsSuite()
+    {
+        var over = SiteLeftRed(DotNetBuilder.WholeLeavesOutMost + 1);
+        var repo = new BumpRepo("0.1.1650");
+        try
+        {
+            var outcome = await Run(Gate(repo, new MemoryBoard(), o => { Fleet()(o); o.WorkRoot = over.WorkRoot; }));
+
+            Assert.True(outcome.Idle);
+            Assert.Equal($"pin to {Version} not gated — it would skip NSail.Site.E2E.Tests", outcome.Summary);
+            Assert.Empty(repo.Said);
+            Assert.Empty(repo.Merges);
+        }
+        finally
+        {
+            Directory.Delete(over.WorkRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheFleetsSuitesAreItsReleaseWorkersWithASuiteWhateverThisMachineEnables()
+    {
+        var o = FleetOptions("Site");
+
+        Assert.Equal(["Optical", "Site", "Therapy"], PinSuites.Fleet(o).Select(s => s.Product));
+        Assert.Equal("test/Apps/Site/NSail.Site.E2E.Tests/NSail.Site.E2E.Tests.csproj", PinSuites.Fleet(o)[1].Suite);
+        Assert.Equal("NSail.Site.E2E.Tests", PinSuites.Fleet(o)[1].Project);
+        Assert.Equal(["Site"], PinSuites.Skipped(o, "acme/app", command: false).Select(s => s.Product));
+        Assert.Equal(3, PinSuites.Skipped(o, "acme/app", command: true).Count);
+        Assert.Equal("Optical's and Site's", PinSuites.Lacked(["Optical", "Site"], 3));
+        Assert.Equal("both", PinSuites.Lacked(["Optical", "Site"], 2));
+        Assert.Equal("Optical's browser suite", PinSuites.Owned(["Optical"]));
+        Assert.Equal("Optical's and Site's browser suites", PinSuites.Owned(["Optical", "Site"]));
+    }
+
+    static string Record(string root, params string[] products)
+    {
+        foreach (var product in products)
+        {
+            SuiteRecords.Save(root, "acme/app", new SuiteRecord { Worker = $"release-{product.ToLowerInvariant()}", Suite = E2E.Replace("{Product}", product, StringComparison.Ordinal), Sha = "cafe1234" });
+        }
+        return root;
+    }
+
+    [Fact]
+    public async Task APinsGateThatWouldSkipASuiteOfTheFleetEndsIdleWithNoVerdictAndNamesIt()
+    {
+        var root = Record(Directory.CreateTempSubdirectory().FullName, "Optical", "Therapy");
+        var repo = new BumpRepo("0.1.1650");
+        var log = Path.GetTempFileName();
+        try
+        {
+            var outcome = await Gate(repo, new MemoryBoard(), o => { Fleet()(o); o.WorkRoot = root; }).Run(1, log, CancellationToken.None);
+
+            Assert.True(outcome.Idle);
+            Assert.Equal($"pin to {Version} not gated — it would skip NSail.Site.E2E.Tests", outcome.Summary);
+            Assert.Contains("it would skip NSail.Site.E2E.Tests", await File.ReadAllTextAsync(log));
+            Assert.Empty(repo.Said);
+            Assert.Empty(repo.Merges);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task APinsGateOnAMachineWithASuiteOfTheFleetOffEndsIdleThoughItsRecordIsThere()
+    {
+        var root = Record(Directory.CreateTempSubdirectory().FullName, "Optical", "Site", "Therapy");
+        var repo = new BumpRepo("0.1.1650");
+        try
+        {
+            var outcome = await Run(Gate(repo, new MemoryBoard(), o => { Fleet("Therapy")(o); o.WorkRoot = root; }));
+
+            Assert.True(outcome.Idle);
+            Assert.EndsWith("it would skip NSail.Therapy.E2E.Tests", outcome.Summary);
+            Assert.Empty(repo.Said);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    const string Main = "c1c1c1c1c1c1c1c1";
+
+    static GateJob.WholeRun Whole()
+    {
+        return new GateJob.WholeRun(Version, Main, "/w/gate.log", ["NSail.Optical.E2E.Tests", "NSail.Site.E2E.Tests", "NSail.Therapy.E2E.Tests"]);
+    }
+
+    static Task<JobOutcome> Judge(GateJob job, ShellResult result)
+    {
+        return job.Judge(Pr, Sha, GateOnceTests.UngatedMain(), "/w/slots/slot-1", result, new DevJobRunTests.Lines(), CancellationToken.None, whole: Whole());
+    }
+
+    static ShellResult RedRun(params string[] tests)
+    {
+        return new ShellResult(1, string.Concat(tests.Select(t => $"  Failed {t} [1 s]\n")), TimedOut: false);
+    }
+
+    [Fact]
+    public async Task APinsGreenNamesEachBrowserSuiteItRan()
+    {
+        var repo = new BumpRepo("0.1.1650");
+
+        await Judge(Gate(repo, new MemoryBoard(), Fleet()), new ShellResult(0, "", TimedOut: false));
+
+        var said = Assert.Single(repo.Said).Body;
+        Assert.Contains("build and affected tests green. Browser suites run: NSail.Optical.E2E.Tests, NSail.Site.E2E.Tests, NSail.Therapy.E2E.Tests.", said);
+        Assert.Equal(CiState.Green, Markers.VerdictAt([said], Sha));
+        Assert.True(Markers.WholeGreenAt([said], Sha));
+    }
+
+    [Fact]
+    public async Task AWholeRedOverAGreenThatRanLessOnAnOpenPinReplacesItAndThePinIsHeldNotLanded()
+    {
+        var repo = Judged(green: true);
+        var board = new MemoryBoard();
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), RedRun("NSail.Optical.E2E.Tests.CartTests.AddsALine"));
+        var landed = await Run(Gate(repo, board, Fleet()));
+
+        Assert.True(outcome.Failed);
+        var bodies = repo.Said.Select(s => s.Body).ToList();
+        Assert.Equal(CiState.Red, Markers.VerdictAt(bodies, Sha));
+        Assert.Contains(Markers.GateLapsed(Sha, Main), bodies[^2]);
+        Assert.Empty(repo.Merges);
+        var (n, card) = Assert.Single(board.Cards);
+        Assert.Equal(TestsRedTitle, card.Title);
+        Assert.Contains("Failed NSail.Optical.E2E.Tests.CartTests.AddsALine", Assert.Single(card.Comments).Body);
+        Assert.Equal(n, Markers.PinHeldAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.True(landed.Failed);
+    }
+
+    [Fact]
+    public async Task AWholeRedOverAGreenOnAMergedPinFilesEachProductsNewRedsAsARedSuitesAndNothingNamed()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+        var site = board.Add(70, "Regression red on main (Site)", body: "**What went red:**\n```\nFailed NSail.Site.E2E.Tests.Old.Fails\n```", stage: Stages.Analyze);
+        var therapy = board.Add(71, "fix: the therapy agenda test is stale", stage: Stages.Ready);
+        therapy.Comments.Add(new Board.StoryComment(DateTimeOffset.UtcNow, "`NSail.Therapy.E2E.Tests.Agenda.Opens` fails every time", "someone"));
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), RedRun("NSail.Optical.E2E.Tests.CartTests.AddsALine", "NSail.Site.E2E.Tests.Old.Fails",
+            "NSail.Site.E2E.Tests.Home.Loads", "NSail.Therapy.E2E.Tests.Agenda.Opens", "NSail.Kits.Sales.T.One"));
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(repo.Merges);
+        Assert.Single(repo.Said);
+        var optical = Assert.Single(board.Cards, c => c.Value.Title == "Regression red on main (Optical)").Value;
+        Assert.Equal(Stages.Analyze, optical.Stage);
+        Assert.Contains("Failed NSail.Optical.E2E.Tests.CartTests.AddsALine", optical.Body);
+        Assert.Contains("pin PR #4810", optical.Body);
+        var red = Assert.Single(site.Comments).Body;
+        Assert.Contains("NSail.Site.E2E.Tests.Home.Loads", red);
+        Assert.DoesNotContain("Old.Fails", red);
+        Assert.Single(therapy.Comments);
+        Assert.Equal(3, board.Cards.Count);
+        Assert.DoesNotContain(board.Cards.Values, c => c.Body.Contains("NSail.Kits.Sales.T.One", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AMergedPinsRedCarriesWhatEachFiledTestSaidAndNoOtherTestsWords()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+        var output = """
+              Failed NSail.Optical.E2E.Tests.CartTests.AddsALine [30 s]
+              Error Message:
+               System.TimeoutException : Locator.ClickAsync: Timeout 30000ms exceeded.
+              Stack Trace:
+                 at NSail.Optical.E2E.Tests.CartTests.AddsALine() in /w/slots/slot-1/test/Apps/Optical/CartTests.cs:line 42
+              Failed NSail.Site.E2E.Tests.Home.Loads [2 s]
+              Error Message:
+               Assert.Equal() Failure: the site's own words
+            Failed!  - Failed: 2, Passed: 10, Skipped: 0, Total: 12
+            """;
+
+        await Judge(Gate(repo, board, Fleet()), new ShellResult(1, output, TimedOut: false));
+
+        var optical = Assert.Single(board.Cards, c => c.Value.Title == "Regression red on main (Optical)").Value.Body;
+        Assert.Contains("What each failed test said:", optical);
+        Assert.Contains("Locator.ClickAsync: Timeout 30000ms exceeded.", optical);
+        Assert.Contains("test/Apps/Optical/CartTests.cs:line 42", optical);
+        Assert.DoesNotContain("the site's own words", optical);
+        Assert.DoesNotContain("Home.Loads", optical);
+        Assert.Contains("the site's own words", Assert.Single(board.Cards, c => c.Value.Title == "Regression red on main (Site)").Value.Body);
+    }
+
+    [Fact]
+    public async Task AMergedPinsRedOfAProductsOwnTestsNoBrowserSuiteRanFilesNothing()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), RedRun("NSail.Optical.Domain.Tests.Pricing.Rounds", "NSail.Kits.Sales.T.One"));
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(board.Cards);
+        Assert.Contains("no red test of a browser suite", outcome.Summary);
+    }
+
+    [Fact]
+    public async Task AWholeRedOnAMergedPinWhoseEveryTestIsNamedFilesNothing()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+        board.Add(70, "Regression red on main (Site)", body: "```\nFailed NSail.Site.E2E.Tests.Old.Fails\n```", stage: Stages.Analyze);
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), RedRun("NSail.Site.E2E.Tests.Old.Fails"));
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("every red test already named", outcome.Summary);
+        Assert.Single(board.Cards);
+        Assert.Empty(board.Cards[70].Comments);
+    }
+
+    [Fact]
+    public async Task AWholeRedOverAGreenOnAPinClosedUnmergedIsSaidInTheLogAlone()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        var board = new MemoryBoard();
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), RedRun("NSail.Optical.E2E.Tests.CartTests.AddsALine"));
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("closed unmerged", outcome.Summary);
+        Assert.Single(repo.Said);
+        Assert.Empty(board.Cards);
+    }
+
+    [Fact]
+    public async Task AWholeRunOutOfTimeWithNothingRedOverAGreenThatRanLessReplacesItAndThePinDoesNotLand()
+    {
+        var repo = Judged(green: true);
+
+        var outcome = await Judge(Gate(repo, new MemoryBoard(), Fleet()), new ShellResult(1, "Passed!  - Failed: 0, Passed: 9 - NSail.Optical.E2E.Tests.dll\n", TimedOut: true));
+        var landed = await Run(Gate(repo, new MemoryBoard(), Fleet()));
+
+        Assert.True(outcome.Failed);
+        var bodies = repo.Said.Select(s => s.Body).ToList();
+        Assert.Equal(CiState.Red, Markers.VerdictAt(bodies, Sha));
+        Assert.Contains(Markers.GateLapsed(Sha, Main), bodies[1]);
+        Assert.Empty(repo.Merges);
+        Assert.False(landed.Idle);
+    }
+
+    [Fact]
+    public async Task AWholeRunOutOfTimeOnASaturatedMachineOverAGreenThatRanLessIsRedByTimeNotDropped()
+    {
+        var repo = Judged(green: true);
+        var job = Gate(repo, new MemoryBoard(), Fleet(), new PressureReading(23.4, 12));
+
+        var outcome = await Judge(job, new ShellResult(1, "", TimedOut: true));
+
+        Assert.True(outcome.Failed);
+        Assert.Equal(CiState.Red, Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Empty(repo.Merges);
+    }
+
+    [Fact]
+    public async Task AWholeRunOutOfTimeOnAMergedPinFilesNothingAndSaysWhy()
+    {
+        var repo = Judged(green: true);
+        repo.IsOpen = false;
+        repo.IsMerged = true;
+        var board = new MemoryBoard();
+
+        var outcome = await Judge(Gate(repo, board, Fleet()), new ShellResult(1, "", TimedOut: true));
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("its clock ran out with no test red", outcome.Summary);
+        Assert.Empty(board.Cards);
+    }
+
+    [Fact]
+    public async Task APinsGreenWithNoSuiteInTheTreeSaysNoneWasThereAndIsAWholeRuns()
+    {
+        var repo = new BumpRepo("0.1.1650");
+
+        await Gate(repo, new MemoryBoard(), Fleet()).Judge(Pr, Sha, GateOnceTests.UngatedMain(), "/w/slots/slot-1", new ShellResult(0, "", TimedOut: false), new DevJobRunTests.Lines(), CancellationToken.None, whole: Whole() with { Ran = [] });
+
+        var said = Assert.Single(repo.Said).Body;
+        Assert.DoesNotContain("Browser suites run", said);
+        Assert.Contains("None of the fleet's browser suites is in the tree: none was there to run.", said);
+        Assert.Equal(CiState.Green, Markers.VerdictAt([said], Sha));
+        Assert.True(Markers.WholeGreenAt([said], Sha));
+    }
+
+    // Two whole runs at one head: the first verdict stands (nsail#4344).
+    [Fact]
+    public async Task AWholeRedOverAWholeGreenIsDropped()
+    {
+        var repo = new BumpRepo("0.1.1650");
+        repo.Said.Add((Pr, $"**Gate (harness), green**\n{Markers.Gate(true, Sha, Main)}\n{Markers.GateWhole(Sha)}"));
+
+        var outcome = await Judge(Gate(repo, new MemoryBoard(), Fleet()), RedRun("NSail.Optical.E2E.Tests.CartTests.AddsALine"));
+
+        Assert.True(outcome.Idle);
+        Assert.Contains("dropped", outcome.Summary);
+        Assert.Single(repo.Said);
     }
 }

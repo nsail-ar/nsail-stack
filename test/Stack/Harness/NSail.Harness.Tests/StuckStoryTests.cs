@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 using NSail.Harness.Workers;
@@ -55,6 +57,27 @@ public class StuckStoryTests
 
         Assert.Empty(plan.Items);
         Assert.Empty(plan.Stuck);
+    }
+
+    // The configuration names a round worker and this machine has it off: the PR waits for a machine that runs
+    // one, and that machine, which can tell a round waiting its turn from a story nobody takes, is the one to
+    // say it stuck. With no round worker in the configuration at all, nobody takes it and it is said here.
+    [Fact]
+    public void AMachineWithItsRoundWorkerOffSaysNoStoryStuck()
+    {
+        var o = new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json")).Build()
+            .GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        var board = new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build();
+
+        o.Workers["round"].Enabled = false;
+        var off = WorkerPlanner.Make(board, Worker.Compile(o), HarnessLoop.PlannerOptionsOf(o));
+        o.Workers.Remove("round");
+        var none = WorkerPlanner.Make(board, Worker.Compile(o), HarnessLoop.PlannerOptionsOf(o));
+
+        Assert.Empty(off.Items);
+        Assert.Empty(off.Stuck);
+        Assert.DoesNotContain(off.Notes, n => n.Contains("stuck", StringComparison.Ordinal));
+        Assert.Single(none.Stuck);
     }
 
     [Fact]
@@ -127,5 +150,66 @@ public class StuckStoryTests
         Assert.Single(HarnessLoop.Unsaid(said, [At("b2")]));
         Assert.Empty(HarnessLoop.Unsaid(said, []));
         Assert.Single(HarnessLoop.Unsaid(said, [At("b2")]));
+    }
+
+    [Fact]
+    public async Task AStuckStoryIsStalledForTheAnalystWithItsWake()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, stage: Stages.Review);
+
+        var unwoken = await Wake(board, new StuckStory(7, "a1b2c3d4", "#7: PR #70 red at its gate, untouched for 400 min, and no worker plans it — stuck"));
+
+        Assert.Empty(unwoken);
+
+        Assert.Contains(Labels.Stalled, board.Cards[7].Labels);
+        var said = Assert.Single(board.Cards[7].Comments);
+        Assert.Contains("untouched for 400 min", said.Body, StringComparison.Ordinal);
+        Assert.Equal(HarnessLoop.StuckCause, new Markers("reviewer").WakeOf(board.Cards[7].Comments, said.Author));
+        var plan = SampleWorkers.Plan(new Fixture().Story(7, "Review", Labels.Stalled).Pr(7, 70, CiState.Red, gate: CiState.Red).Build(), WithGate);
+        Assert.Contains(plan.Items, i => i is { Kind: WorkKind.Analyze, Story: 7 });
+    }
+
+    [Fact]
+    public async Task AWakeTheBoardRefusesIsGivenBackAndSaidOnceWhenItIsWokenAgain()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, stage: Stages.Review);
+        board.Add(8, stage: Stages.Review);
+        board.NextAddLabelsThrows = new ProviderException("the board refused the label", 502);
+        var seven = new StuckStory(7, "a1b2c3d4", "#7: stuck");
+        var eight = new StuckStory(8, "e5f6a7b8", "#8: stuck");
+
+        var unwoken = await Wake(board, seven, eight);
+
+        Assert.Equal([seven], unwoken);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[7].Labels);
+        Assert.Contains(Labels.Stalled, board.Cards[8].Labels);
+        Assert.Empty(await Wake(board, seven));
+        Assert.Contains(Labels.Stalled, board.Cards[7].Labels);
+        var said = Assert.Single(board.Cards[7].Comments);
+        Assert.Equal(HarnessLoop.StuckCause, new Markers("reviewer").WakeOf(board.Cards[7].Comments, said.Author));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStuckStoryLiftedSinceItsWakeIsWokenAgain(bool own)
+    {
+        var board = new MemoryBoard();
+        board.Add(7, stage: Stages.Review);
+        var seven = new StuckStory(7, "a1b2c3d4", "#7: stuck");
+        await Wake(board, seven);
+        await board.Lift(7, Labels.Stalled, own: own);
+
+        await Wake(board, seven);
+
+        Assert.Equal(2, board.Cards[7].Comments.Count(c => c.Body.Contains(Markers.Wake(HarnessLoop.StuckCause))));
+        Assert.Contains(Labels.Stalled, board.Cards[7].Labels);
+    }
+
+    static Task<List<StuckStory>> Wake(MemoryBoard board, params StuckStory[] stuck)
+    {
+        return HarnessLoop.WakeStuck(board, new Markers("reviewer"), _ => Task.FromResult("harness"), stuck, new HarnessTexts(), NullLogger.Instance, CancellationToken.None);
     }
 }

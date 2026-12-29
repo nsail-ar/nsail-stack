@@ -44,8 +44,23 @@ public sealed class Workspace
 
     string Bare => Path.Combine(_root, "repo.git");
 
+    // Where a seat's dossier and its ending lie in a slot, hidden from git by the clone's exclude list.
+    public const string SeatFolder = ".voyage";
+
+    // The account the seats write the slots as (HarnessOptions.RunCodeAs): what they left there is removed through it.
+    public string? RunsAs { get; init; }
+
     // How many slots there are: numbered from 1.
-    public int Count { get; }
+    public int Count { get; private set; }
+
+    // More slots, free at once; never fewer: one past what the lanes need stays free and costs nothing.
+    public void Grow(int slots)
+    {
+        lock (_free)
+        {
+            for (; Count < slots; Count++) _free.Add(Count + 1);
+        }
+    }
 
     // The remote default branch every slot starts from.
     public string Tip => $"origin/{_branch}";
@@ -68,6 +83,16 @@ public sealed class Workspace
     {
         using var turn = await Turn();
         await Shell.Git(dir, [.. Guard, "fetch", "-q", "--force", .. (prune ? (string[])["--prune"] : []), _repoUrl, .. refspecs]);
+    }
+
+    // The shared mirror with the remote's branches and tags fetched, for git that reads history and
+    // checks nothing out.
+    public async Task<string> Tags()
+    {
+        using var turn = await Turn();
+        await Mirror(_ => { });
+        await Shell.Git(Bare, [.. Guard, "fetch", "-q", "--force", _repoUrl, "+refs/tags/*:refs/tags/*"]);
+        return Bare;
     }
 
     // The mirror's turn, held until disposed.
@@ -329,6 +354,10 @@ public sealed class Workspace
             await Shell.Git(dir, "reset", "--hard", "-q", at);
             step = "clean";
             await Shell.Git(dir, "clean", "-ffd", "-q");
+            // Git ignores the seat's folder, so the clean keeps it: the last job's dossier and ending are not the
+            // next one's to read, whatever kind either is.
+            step = $"reset {SeatFolder}";
+            await Shell.Remove(Path.Combine(dir, SeatFolder), RunsAs);
             return dir;
         }
         catch (Exception e) when (e is not OperationCanceledException)

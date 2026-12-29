@@ -47,6 +47,7 @@ public sealed class TableExportTests : BunitContext, IAsyncLifetime
             [metadata.KeyFor(typeof(ExportRowModel), nameof(ExportRowModel.Share))] = "Parte",
             [metadata.KeyFor(typeof(ExportRowModel), nameof(ExportRowModel.On))] = "Fecha",
             [metadata.KeyFor(typeof(ExportRowModel), nameof(ExportRowModel.Kind))] = "Tipo",
+            [metadata.KeyFor(typeof(ExportRowModel), nameof(ExportRowModel.At))] = "Alta",
             [metadata.KeyFor(typeof(ExportRowModel), nameof(ExportRowModel.IsActive))] = "Activo",
             [metadata.KeyFor(ExportRowKind.Person)] = "Persona",
             [metadata.KeyFor(ExportRowKind.Shop)] = "Comercio",
@@ -311,10 +312,10 @@ public sealed class TableExportTests : BunitContext, IAsyncLifetime
 
         var table = _excel.Book!.Pages[0].Tables[0];
 
-        Assert.Equal(["Nombre", "Cantidad", "Total", "Parte", "Fecha", "Tipo"], table.Columns.Select(column => column.Title));
+        Assert.Equal(["Nombre", "Cantidad", "Total", "Parte", "Fecha", "Tipo", "Alta"], table.Columns.Select(column => column.Title));
 
         Assert.Equal(
-            [ExportFormat.Text, ExportFormat.Number, ExportFormat.Money, ExportFormat.Percent, ExportFormat.Date, ExportFormat.Text],
+            [ExportFormat.Text, ExportFormat.Number, ExportFormat.Money, ExportFormat.Percent, ExportFormat.Date, ExportFormat.Text, ExportFormat.DateTime],
             table.Columns.Select(column => column.Format));
     }
 
@@ -340,7 +341,7 @@ public sealed class TableExportTests : BunitContext, IAsyncLifetime
         await Choose("Excel", parameters => parameters.Add(host => host.DropKind, true));
 
         Assert.DoesNotContain("Tipo", _excel.Book!.Pages[0].Tables[0].Columns.Select(column => column.Title));
-        Assert.Equal(5, _excel.Book.Pages[0].Tables[0].Columns.Count);
+        Assert.Equal(6, _excel.Book.Pages[0].Tables[0].Columns.Count);
     }
 
     /// <summary>The whole claim, end to end through the grid: Exportar reaches every page the
@@ -478,7 +479,7 @@ public sealed class TableExportTests : BunitContext, IAsyncLifetime
         // The header's declarations, not the row type's members: the action column is no column
         // and the grid's own filter decides the rest (Every_column_the_header_declared…).
         Assert.Equal(
-            ["Nombre", "Cantidad", "Total", "Parte", "Fecha", "Tipo"],
+            ["Nombre", "Cantidad", "Total", "Parte", "Fecha", "Tipo", "Alta"],
             _csv.Book.Pages[0].Tables[0].Columns.Select(column => column.Title));
 
         // The kind asked for, and only it: a caller naming CSV does not write a spreadsheet too.
@@ -558,7 +559,7 @@ public sealed class TableExportTests : BunitContext, IAsyncLifetime
         // The header's declarations, and all of them: the file a caller that heard the first
         // announcement gets is the one the trigger writes, not a narrower one.
         Assert.Equal(
-            ["Nombre", "Cantidad", "Total", "Parte", "Fecha", "Tipo"],
+            ["Nombre", "Cantidad", "Total", "Parte", "Fecha", "Tipo", "Alta"],
             _csv.Book!.Pages[0].Tables[0].Columns.Select(column => column.Title));
     }
 

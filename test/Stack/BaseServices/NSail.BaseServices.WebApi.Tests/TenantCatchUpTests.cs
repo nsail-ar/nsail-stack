@@ -132,6 +132,25 @@ public sealed class TenantCatchUpTests : IAsyncLifetime
         Assert.Equal([Notes, Journals], await _host.AppliedMigrations("lumina"));
     }
 
+    // The catch-up's lock is a session of its own on the tenant's database: it rides the pass's
+    // pool, so the deploy's first sweep leaves that database no idle session either.
+    [Fact]
+    public async Task ACatchUpLeavesNoIdleConnectionOnTheTenantsDatabase()
+    {
+        await Behind("lumina");
+
+        // What the old build's touch left in its own pool is not the deploy's.
+        NpgsqlConnection.ClearAllPools();
+
+        var kept = new Kept();
+
+        await Deploy(kept);
+        await kept.Until("lumina");
+
+        Assert.Equal(0L, await Sessions(_host.DatabaseOf("lumina")));
+        Assert.Equal([Notes, Journals], await _host.AppliedMigrations("lumina"));
+    }
+
     // A database with no schema fails before the job is resolved — the suspension read is the
     // first thing a pass asks of it — and the touched tenant after it in the sweep is the proof
     // its turn came.
@@ -230,6 +249,33 @@ public sealed class TenantCatchUpTests : IAsyncLifetime
 
             await db.SaveChangesAsync();
         }
+    }
+
+    // The sessions the server lists on the database, once the pass's release has had its moment;
+    // a pooled one never leaves.
+    static async Task<long> Sessions(string database)
+    {
+        await using var admin = new NpgsqlConnection(ConnectionStrings.Complete("Host=localhost;Database=postgres;Pooling=false"));
+
+        await admin.OpenAsync();
+
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = @database", admin);
+
+        count.Parameters.AddWithValue("database", database);
+
+        var sessions = 0L;
+
+        for (var wait = Stopwatch.StartNew(); wait.Elapsed < TimeSpan.FromSeconds(3); await Task.Delay(TimeSpan.FromMilliseconds(50)))
+        {
+            sessions = (long)(await count.ExecuteScalarAsync())!;
+
+            if (sessions == 0)
+            {
+                break;
+            }
+        }
+
+        return sessions;
     }
 
     async Task Deploy(Kept kept, ILoggerProvider? logs = null)

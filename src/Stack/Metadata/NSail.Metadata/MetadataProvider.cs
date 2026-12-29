@@ -44,8 +44,19 @@ public class MetadataProvider
     /// Defined in terms of Get: overriding Get affects every derived key.</summary>
     public virtual string KeyFor(Type type, string? member = null)
     {
-        var metadata = Get(type);
-        var name = metadata.Object ?? type.Name;
+        ArgumentNullException.ThrowIfNull(type);
+
+        return Compose(Get(type), type.Name, member);
+    }
+
+    /// <summary>The key's one format, "{Area}.{Object}[.{member}]", the type's own name standing
+    /// in for an Object the template did not bind. Shared with every implementation that reads
+    /// types its own way, so a key composed there is the one KeyFor composes here.</summary>
+    protected static string Compose(TypeMetadata metadata, string typeName, string? member)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+
+        var name = metadata.Object ?? typeName;
         var key = metadata.Area is null ? name : $"{metadata.Area}.{name}";
 
         return member is null ? key : $"{key}.{member}";

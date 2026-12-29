@@ -35,6 +35,34 @@ sealed class SuspendableJob : IBackgroundJob
     }
 }
 
+// SuspendableJob on a cadence short enough that a clock nothing puts back climbs past three of it
+// within the test.
+sealed class PausedJob : IBackgroundJob
+{
+    readonly TenancyProvider _tenancy;
+    readonly Swept _swept;
+    readonly Signal _signal;
+
+    public PausedJob(TenancyProvider tenancy, Swept swept, Signal signal)
+    {
+        _tenancy = tenancy;
+        _swept = swept;
+        _signal = signal;
+    }
+
+    public TimeSpan Interval => TimeSpan.FromMilliseconds(50);
+
+    public TenancyScope Tenancy => TenancyScope.Tenant;
+
+    public Task Run(CancellationToken cancellationToken)
+    {
+        _swept.Add(_tenancy.Current.Slug);
+        _signal.Record();
+
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>What the install's record about a tenant does to the sweep: a suspended customer
 /// gets no work done on its rows, and gets it again the moment the row says so. Over a real
 /// Postgres, because the answer is a row and a fake of it would prove the fake.</summary>
@@ -81,7 +109,10 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
     // The gauge is the sweep's own count and not the roster's, because a suspended tenant is on
     // the roster and is not swept: an alert reading "late" against a job doing exactly what the
-    // install told it to is the false alarm this number exists to avoid.
+    // install told it to is the false alarm this number exists to avoid. The wait is for the
+    // reading and not for the pass: the sweep reports the roster as it starts and the tenants it
+    // entered only once it ends, so a stop between beta's counted pass and that end reads the
+    // roster.
     [Fact]
     public async Task The_roster_gauge_counts_the_tenants_the_sweep_entered()
     {
@@ -92,13 +123,64 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
         await using var provider = Build(new Swept(), signal);
 
-        await Harness.Run(provider, meters, nameof(SuspendableJob), passes: 1);
+        await Harness.Run(provider, () =>
+        {
+            meters.Poll();
+
+            return meters.Passes(nameof(SuspendableJob), BackgroundJobMetrics.Succeeded) >= 1
+                && meters.Gauge(BackgroundJobMetrics.Roster, nameof(SuspendableJob)) == 1d;
+        });
 
         meters.Poll();
 
         Assert.Equal(1d, meters.Gauge(BackgroundJobMetrics.Roster, nameof(SuspendableJob)));
         Assert.Equal(1, meters.Passes(nameof(SuspendableJob), BackgroundJobMetrics.Succeeded));
         Assert.Equal(0, meters.Passes(nameof(SuspendableJob), BackgroundJobMetrics.Failed));
+    }
+
+    // A job doing exactly what the install told it to is current: a sweep over a roster the
+    // install suspended whole puts the overdue clock back. Read after twenty of its cadences,
+    // where a clock nothing put back reads past three. A tick lands every fifty milliseconds and
+    // reports the roster as it starts, so the reading is retaken until it falls between sweeps.
+    [Fact]
+    public async Task A_job_whose_every_tenant_is_suspended_reads_current()
+    {
+        await State("alfa", TenantState.Suspended);
+        await State("beta", TenantState.Suspended);
+
+        using var meters = new Meters();
+        var signal = new Signal();
+        var swept = new Swept();
+        var logs = new LogRecorder();
+
+        await using var provider = Build<PausedJob>(swept, signal, logs: logs);
+
+        var runner = Harness.Runner(provider);
+
+        await runner.StartAsync(CancellationToken.None);
+        await Task.Delay(TimeSpan.FromSeconds(1));
+
+        double? roster = null;
+        double? overdue = null;
+
+        for (var reading = 0; reading < 1000 && roster != 0d; reading++)
+        {
+            if (reading > 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(10));
+            }
+
+            meters.Poll();
+
+            roster = meters.Gauge(BackgroundJobMetrics.Roster, nameof(PausedJob));
+            overdue = meters.Gauge(BackgroundJobMetrics.Overdue, nameof(PausedJob));
+        }
+
+        await runner.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0d, roster);
+        Assert.True(overdue < 3d, $"overdue read {overdue}");
+        Assert.True(signal.Count == 0, $"swept {string.Join(",", swept.Slugs)}; {string.Join(" | ", logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Select(entry => entry.Message + " " + entry.Exception))}");
     }
 
     // The memo is one process's, so a restored customer is swept again by a runner that has not
@@ -128,7 +210,7 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
         await Harness.Run(reactivated, signal.Reached);
 
-        Assert.Equal(["alfa", "beta"], swept.Slugs);
+        Assert.Equal(["alfa", "beta"], swept.Slugs.Order());
     }
 
     // The runner's catch-up is the first touch's twin, and a suspended customer gets neither:
@@ -149,6 +231,12 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
     }
 
     ServiceProvider Build(Swept swept, Signal signal, Reached? reached = null)
+    {
+        return Build<SuspendableJob>(swept, signal, reached);
+    }
+
+    ServiceProvider Build<TJob>(Swept swept, Signal signal, Reached? reached = null, LogRecorder? logs = null)
+        where TJob : class, IBackgroundJob
     {
         return Harness.Build(services =>
         {
@@ -176,8 +264,8 @@ public sealed class SuspendedSweepTests : IAsyncLifetime
 
             services.AddSingleton(swept);
             services.AddSingleton(signal);
-            services.AddBackgroundJob<SuspendableJob>();
-        });
+            services.AddBackgroundJob<TJob>();
+        }, logs);
     }
 
     // What whoever operates the fleet does, in the only shape a test can do it: the row is

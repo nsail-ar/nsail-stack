@@ -216,17 +216,11 @@ public class GitHubRateLimitTests
     {
         return new HttpResponseMessage(HttpStatusCode.Unauthorized)
         {
-            Content = new StringContent("""
-                {
-                  "message": "Bad credentials",
-                  "documentation_url": "https://docs.github.com/rest",
-                  "status": "401"
-                }
-                """, Encoding.UTF8, "application/json"),
+            Content = new StringContent(RecordedAnswers.BadCredentials, Encoding.UTF8, "application/json"),
         };
     }
 
-    public static TheoryData<string> Calls => ["GET", "DELETE", "query", "mutation"];
+    public static TheoryData<string> Calls => ["GET", "DELETE", "query", "mutation", "upload"];
 
     static Task Call(GitHubClient client, string call)
     {
@@ -235,8 +229,67 @@ public class GitHubRateLimitTests
             "GET" => client.Get("x"),
             "DELETE" => client.Send(HttpMethod.Delete, "x"),
             "query" => client.GraphQl("query{a}"),
+            "upload" => client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png"),
             _ => client.GraphQl("mutation{a}"),
         };
+    }
+
+    [Fact]
+    public async Task AnUploadRefusedOnceIsSentAgainWithItsWholeFile()
+    {
+        var files = new List<(byte[] Bytes, string? Type)>();
+        HttpResponseMessage Took(HttpRequestMessage request, HttpResponseMessage answer)
+        {
+            files.Add((request.Content!.ReadAsByteArrayAsync().Result, request.Content.Headers.ContentType?.MediaType));
+            return answer;
+        }
+        var script = new Script(r => Took(r, BadCredentials()), r => Took(r, Ok("""{"url":"https://example.com/shot.png"}""")));
+        var (client, _) = Client(script);
+
+        var answer = await client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png");
+
+        Assert.Equal("https://example.com/shot.png", answer.GetProperty("url").GetString());
+        Assert.Equal(2, files.Count);
+        Assert.All(files, file =>
+        {
+            Assert.Equal(new byte[] { 1, 2, 3 }, file.Bytes);
+            Assert.Equal("image/png", file.Type);
+        });
+    }
+
+    [Fact]
+    public async Task AnUploadLimitedOnceWaitsAndIsSentAgain()
+    {
+        var script = new Script(_ => Limited(HttpStatusCode.TooManyRequests, 7), _ => Ok());
+        var (client, waits) = Client(script);
+
+        await client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png");
+
+        Assert.Equal([TimeSpan.FromSeconds(7)], waits);
+        Assert.Equal(2, script.Sent.Count);
+    }
+
+    // An upload that takes longer than a call may is answered: its client's timeout is its own.
+    [Fact]
+    public async Task AnUploadGoesThroughItsOwnClientAndOutlastsACallsTimeout()
+    {
+        var calls = new Silent();
+        using var uploads = new HttpClient(new Late(TimeSpan.FromMilliseconds(300))) { Timeout = GitHubClient.UploadTimeout };
+        var client = new GitHubClient(new HttpClient(calls) { BaseAddress = new Uri("https://api.github.com/"), Timeout = TimeSpan.FromMilliseconds(50) }) { Uploads = uploads };
+
+        await client.Upload("https://uploads.github.com/repos/acme/app/assets", new MemoryStream([1, 2, 3]), "image/png");
+
+        Assert.Equal(0, calls.Sent);
+        Assert.True(GitHubClient.UploadTimeout > TimeSpan.FromSeconds(60));
+    }
+
+    sealed class Late(TimeSpan after) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(after, ct);
+            return Ok();
+        }
     }
 
     [Theory]
@@ -267,6 +320,132 @@ public class GitHubRateLimitTests
         Assert.Contains("Bad credentials", e.Message, StringComparison.Ordinal);
         Assert.EndsWith("the harness's GitHub token (GH_TOKEN) was refused twice", e.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("github_pat_secret", e.Message, StringComparison.Ordinal);
+    }
+
+    // The token file read by a client whose token came from it, and what each send carried.
+    static (GitHubClient Client, List<string?> Sent) Rotating(string file, Script script, Action? rotate = null)
+    {
+        var options = new GitHubOptions { TokenFile = file };
+        var token = options.ResolveToken();
+        var sent = new List<string?>();
+        var http = new HttpClient(new Seen(script, sent));
+        GitHubClient.Configure(http, token.Value);
+        return (new GitHubClient(http, token)
+        {
+            Delay = (_, _) => { rotate?.Invoke(); return Task.CompletedTask; },
+            Reread = () => options.ReadAgain(token),
+        }, sent);
+    }
+
+    sealed class Seen(HttpMessageHandler inner, List<string?> sent) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            sent.Add(request.Headers.Authorization?.ToString());
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Calls))]
+    public async Task ARefusedCredentialIsSentAgainWithTheTokenItsFileHoldsNow(string call)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, "old\n");
+            var script = new Script(_ => BadCredentials(), _ => Ok("""{"data":{"a":1}}"""));
+            var (client, sent) = Rotating(file, script, () => File.WriteAllText(file, "new\n"));
+
+            await Call(client, call);
+            await client.Get("after");
+
+            Assert.Equal(["Bearer old", "Bearer new", "Bearer new"], sent);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    // The file still holding the same token, holding none, or gone: the one resend carries the token it had.
+    [Theory]
+    [InlineData("old")]
+    [InlineData(" ")]
+    [InlineData(null)]
+    public async Task ACredentialItsFileDoesNotReplaceIsRefusedTwiceAndThrows(string? holds)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, "old");
+            var (client, sent) = Rotating(file, new Script(_ => BadCredentials()), () =>
+            {
+                if (holds is null) File.Delete(file);
+                else File.WriteAllText(file, holds);
+            });
+
+            var e = await Assert.ThrowsAsync<GitHubException>(() => client.Get("x"));
+
+            Assert.Equal(["Bearer old", "Bearer old"], sent);
+            Assert.EndsWith($"(GitHub:TokenFile {file}) was refused twice", e.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task ASettingThatCannotBeReadLeavesTheRefusalToGitHub()
+    {
+        var script = new Script(_ => BadCredentials());
+        var client = new GitHubClient(new HttpClient(script) { BaseAddress = new Uri("https://api.github.com/") }, new GitHubToken("old", "GH_TOKEN"))
+        {
+            Delay = (_, _) => Task.CompletedTask,
+            Reread = () => throw new IOException("being replaced"),
+        };
+
+        await Assert.ThrowsAsync<GitHubException>(() => client.Get("x"));
+
+        Assert.Equal(2, script.Sent.Count);
+    }
+
+    [Fact]
+    public async Task ARecordedLimitIsWaitedWithinTheBoundAndThrownWithItsWaitPastIt()
+    {
+        static HttpResponseMessage Refused(int retryAfter)
+        {
+            var response = Limited(HttpStatusCode.Forbidden, retryAfter);
+            response.Content = new StringContent(RecordedAnswers.SecondaryLimit);
+            return response;
+        }
+        var near = new Script(_ => Refused(7), _ => Ok());
+        var (client, waits) = Client(near);
+        await client.Get("x");
+        Assert.Equal([TimeSpan.FromSeconds(7)], waits);
+        Assert.Equal(2, near.Sent.Count);
+
+        var far = new Script(_ => Refused(3600), _ => Ok());
+        (client, waits) = Client(far);
+        var e = await Assert.ThrowsAsync<GitHubException>(() => client.Get("x"));
+        Assert.Equal(TimeSpan.FromHours(1), e.RetryAfter);
+        Assert.Empty(waits);
+        Assert.Single(far.Sent);
+    }
+
+    [Theory]
+    [InlineData(RecordedAnswers.GraphQlUndefinedField, "GraphQL: Field 'updateRefs' doesn't exist on type 'Mutation'", 1)]
+    [InlineData(RecordedAnswers.GraphQlLimited, "GraphQL: API rate limit exceeded for user ID 1.", 1)]
+    [InlineData(RecordedAnswers.GraphQlCutOnTime, "GraphQL: Something went wrong while executing your query.", 3)]
+    public async Task ARecorded200WithErrorsThrowsGitHubsMessageAndIsNeverData(string answer, string message, int sent)
+    {
+        var script = new Script(_ => Ok(answer));
+
+        var e = await Assert.ThrowsAsync<GitHubException>(() => Client(script).Client.GraphQl("query{a}"));
+
+        Assert.StartsWith(message, e.Message, StringComparison.Ordinal);
+        Assert.Equal(sent, script.Sent.Count);
     }
 
     [Fact]
@@ -420,14 +599,12 @@ public class GitHubRateLimitTests
         }
     }
 
-    const string SecondaryLimit = """{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}""";
-
     // GitHub's secondary limit names no wait at times: it is thrown as a limit all the same, and sent
     // once; a bare 403 is an answer.
     [Fact]
     public async Task ASecondaryLimitNamingNoWaitIsThrownAsALimitAndABare403IsNot()
     {
-        var get = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(SecondaryLimit) }, _ => Ok());
+        var get = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(RecordedAnswers.SecondaryLimit) }, _ => Ok());
         var e = await Assert.ThrowsAsync<GitHubException>(() => Client(get).Client.Get("x"));
         Assert.Equal(TimeSpan.Zero, e.RetryAfter);
         Assert.Single(get.Sent);
@@ -451,11 +628,11 @@ public class GitHubRateLimitTests
             Assert.Single(mutation.Sent);
         }
 
-        var limited = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(SecondaryLimit) }, _ => Ok("""{"data":{}}"""));
+        var limited = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(RecordedAnswers.SecondaryLimit) }, _ => Ok("""{"data":{}}"""));
         await Assert.ThrowsAsync<GitHubException>(() => Client(limited).Client.GraphQl("mutation{a}"));
         Assert.Single(limited.Sent);
 
-        var post = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(SecondaryLimit) }, _ => Ok());
+        var post = new Script(_ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(RecordedAnswers.SecondaryLimit) }, _ => Ok());
         await Assert.ThrowsAsync<GitHubException>(() => Client(post).Client.Send(HttpMethod.Post, "x", new { }));
         Assert.Single(post.Sent);
     }

@@ -7,7 +7,7 @@
     // server's telemetry receives is the error's type and frames, never its message, which is
     // free to quote what the person typed, and never a URL's query or fragment. A failed post is
     // dropped: a page that cannot reach the server has nowhere to say so.
-    (function () {
+    var flushErrors = (function () {
         var url = new URL("api/telemetry/browser-errors", document.baseURI).href;
         var session = window.crypto && crypto.randomUUID
             ? crypto.randomUUID()
@@ -16,6 +16,8 @@
         var timer = null;
         var sent = 0;
         var perPage = 20;
+        var leaving = false;
+        var recovering = false;
 
         function name(value) {
             return String(value || "").replace(/[^A-Za-z0-9_.`+<>\-]/g, "_").slice(0, 200);
@@ -40,7 +42,9 @@
             if (pending.length === 0)
                 return;
 
-            var errors = pending.splice(0, 10);
+            var errors = pending.splice(0, 10).map(function (error) {
+                return { source: error.source, category: error.category, type: error.type, stack: error.stack };
+            });
             var body = JSON.stringify({ session: session, page: location.href.split(/[?#]/)[0].slice(0, 200), errors: errors });
 
             try {
@@ -52,17 +56,34 @@
                 timer = setTimeout(flush, 5000);
         }
 
-        // Frames that name no script URL are a script injected into the page (an automation's
-        // evaluate, an extension's), not one it loaded; the server drops them too.
-        function report(source, type, stack) {
-            if (sent >= perPage || (stack && !/https?:\/\//i.test(stack)))
+        // A first frame, the one that threw, that names no script URL is a script injected into
+        // the page (an automation's evaluate, an extension's), not one it loaded, even when a frame
+        // below names the page that called what it wrapped; the server drops it too.
+        function report(source, type, stack, boot) {
+            if (recovering && boot)
+                return;
+
+            if (sent >= perPage || (stack && !/https?:\/\//i.test(stack.split("\n").filter(function (row) { return row.trim(); })[0])))
                 return;
 
             sent++;
-            pending.push({ source: source, category: "Script", type: name(type) || "Error", stack: stack });
+            pending.push({ source: source, category: "Script", type: name(type) || "Error", stack: stack, boot: boot });
 
-            if (!timer)
+            if (leaving)
+                drain();
+            else if (!timer)
                 timer = setTimeout(flush, 1000);
+        }
+
+        function drain() {
+            clearTimeout(timer);
+
+            while (pending.length > 0) {
+                flush();
+                clearTimeout(timer);
+            }
+
+            timer = null;
         }
 
         window.addEventListener("error", function (e) {
@@ -75,12 +96,37 @@
         window.addEventListener("unhandledrejection", function (e) {
             var reason = e.reason;
 
-            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", frames(reason));
+            var stack = frames(reason);
+            var message = reason && typeof reason.message === "string" ? reason.message : "";
+
+            // What a boot's failed downloads leave: the loader's frames in a framework file, or
+            // Blazor's failed start. Held apart so a boot the fresh load cures can drop them.
+            var boot = !(typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+                || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+                && (/\/_framework\//.test(stack) || /^Failed to start platform\./.test(message));
+
+            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", stack, boot);
         });
+
+        // Posts everything held now and each error after it at once, for a page about to leave:
+        // the document keeps running until the navigation commits, and keepalive carries each post
+        // past the unload.
+        var leave = function () {
+            leaving = true;
+            drain();
+        };
+
+        leave.recover = function () {
+            recovering = true;
+            pending = pending.filter(function (error) { return !error.boot; });
+        };
+
+        return leave;
     })();
 
     let ready = false;
     let lastDetail = null;
+    const freshLoadKey = "nsapp:fresh-load";
 
     function appReady(detail) {
         if (ready)
@@ -88,6 +134,10 @@
 
         ready = true;
         lastDetail = detail ?? null;
+
+        try {
+            sessionStorage.removeItem(freshLoadKey);
+        } catch (e) { }
 
         window.dispatchEvent(new CustomEvent("nsapp:app-ready", { detail: lastDetail }));
     }
@@ -98,8 +148,120 @@
             return () => { };
         }
 
-        window.addEventListener("nsapp:app-ready", e => handler(e.detail), options);
-        return () => window.removeEventListener("nsapp:app-ready", handler);
+        const listener = e => handler(e.detail);
+        window.addEventListener("nsapp:app-ready", listener, options);
+        return () => window.removeEventListener("nsapp:app-ready", listener, options);
+    }
+
+    // Whether this browser can start the WebAssembly runtime: the runtime's startup asserts
+    // WebAssembly SIMD and the final (exnref) exception handling, and these are the two probes its
+    // own loader (_framework/dotnet.js) answers them with, byte for byte. A browser either one
+    // fails would die on that assert, so it is never handed the runtime. The runtime asks them
+    // again as it starts, while it compiles dotnet.native.wasm, and a browser can answer no then:
+    // that start dies on the assert, which isBootFailure counts as the boot failing.
+    function canBoot() {
+        try {
+            const simd = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+            const exceptions = Uint8Array.from(atob("AGFzbQEAAAABBAFgAAADAgEAChABDgACaR9AAQMAAAsACxoL"), c => c.codePointAt(0));
+
+            return WebAssembly.validate(simd) && !!new WebAssembly.Module(exceptions);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    let refused = false;
+
+    function refuseBoot() {
+        if (refused)
+            return;
+
+        refused = true;
+
+        window.dispatchEvent(new CustomEvent("nsapp:boot-refused"));
+    }
+
+    function onBootRefused(handler) {
+        if (refused) {
+            handler();
+            return;
+        }
+
+        window.addEventListener("nsapp:boot-refused", () => handler(), { once: true });
+    }
+
+    // Blazor starts the WebAssembly runtime without awaiting it, so a boot that fails reaches the
+    // page only as an unhandled rejection. Before the app answers, one that is a WebAssembly error,
+    // the loader's failed download of a framework file, the runtime's startup assert on a
+    // WebAssembly feature, or Blazor's own failed start is the boot failing. The rejection is
+    // only observed, never handled: the reporter above still sends it, unless
+    // the fresh load answers it. Its message is read here to recognise it and never leaves the page.
+    //
+    // A failed download is the one failure a fresh document can cure: a document a retired
+    // release rendered names that release's fingerprinted files, which the current one answers
+    // with 404, and the document itself is sent no-cache. So that failure loads the document
+    // afresh, once per tab until a boot succeeds, without posting what the boot met; a second one
+    // is said on the splash like every other failure, and posted.
+    let bootFailed = false;
+
+    function isBootFailure(reason) {
+        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+            return true;
+
+        return isDownloadFailure(reason) || /^Failed to start platform\./.test(messageOf(reason))
+            || /^Assert failed: This browser\/engine doesn't support WASM /.test(messageOf(reason));
+    }
+
+    function messageOf(reason) {
+        return reason && typeof reason.message === "string" ? reason.message : "";
+    }
+
+    function isDownloadFailure(reason) {
+        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+            return false;
+
+        return /\/_framework\//.test(messageOf(reason));
+    }
+
+    function loadAfresh() {
+        try {
+            if (sessionStorage.getItem(freshLoadKey))
+                return false;
+
+            sessionStorage.setItem(freshLoadKey, "1");
+        } catch (e) {
+            return false;
+        }
+
+        // The boot failure the fresh load answers is handled, not posted; anything else waiting is.
+        flushErrors.recover();
+        flushErrors();
+        location.reload();
+        return true;
+    }
+
+    window.addEventListener("unhandledrejection", function (e) {
+        if (ready || bootFailed || !isBootFailure(e.reason))
+            return;
+
+        bootFailed = true;
+
+        if (isDownloadFailure(e.reason) && loadAfresh())
+            return;
+
+        window.dispatchEvent(new CustomEvent("nsapp:boot-failed"));
+    });
+
+    function onBootFailed(handler) {
+        if (bootFailed) {
+            handler();
+            return () => { };
+        }
+
+        window.addEventListener("nsapp:boot-failed", handler, { once: true });
+        return () => window.removeEventListener("nsapp:boot-failed", handler);
     }
 
     // Scrolls a scroll box so the given fraction of its content sits at `bias` of its visible
@@ -128,6 +290,198 @@
             return 0;
         return Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
     }
+
+    // fractionAt's other axis, read in the element's own direction: 0 at its inline start, so a
+    // right-to-left timeline counts its days from the right as its grid lays them.
+    function fractionAcross(target, clientX) {
+        var el = typeof target === "string" ? document.querySelector(target) : target;
+        if (!el)
+            return 0;
+        var rect = el.getBoundingClientRect();
+        if (!(rect.width > 0))
+            return 0;
+        var fraction = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+        return getComputedStyle(el).direction === "rtl" ? 1 - fraction : fraction;
+    }
+
+    // A timeline is as tall as its rows up to the room its surface has left, and opens on today's
+    // line. Both are read here: how much of a panel its title bar, tabs, filters and footer take
+    // is the browser's answer, and so is when a timeline drawn in a closed tab first has a size.
+    //
+    // The room is measured by making the timeline's seat taller than any surface: the scroller
+    // that overflows then is the one that bounds it (one that grew along with it bounds nothing),
+    // and what it holds beyond the seat is everything else on it. The boxes between the two are
+    // read as well, because one that shrinks to its own place overflows before the surface does.
+    // With no such scroller the stylesheet's ceiling stands, the window's.
+    //
+    // Never fitted inside a ResizeObserver's callback, which only asks for the next frame: a fit
+    // resizes boxes no deeper than the ones watched, and the browser answers that with its loop
+    // error. The next frame's fit runs before its layout, and one that finds the same room moves
+    // nothing, so it ends there.
+    var TIMELINE_PROBE = 100000;
+    var TIMELINE_FLOOR_ROWS = 2 + 5; // months and days, then the rows a timeline always shows
+    var timelines = new Map();
+    var timelinesQueued = new Set();
+    var timelineFrame = false;
+
+    function timelineSurface(seat, path) {
+        for (var box = seat.parentElement; box && box !== document.body; box = box.parentElement) {
+            path.push(box);
+            if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))
+                return box;
+        }
+        return null;
+    }
+
+    function timelineRoom(timeline, path) {
+        var seat = timeline.seat;
+        var room = null;
+        seat.style.paddingBottom = TIMELINE_PROBE + "px";
+        var surface = timelineSurface(seat, path);
+        if (surface) {
+            // Without the scrollbar only the probe brings, which would re-wrap what is beside it.
+            var overflow = surface.style.getPropertyValue("overflow-y");
+            var priority = surface.style.getPropertyPriority("overflow-y");
+            surface.style.setProperty("overflow-y", "hidden", "important");
+            var height = boxHeight(timeline.box);
+            room = Math.min.apply(null, path
+                .filter(function (box) { return box.scrollHeight > box.clientHeight; })
+                .map(function (box) { return box.clientHeight - (box.scrollHeight - TIMELINE_PROBE - height); }));
+            surface.style.removeProperty("overflow-y");
+            if (overflow)
+                surface.style.setProperty("overflow-y", overflow, priority);
+        }
+        seat.style.removeProperty("padding-bottom");
+        return room;
+    }
+
+    function fitTimeline(timeline) {
+        var box = timeline.box;
+        if (!box.clientWidth)
+            return;
+        var path = [];
+        var room = timelineRoom(timeline, path);
+        if (room === null) {
+            box.style.removeProperty("max-height");
+            watchTimeline(timeline, []);
+            return;
+        }
+        var floor = getComputedStyle(box.firstElementChild).gridTemplateRows.split(" ")
+            .slice(0, TIMELINE_FLOOR_ROWS)
+            .reduce(function (sum, row) { return sum + parseFloat(row); }, box.offsetHeight - box.clientHeight);
+        // A pixel short: the heights read are whole numbers of boxes that need not be.
+        box.style.maxHeight = Math.max(floor, Math.min(Math.floor(room) - 1, window.innerHeight)) + "px";
+        watchTimeline(timeline, path);
+    }
+
+    // The room moves with the size of every box from the timeline up to its surface and of the
+    // boxes beside them, and with one added or removed there. A box that draws none of its own
+    // (display: contents, as a tab's panel) answers through its children.
+    function watchTimeline(timeline, path) {
+        var boxes = new Set([timeline.seat]);
+        timeline.added.disconnect();
+
+        function watchChildren(parent) {
+            timeline.added.observe(parent, { childList: true });
+            Array.prototype.forEach.call(parent.children, function (child) {
+                boxes.add(child);
+                if (path.indexOf(child) < 0 && getComputedStyle(child).display === "contents")
+                    watchChildren(child);
+            });
+        }
+
+        path.forEach(function (box) {
+            boxes.add(box);
+            watchChildren(box);
+        });
+        timeline.watched.forEach(function (box) {
+            if (!boxes.has(box))
+                timeline.sized.unobserve(box);
+        });
+        boxes.forEach(function (box) {
+            if (!timeline.watched.has(box))
+                timeline.sized.observe(box);
+        });
+        timeline.watched = boxes;
+    }
+
+    function queueTimeline(timeline) {
+        timelinesQueued.add(timeline);
+        if (timelineFrame)
+            return;
+        timelineFrame = true;
+        requestAnimationFrame(function () {
+            timelineFrame = false;
+            var queued = Array.from(timelinesQueued);
+            timelinesQueued.clear();
+            dropTimelines();
+            queued.forEach(function (timeline) {
+                if (timelines.has(timeline.box))
+                    fitTimeline(timeline);
+            });
+        });
+    }
+
+    function dropTimelines() {
+        timelines.forEach(function (timeline, box) {
+            if (box.isConnected)
+                return;
+            timeline.sized.disconnect();
+            timeline.added.disconnect();
+            timelines.delete(box);
+        });
+    }
+
+    // Today's line centred in the width the names leave open, else the first day. Right-to-left
+    // counts the days from the right and scrollLeft down from zero.
+    function arriveTimeline(timeline) {
+        var box = timeline.box;
+        if (!timeline.arriving || !box.clientWidth)
+            return;
+        timeline.arriving = false;
+        var now = box.querySelector(".ns-timeline-now");
+        if (!now) {
+            box.scrollLeft = 0;
+            return;
+        }
+        var rtl = getComputedStyle(box).direction === "rtl";
+        var middle = now.offsetLeft + now.offsetWidth / 2;
+        var names = box.querySelector(".ns-timeline-corner").offsetWidth;
+        var left = Math.max(0, (rtl ? box.firstElementChild.offsetWidth - middle : middle) - (box.clientWidth + names) / 2);
+        box.scrollLeft = rtl ? -left : left;
+    }
+
+    // Opens a timeline (NsTimeline's box) as on arrival: now, or when it is first shown.
+    function openTimeline(box) {
+        if (!box)
+            return;
+        dropTimelines();
+        var timeline = timelines.get(box);
+        if (!timeline) {
+            timeline = { box: box, seat: box.parentElement, arriving: false, watched: new Set() };
+            timeline.sized = new ResizeObserver(function () {
+                arriveTimeline(timeline);
+                queueTimeline(timeline);
+            });
+            timeline.added = new MutationObserver(function () { queueTimeline(timeline); });
+            timelines.set(box, timeline);
+            watchTimeline(timeline, []);
+        }
+        timeline.arriving = true;
+        fitTimeline(timeline);
+        arriveTimeline(timeline);
+    }
+
+    window.addEventListener("resize", function () { timelines.forEach(queueTimeline); });
+
+    // Firefox starts no drag that carries no data, and Blazor's dragstart sets none: a
+    // timeline's movable bar is handed an empty payload so its drag begins everywhere.
+    document.addEventListener("dragstart", e => {
+        if (e.target instanceof Element && e.target.closest(".ns-timeline-movable") && e.dataTransfer) {
+            e.dataTransfer.setData("text/plain", "");
+            e.dataTransfer.effectAllowed = "move";
+        }
+    });
 
     // Draws an inlined SVG mark to its artwork instead of its viewBox: a logo's file often
     // carries an unpainted margin (a square viewBox around a wide drawing) that the box then
@@ -548,8 +902,11 @@
 
             const field = await until(() => cellField(grid, rowsOf(grid).length - 1, -1));
 
+            // The host places the cursor in the row it opened too (placeOpenRow), and whichever
+            // of the two gets there second finds it already there: the box takes one focus.
             if (field) {
-                place(field);
+                if (document.activeElement !== field)
+                    place(field);
                 return;
             }
         }
@@ -572,6 +929,23 @@
 
         if (row)
             advanceCells(grid, from, row, 1, true);
+    }
+
+    // The row a host just opened, asked for by the host after the render that drew it: the
+    // pointer's Agregar and a page's own Add() open a row the person is about to type into, so
+    // the cursor goes to its first box whatever held it before -- the same box Enter's add
+    // reaches. The open row is the one carrying its own Confirmar, which a host draws on one row
+    // at a time.
+    async function placeOpenRow(selector) {
+        const field = await until(() => {
+            const grid = document.querySelector(selector);
+            const row = grid ? rowsOf(grid).find(r => r.querySelector(".ns-row-commit")) : null;
+
+            return row ? typable(row) : null;
+        });
+
+        if (field && document.activeElement !== field)
+            place(field);
     }
 
     // Where the cursor comes to rest when the move was not made -- the arrows ran out of grid,
@@ -744,12 +1118,14 @@
         return typable(cell) ?? typable(row);
     }
 
+    // A row's tick (NsTable's selection cell, drawn first on every row, the open one included)
+    // is an input nobody types into: a scan sent there lands nowhere.
     function typable(scope) {
         if (!scope)
             return null;
 
         for (const candidate of scope.querySelectorAll(TYPABLE)) {
-            if (candidate.offsetParent !== null)
+            if (candidate.offsetParent !== null && !candidate.closest(".ns-select"))
                 return candidate;
         }
 
@@ -1307,8 +1683,10 @@
     // anyway -- a menu's icon face, a lookup's end adornment, a text field's camera and a table
     // pager's arrows (a disabled arrow takes no hit and no Tab, so it opens nothing) -- and any
     // boxed face with a label span, whose word is its own text when it declared none (a filter's
-    // submit, a submit's ChildContent with no Label): only a cut one has anything to add.
-    const WHISPER_SELECTOR = '[data-ns-whisper]:not([data-ns-whisper=""]), .mud-button-root:has(> .mud-button-label > .ns-button-label), .ns-menu > .mud-icon-button[aria-label]:not([aria-label=""]), .mud-autocomplete .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-camera-field .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-table .mud-table-pagination-actions .mud-icon-button[aria-label]:not([aria-label=""])';
+    // submit, a submit's ChildContent with no Label): only a cut one has anything to add. That
+    // last one is asked in script (whispers) and never as :has() in the list: an engine without
+    // :has() throws on the whole list, on every element the pointer enters.
+    const WHISPER_SELECTOR = '[data-ns-whisper]:not([data-ns-whisper=""]), .ns-menu > .mud-icon-button[aria-label]:not([aria-label=""]), .mud-autocomplete .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-camera-field .mud-input-adornment-icon-button[aria-label]:not([aria-label=""]), .ns-table .mud-table-pagination-actions .mud-icon-button[aria-label]:not([aria-label=""])';
 
     // THE TAP: a finger has no hover, so on touch a chip that declares data-ns-whisper-tap
     // (NsChip, and only it) opens its whisper on the tap itself, with no dwell, and the bubble's
@@ -1339,6 +1717,19 @@
 
     function buttonLabel(el) {
         return el.querySelector(":scope > .mud-button-label > .ns-button-label");
+    }
+
+    function whispers(el) {
+        return el.matches(WHISPER_SELECTOR) || (el.matches(".mud-button-root") && !!buttonLabel(el));
+    }
+
+    function whisperTrigger(target) {
+        for (let el = target; el; el = el.parentElement) {
+            if (whispers(el))
+                return el;
+        }
+
+        return null;
     }
 
     // THE DOUBLE CARTEL IS DERIVED, never gated: a bubble repeating a word the control already
@@ -1510,7 +1901,7 @@
 
         const el = target.closest(WHISPER_TAP_SELECTOR);
 
-        if (!el || !el.matches(WHISPER_SELECTOR))
+        if (!el || !whispers(el))
             return null;
 
         const text = whisperText(el);
@@ -1522,7 +1913,7 @@
         if (!target || typeof target.closest !== "function" || inWhisper(target))
             return;
 
-        const el = target.closest(WHISPER_SELECTOR);
+        const el = whisperTrigger(target);
 
         if (el === whisperTarget)
             return;
@@ -1557,7 +1948,11 @@
         if (e.pointerType !== "touch")
             armWhisper(e.target, false);
     }, true);
-    document.addEventListener("focusin", e => armWhisper(e.target, true));
+
+    // An engine that cannot say :focus-visible throws on being asked, and cannot tell a keyboard's
+    // focus from a press's: there the whisper is the pointer's alone.
+    if (CSS.supports("selector(:focus-visible)"))
+        document.addEventListener("focusin", e => armWhisper(e.target, true));
 
     // The pointer leaving the trigger, read in the capture phase for the same reason the enter
     // is: pointerleave does not bubble, and it fires on every ancestor the pointer left as well
@@ -2126,13 +2521,14 @@
     // while the Breakpoint rungs (which measure the container, not the row) still show every
     // column. This sheds columns until the row fits: the widest Breakpoint first, rightmost
     // among equals, marking the header and every cell of the column data-ns-shed (ns-mud.css).
-    // A column with no Breakpoint, the action column and the Whole column are never candidates,
-    // and a table with no Whole cell, one drawn stacked as cards, or with a row open for editing
-    // (which frees every column) is left exactly as drawn. A column whose cells are Whole never
-    // sheds, whatever Breakpoint it also declares.
+    // A Whole column with a Breakpoint is a candidate only after every other one, so a table
+    // that fits without it keeps it. A column with no Breakpoint and the action column are never
+    // candidates, and a table with no Whole cell, one drawn stacked as cards, or with a row open
+    // for editing (which frees every column) is left exactly as drawn.
     var shedRungs = ["sm", "md", "lg", "xl"];
     var shedWatched = new WeakSet();
-    var shedQueued = false;
+    var shedQueued = new Set();
+    var shedFrame = false;
 
     function shedRung(cell) {
         for (var i = shedRungs.length - 1; i >= 0; i--) {
@@ -2155,19 +2551,29 @@
     }
 
     function fitColumns(root) {
-        var scroller = root.querySelector(".mud-table-container");
         var table = root.querySelector("table");
         var head = table && table.querySelector("thead tr");
-        if (!scroller || !head)
+        if (!head)
             return;
         var columns = head.children.length;
         Array.prototype.forEach.call(head.children, function (cell, index) {
             if (cell.hasAttribute("data-ns-shed"))
                 shedMark(table, columns, index, false);
         });
+        shedColumns(root);
+    }
+
+    // Sheds on from the columns the table shows, restoring none; answers whether it shed any.
+    function shedColumns(root) {
+        var scroller = root.querySelector(".mud-table-container");
+        var table = root.querySelector("table");
+        var head = table && table.querySelector("thead tr");
+        if (!scroller || !head)
+            return false;
+        var columns = head.children.length;
         var wholes = table.querySelectorAll("td.ns-col-whole");
         if (!wholes.length || root.classList.contains("ns-table-editing") || !head.getClientRects().length)
-            return;
+            return false;
         var whole = {};
         Array.prototype.forEach.call(wholes, function (cell) {
             whole[Array.prototype.indexOf.call(cell.parentNode.children, cell)] = true;
@@ -2175,41 +2581,218 @@
         var candidates = [];
         Array.prototype.forEach.call(head.children, function (cell, index) {
             var rung = shedRung(cell);
-            if (rung >= 0 && !whole[index] && getComputedStyle(cell).display !== "none")
-                candidates.push({ index: index, rung: rung });
+            if (rung >= 0 && getComputedStyle(cell).display !== "none")
+                candidates.push({ index: index, rung: rung, whole: whole[index] ? 1 : 0, cell: cell });
         });
         candidates.sort(function (a, b) {
-            return b.rung - a.rung || b.index - a.index;
+            return a.whole - b.whole || b.rung - a.rung || b.index - a.index;
         });
-        for (var i = 0; i < candidates.length && scroller.scrollWidth > scroller.clientWidth; i++)
-            shedMark(table, columns, candidates[i].index, true);
-    }
-
-    function fitTables() {
-        shedQueued = false;
-        document.querySelectorAll(".ns-table").forEach(function (root) {
-            if (!shedWatched.has(root)) {
-                var scroller = root.querySelector(".mud-table-container");
-                if (scroller && typeof ResizeObserver === "function") {
-                    shedWatched.add(root);
-                    new ResizeObserver(function () {
-                        fitColumns(root);
-                    }).observe(scroller);
-                }
+        // Each batch reads every width it sheds by before it marks any, so it costs one layout
+        // instead of one per column; the read that follows checks it, and only a row that still
+        // overflows sheds another batch.
+        var next = 0;
+        while (next < candidates.length && scroller.scrollWidth > scroller.clientWidth) {
+            var excess = scroller.scrollWidth - scroller.clientWidth;
+            var batch = [];
+            for (; next < candidates.length && excess > 0; next++) {
+                excess -= candidates[next].cell.getBoundingClientRect().width;
+                batch.push(candidates[next].index);
             }
-            fitColumns(root);
-        });
+            batch.forEach(function (index) {
+                shedMark(table, columns, index, true);
+            });
+        }
+        return next > 0;
     }
 
-    function queueFit() {
-        if (shedQueued)
+    // Runs before the frame's observers are read, so a box moved here leaves none undelivered. A
+    // table let go, or fitted for its rows, can draw or drop a scrollbar and move every table under
+    // it. That width is this frame's own, so a table that stood fitted takes it as fitted: it sheds
+    // on if its row no longer fits and restores nothing. A width that changed before the frame is
+    // left for the gauge to report.
+    function fitTables() {
+        shedFrame = false;
+        var queued = Array.from(shedQueued).filter(function (root) { return root.isConnected; });
+        shedQueued.clear();
+        var settled = Array.from(document.querySelectorAll(".ns-table")).filter(function (root) {
+            return shedGauges.has(root) && (queued.indexOf(root) >= 0 || gaugeWidth(root) === shedFitted.get(root));
+        });
+        var held = releaseHeld();
+        queued.forEach(function (root) {
+            fitColumns(root);
+            shedFitted.set(root, gaugeWidth(root));
+        });
+        // A shed can narrow a table already read, so the round repeats until none sheds; every
+        // round but the last hides a column, which bounds it.
+        var shedding = true;
+        while (shedding) {
+            shedding = false;
+            settled.forEach(function (root) {
+                var width = gaugeWidth(root);
+                var moved = width !== shedFitted.get(root) || held.indexOf(root) >= 0;
+                shedFitted.set(root, width);
+                if (moved && shedColumns(root))
+                    shedding = true;
+            });
+        }
+    }
+
+    function queueFrame() {
+        if (shedFrame)
             return;
-        shedQueued = true;
+        shedFrame = true;
         requestAnimationFrame(fitTables);
     }
 
-    new MutationObserver(queueFit).observe(document.documentElement, { childList: true, subtree: true });
-    window.addEventListener("resize", queueFit);
+    function queueFit(root) {
+        shedQueued.add(root);
+        queueFrame();
+    }
+
+    // What a press writes inside a cell, none of it able to move a column: the vendor's ripple
+    // (an element appended to the control, re-classed and removed) and the empty anchor a popover
+    // such as a row's menu is placed from. A menu's opening otherwise only changes aria-*
+    // attributes, which are not watched.
+    // A comment draws no box, so it cannot move a column; a text node does and can.
+    function shedInert(node) {
+        return node.nodeType === Node.COMMENT_NODE
+            || (node.nodeType === 1
+                && (node.classList.contains("mud-ripple-effect") || node.classList.contains("mud-popover-cascading-value")));
+    }
+
+    function shedMoves(record) {
+        if (record.type === "attributes")
+            return !shedInert(record.target);
+        return Array.prototype.some.call(record.addedNodes, function (node) { return !shedInert(node); })
+            || Array.prototype.some.call(record.removedNodes, function (node) { return !shedInert(node); });
+    }
+
+    // A table is fitted when its own rows or a cell's content change, its editing state, its
+    // scroller's width or the window's, never for a press or a comment (shedInert) nor a node added elsewhere
+    // (a popover, a tooltip): the document is watched only to find the tables that appear after
+    // the page loaded.
+    //
+    // The width is read off a gauge, a box of no height beside the scroller, and fitted inside the
+    // ResizeObserver's callback so it lands in the frame that paints that width. Never off the
+    // scroller itself: shedding a column re-wraps the rows and so resizes the scroller within its
+    // own callback.
+    //
+    // A box the callback resizes that is no deeper in the page than the gauge cannot be reported in
+    // the same frame, and the browser answers with its ResizeObserver loop error, whoever watches
+    // that box. A fit that re-wraps the rows changes the table's height, and with it an ancestor's
+    // scrollbar and the width of everything beside the table. So the callback fits a table HELD: its
+    // outer box is given the height it has (data-ns-held, ns-mud.css) before a column moves, and
+    // nothing outside it moves at any point of the fit. The hold precedes the first column because a
+    // scrollbar drawn during a fit can stay, where the rows re-wrapped beside it are tall enough to
+    // keep it. The next frame lets go before its layout (fitTables), where the move is reported as
+    // any other.
+    //
+    // The width letting go leaves is taken as fitted, never the one a fit guessed: a column the
+    // dropped scrollbar's few pixels would free stays hidden until the next width or content
+    // change, so a scrollbar that comes and goes cannot swing the table.
+    var shedGauges = new WeakMap();
+    var shedFitted = new WeakMap();
+    var shedHeld = [];
+
+    function gaugeWidth(root) {
+        var gauge = shedGauges.get(root);
+        return gauge ? gauge.getBoundingClientRect().width : 0;
+    }
+
+    // Exact to the fraction, which offsetHeight rounds away and a held box must keep to stay
+    // unmoved; under a transform (a dialog scaling in) the rect is not the laid out height.
+    function boxHeight(box) {
+        var height = box.getBoundingClientRect().height;
+        return Math.abs(height - box.offsetHeight) < 1 ? height : box.offsetHeight;
+    }
+
+    function releaseHeld() {
+        return shedHeld.splice(0).map(function (fit) {
+            fit.box.removeAttribute("data-ns-held");
+            fit.box.style.removeProperty("--ns-held");
+            shedObserver.observe(shedGauges.get(fit.root));
+            return fit.root;
+        });
+    }
+
+    function fitGauges(entries) {
+        var fits = [];
+        entries.forEach(function (entry) {
+            var root = entry.target.parentNode;
+            if (!root)
+                return;
+            var width = gaugeWidth(root);
+            if (width === shedFitted.get(root))
+                return;
+            shedFitted.set(root, width);
+            var scroller = root.querySelector(".mud-table-container");
+            if (!scroller || !root.querySelector("td.ns-col-whole, [data-ns-shed]"))
+                return;
+            var box = root.closest(".ns-table-loading-host") || root;
+            fits.push({ root: root, box: box, height: boxHeight(box), scrolls: scroller.scrollHeight > scroller.clientHeight });
+        });
+        if (!fits.length)
+            return;
+        fits.forEach(function (fit) {
+            shedObserver.unobserve(shedGauges.get(fit.root));
+            fit.box.style.setProperty("--ns-held", fit.height + "px");
+            fit.box.setAttribute("data-ns-held", fit.scrolls ? "scrolls" : "");
+            shedHeld.push(fit);
+        });
+        fits.forEach(function (fit) {
+            fitColumns(fit.root);
+            shedFitted.set(fit.root, gaugeWidth(fit.root));
+        });
+        queueFrame();
+    }
+
+    // One observer for every table: tables of one panel move the same scrollbar, so all that changed
+    // are held before the first is fitted.
+    var shedObserver = typeof ResizeObserver === "function" ? new ResizeObserver(fitGauges) : null;
+
+    function watchTable(root) {
+        if (shedWatched.has(root))
+            return;
+        if (!root.querySelector(".mud-table-container"))
+            return;
+        shedWatched.add(root);
+        if (shedObserver) {
+            var gauge = document.createElement("div");
+            gauge.className = "ns-table-gauge";
+            gauge.setAttribute("aria-hidden", "true");
+            gauge.style.cssText = "height:0;flex:none;margin:0;padding:0;border:0";
+            root.appendChild(gauge);
+            shedGauges.set(root, gauge);
+            shedObserver.observe(gauge);
+        }
+        new MutationObserver(function (records) {
+            if (records.some(shedMoves))
+                queueFit(root);
+        }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+        queueFit(root);
+    }
+
+    function findTables(node) {
+        if (node.nodeType !== 1)
+            return;
+        var root = node.closest(".ns-table");
+        if (root)
+            watchTable(root);
+        node.querySelectorAll(".ns-table").forEach(watchTable);
+    }
+
+    new MutationObserver(function (records) {
+        records.forEach(function (record) {
+            record.addedNodes.forEach(findTables);
+        });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+    findTables(document.documentElement);
+    window.addEventListener("resize", function () {
+        document.querySelectorAll(".ns-table").forEach(function (root) {
+            watchTable(root);
+            queueFit(root);
+        });
+    });
 
     // A text field's camera (NsTextField.Camera): the browser's own BarcodeDetector over the
     // rear camera, with no decoder of the house's behind it, so a browser without one is
@@ -2248,8 +2831,9 @@
         try {
             var formats = await readableFormats();
             if (formats.length === 0) {
-                scans.delete(id);
-                return "NotSupportedError";
+                var gone = scan.stopped;
+                scanEnd(id, scan);
+                return gone ? null : "NotSupportedError";
             }
             var detector = new window.BarcodeDetector({ formats: formats });
             scan.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
@@ -2263,7 +2847,7 @@
             await video.play();
         } catch (failure) {
             var closed = scan.stopped;
-            scanStop(id);
+            scanEnd(id, scan);
             return closed ? null : (failure && failure.name) || "Error";
         }
 
@@ -2275,8 +2859,9 @@
                     var codes = await detector.detect(video);
                     var hit = codes.find(function (code) { return code.rawValue; });
                     if (hit && !scan.stopped) {
-                        scanStop(id);
-                        reader.invokeMethodAsync("Read", hit.rawValue);
+                        scanEnd(id, scan);
+                        // A circuit or page already gone rejects the call, and nobody is left to tell.
+                        reader.invokeMethodAsync("Read", hit.rawValue).catch(function () { });
                         return;
                     }
                 }
@@ -2298,13 +2883,20 @@
 
     function scanStop(id) {
         var scan = scans.get(id);
-        if (!scan)
-            return;
+        if (scan)
+            scanEnd(id, scan);
+    }
+
+    // Ends this scan only: after a close and a reopen the id and the video belong to the newer
+    // scan, which a late failure of the older one must leave drawing and reading.
+    function scanEnd(id, scan) {
         scan.stopped = true;
         stopTracks(scan);
+        if (scans.get(id) !== scan)
+            return;
         scan.video.srcObject = null;
         scans.delete(id);
     }
 
-    window.nsapp = { appReady, onAppReady, scrollToFraction, scrollToId, fractionAt, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, lineEntries };
+    window.nsapp = { appReady, onAppReady, onBootFailed, canBoot, refuseBoot, onBootRefused, scrollToFraction, openTimeline, scrollToId, fractionAt, fractionAcross, fitMark, focusFirst, focusRefused, arrivalFocus, chords, device, recall, remember, download, lightOffer, pressOffer, canScan, scanStart, scanStop, confirmRow, placeOpenRow, lineEntries };
 })();

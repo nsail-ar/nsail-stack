@@ -15,5 +15,6 @@ public enum ExportFormat
     Number,
     Money,
     Date,
-    Percent
+    Percent,
+    DateTime
 }

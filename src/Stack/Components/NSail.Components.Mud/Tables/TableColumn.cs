@@ -101,7 +101,12 @@ public sealed record TableColumn
 
         var bare = Nullable.GetUnderlyingType(type) ?? type;
 
-        if (bare == typeof(DateTime) || bare == typeof(DateTimeOffset) || bare == typeof(DateOnly))
+        if (bare == typeof(DateTime) || bare == typeof(DateTimeOffset))
+        {
+            return ExportFormat.DateTime;
+        }
+
+        if (bare == typeof(DateOnly))
         {
             return ExportFormat.Date;
         }

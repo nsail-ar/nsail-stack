@@ -85,8 +85,8 @@ does (data-tenancy.md, Background jobs — a queue sets no culture either, and a
 invariant found no WhatsApp template in a language nobody has), applies a 30s timeout and emits a
 `nsail.deferred.work.completed` metric (tagged by kind and outcome), so a failure stays
 visible without a task panel. This is NOT `[Queue]`: it is in-process and not durable, so a
-crash between Enqueue and pickup loses the notice — accepted because the operation already
-persisted the fact that mattered. What must survive a crash is a `[Queue]` command instead
+crash or a host stop between Enqueue and pickup loses the notice — accepted because the operation
+already persisted the fact that mattered. What must survive a crash is a `[Queue]` command instead
 (see The durable queue); converting a notice to one is a decision per notice, not a default.
 
 **A notice about something THIS operation wrote enqueues through `AfterCommit`, not from inside
@@ -337,7 +337,9 @@ process over that database delivers it.
   `SingleDb` the cell's database with the tenant in the column, under `MultiDb` the tenant's
   own database. The drain is a per-tenant background job, so the sweep, the install's default
   language and the suspended-tenant skip are the ones
-  [data-tenancy.md](data-tenancy.md) already describes.
+  [data-tenancy.md](data-tenancy.md) already describes. `Background:JobsOff` stops the drain with
+  every other job, so a copied queue is not delivered twice, and a message sent on that install
+  waits in its row.
 - **The actor travels, the gate does not run twice.** The envelope carries the actor's own ids
   and never a credential, and the drain re-enters them, so what the handler writes names the
   person who asked. The delivery itself is ungated — the grants were answered at the send, and
@@ -403,7 +405,9 @@ Something happened and others react: `Mediator.Publish`. The past participle nam
 - A **UI event** ("a party was saved, refresh the list") lives in the **`*.Shared`** project —
   it never leaves the client process. Example: `PartySaved` in `NSail.Directory.Shared`.
   Pages and partials subscribe via `NsPartial.Subscribe<TMessage>(handler)` — it marshals to
-  the renderer and unsubscribes when the component unloads (backed by `NsComponent.Using`).
+  the renderer and unsubscribes when the component unloads (backed by `NsComponent.Using`). A
+  region that only re-reads on the event declares it in `NsLoad`'s `ReloadOn` instead
+  ([hosts.md](ui/hosts.md), *NsLoad*).
 - A **domain event** ("an appointment completed; the app decides whether that bills") lives in
   the **Sdk** — it crosses module boundaries inside the host, not the wire, so another kit or
   the app handles it referencing only the contract. Consumers declare an ordinary

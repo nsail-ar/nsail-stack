@@ -444,8 +444,9 @@
    hidden instead of scrolling sideways inside the container, which is what that hidden was
    written to leave it doing.
 
-   Scoped to the PAGED branch (ns-table-pages, NsTable.GetClasses) and not to every stacked
-   grid: in Scroll mode — Auto's answer on a real phone — that same container IS the surface the
+   Scoped to the grids that drew a PAGER (ns-table-pages, NsTable.GetClasses: a paged OnQuery
+   or a held list above 50 rows) and not to every stacked grid: in Scroll mode — Auto's answer
+   on a real phone — that same container IS the surface the
    vendor's scroll listener reads to ask for the next page (NsTable.StartScrollListener), and a
    grid whose box stops ending where the viewport does stops producing the scroll it listens to.
 
@@ -580,6 +581,21 @@
     display: none;
 }
 
+/* The outer box of a table whose columns ns.js is fitting (fitGauges), for the one frame it keeps
+   the height it had so nothing outside the table moves inside a ResizeObserver's callback. The
+   rows take the difference: a scrollbar of the container's own, drawn for that frame alone, would
+   take width from the row being fitted. A container that already scrolls ("scrolls") keeps its
+   scrollbar, whose width the row is fitted beside. */
+[data-ns-held] {
+    height: var(--ns-held) !important;
+    min-height: var(--ns-held) !important;
+    max-height: var(--ns-held) !important;
+}
+
+[data-ns-held=""] .mud-table-container {
+    overflow-y: hidden !important;
+}
+
 /* NsLink wraps a link it drives itself (a surface move, which replaces its history entry
    instead of pushing one) so it has an element to catch the click on — and a class the
    document listener that decides whether to prevent that click's default answers on (ns.js).
@@ -665,7 +681,9 @@
    one, held whether the kebab renders or not. The cell IS one toolbar (intentional-ui, grids:
    the page's fixed verbs ride in as Leading), so that reserve covers the whole cell
    rather than a fragment of it sitting between two hand-written icons — which is what the
-   hole a fragment leaves.
+   hole a fragment leaves. A row that words its acts (the toolbar's Breakpoint) is wider than
+   that reserve while the words show: the reserve is then a floor, and the column is as wide
+   as its widest row's words, the door and the kebab (the worded rule below).
 
    width:1% is the shrink-to-fit idiom for an auto-layout table: the cell asks for nothing
    past its content and the data columns take the rest. The strip packs to the column's
@@ -690,6 +708,33 @@
 .ns-table .ns-actions .ns-action-toolbar {
     min-width: calc(var(--ns-action-slots, 4) * var(--ns-action-slot) - 0.25rem);
     justify-content: flex-end;
+}
+
+/* A worded row reads each word whole. The house's label gives way to an ellipsis wherever its
+   box is narrower than the word, and a width:1% cell is exactly that box, so the word was cut
+   to its first letters and never asked the column for its room. Here the label and the boxes
+   around it ask for the whole word, the table hands the column the widest row's, and every
+   row's door and kebab still close on the same trailing x. What shrinks to fit is the data
+   columns, never the act. The toolbar does not wrap: a worded link is an anchor, and its word
+   would otherwise break before its neighbours'.
+
+   Only the drawn word asks: an act whose Breakpoint the container is narrower than hides its
+   label (.d-c-none) and is its glyph again, so the cell falls back to the slot reserve above.
+   The door is never worded in this cell (NsActionToolbar). */
+.ns-table .ns-actions .ns-action-worded {
+    white-space: nowrap;
+}
+
+.ns-table .ns-actions .ns-action-worded .mud-button-root {
+    max-width: none;
+    flex-shrink: 0;
+}
+
+.ns-table .ns-actions .ns-action-worded .mud-button-label,
+.ns-table .ns-actions .ns-action-worded .ns-button-label {
+    min-width: auto;
+    max-width: none;
+    overflow: visible;
 }
 
 /* The actions column's own icon button (below) stands 1.875rem tall (3px padding either side
@@ -913,7 +958,7 @@
 
    The cell packs the strip to the trailing edge, and justify-content alone cannot get it
    there: NsActionToolbar renders even a single icon inside a span reserved for MaxVisible + 1
-   slots (--ns-action-slots, min-width below), so it holds its width across rows with
+   slots and its door (--ns-action-slots, min-width below), so it holds its width across rows with
    different counts. Left to its default packing (flex-start), that reserve sits BETWEEN the
    toolbar's visible icon and its neighbour in the actions cell (the row's own NsPageLink) — a
    hole that moves with the cluster whichever edge this rule packs it to. The toolbar packs its
@@ -2541,29 +2586,50 @@ div.mud-input-slot.mud-input-root::placeholder {
     }
 }
 
-/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds)
-   render as square icon tiles rather than stacked full-width rows. Each vendor still renders
-   one ordinary NsLink As="NsAs.Default" (icon + label) — nothing per vendor changes beyond
-   which string its Label carries (the bare provider name) — this class is what turns that
-   chromed button into a tile: mud-button-label's own display/align/justify already read
-   "inherit" from the button root (MudBlazor.css), so pointing the root's flex-direction at
-   column is enough to stack the icon above the label without a second component.
-   .ns-button-label is NsResponsive's own hook for the label span (Breakpoint="Always" on every
-   vendor's NsLink keeps it always rendered, never collapsed to the icon alone), which is what
-   the caption's own smaller size below is scoped to. */
-.ns-sign-in-providers .mud-button-root {
-    flex-direction: column;
-    gap: 4px;
-    width: 4.5rem;
-    height: 4.5rem;
-    min-width: 4.5rem;
-    padding: 8px 4px;
-    border-radius: 12px;
+/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds) are laid
+   out two to a row at equal widths; one alone, or an odd last, takes its whole row. Each vendor
+   renders one ordinary NsLink As="NsAs.Default" (icon + label): this class lays them out and
+   redraws the filled face as an outlined, flat, full-width button, icon beside name. A provider
+   may also draw a refusal text beside its link: whatever is not a button takes a whole row, and
+   only buttons are counted for the pairing. A command is the block's own child and a link's
+   button sits in the link's display:contents wrapper, so the wrapper is what is counted and
+   the button inside it is what takes the row. display and gap are !important because the
+   container is an NsStack, whose d-flex and gap-N the vendor writes with !important. */
+.ns-sign-in-providers {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px !important;
+    width: 100%;
+}
+
+.ns-sign-in-providers > :not(.mud-button-root) {
+    grid-column: 1 / -1;
+}
+
+.ns-sign-in-providers > :nth-last-child(
+    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+):nth-child(
+    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+),
+.ns-sign-in-providers > :nth-last-child(
+    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+):nth-child(
+    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
+) > .mud-button-root {
+    grid-column: 1 / -1;
+}
+
+.ns-sign-in-providers .mud-button-root.mud-button-filled {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 12px;
+    background-color: transparent;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    box-shadow: none;
 }
 
 .ns-sign-in-providers .mud-button-label {
-    flex-direction: inherit;
-    gap: 4px;
+    gap: 8px;
 }
 
 .ns-sign-in-providers .mud-button-icon-start {
@@ -2571,10 +2637,27 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 .ns-sign-in-providers .ns-button-label {
-    font-size: 0.6875rem;
-    line-height: 1.1;
-    white-space: nowrap;
     text-transform: none;
+}
+
+/* The sign-in page's «or continue with» line between its sign-in button and the providers: an
+   NsText wearing this class, its words centred on one line with a rule running out to each
+   edge. The rule is the providers' own outline colour and the words the muted rank, so the
+   line reads as part of the block it introduces. The sign-in page is its only wearer. */
+.ns-sign-in-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+}
+
+.ns-sign-in-divider::before,
+.ns-sign-in-divider::after {
+    content: "";
+    flex: 1 1 0;
+    border-top: 1px solid var(--mud-palette-lines-inputs);
 }
 
 /* The app's icon scale, in one place: NsIcon maps NsSize onto the vendor's three steps and
@@ -3855,6 +3938,383 @@ div.mud-input-slot.mud-input-root::placeholder {
     opacity: 0.8;
 }
 
+/* NsTimeline: rows of bars over days. The component writes grid lines counted in days and rows
+   and nothing else; how wide a day and how tall a row is lives here. The scroller is the
+   timeline's own on both axes: a range wider than its surface scrolls sideways inside it, and
+   rows taller than the room its surface has left scroll down inside it, so its dates and its
+   sideways scrollbar stay with the bars. The height is a ceiling: rows that fit are the box's
+   height. The one written here is the window's under the app bar, for a surface that does not
+   scroll of its own; ns.js (openTimeline) writes the surface's over it. Every row is the same
+   height, which is what lets the links' SVG count rows in its own viewBox.
+
+   What is pinned wins over what scrolls under it: links 1, bars, marks and the today line 2,
+   names 3, dates 4, the corner 5. */
+.ns-timeline-seat {
+    /* As a flex item it gives up width, never the timeline's height. */
+    min-inline-size: 0;
+}
+
+.ns-timeline {
+    --ns-timeline-label: 10rem;
+    --ns-timeline-day: 2rem;
+    --ns-timeline-row: 2rem;
+    --ns-timeline-scale: 1.5rem;
+    max-height: calc(100vh - var(--mud-appbar-height));
+    max-height: calc(100dvh - var(--mud-appbar-height));
+    overflow: auto;
+    /* A bar reached by keyboard is scrolled clear of the dates and the names. */
+    scroll-padding-block-start: calc(var(--ns-timeline-scale) * 2);
+    scroll-padding-inline-start: var(--ns-timeline-label);
+    background-color: var(--mud-palette-surface);
+    border-radius: var(--mud-default-borderradius);
+}
+
+/* Days take at least their width and share whatever the surface has beyond it. */
+.ns-timeline-grid {
+    display: grid;
+    grid-template-columns: var(--ns-timeline-label) repeat(var(--ns-timeline-days, 1), minmax(var(--ns-timeline-day), 1fr));
+    grid-template-rows: auto auto repeat(var(--ns-timeline-rows, 1), var(--ns-timeline-row));
+    width: max-content;
+    min-width: 100%;
+    position: relative;
+}
+
+/* The label column stays put while the days scroll under it. */
+.ns-timeline-corner,
+.ns-timeline-label {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 3;
+    background-color: var(--mud-palette-surface);
+    border-inline-end: 1px solid var(--mud-palette-table-lines);
+}
+
+.ns-timeline-corner {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    inset-block-start: 0;
+    z-index: 5;
+}
+
+/* The dates stay put while the rows scroll under them, painted so nothing reads through. */
+.ns-timeline-month,
+.ns-timeline-day {
+    position: sticky;
+    z-index: 4;
+    background-color: var(--mud-palette-surface);
+    font-size: 0.75rem;
+    line-height: var(--ns-timeline-scale);
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+    border-inline-start: 1px solid var(--mud-palette-table-lines);
+}
+
+.ns-timeline-month {
+    grid-row: 1;
+    inset-block-start: 0;
+    /* clip, never hidden: hidden makes the cell the scroller its own name would stick to. */
+    overflow: clip;
+}
+
+/* A month's name rides with the scroll until its last day pushes it out. */
+.ns-timeline-month > span {
+    position: sticky;
+    inset-inline-start: var(--ns-timeline-label);
+    padding-inline: 6px;
+}
+
+.ns-timeline-day {
+    grid-row: 2;
+    inset-block-start: var(--ns-timeline-scale);
+    text-align: center;
+    border-block-end: 1px solid var(--mud-palette-table-lines);
+}
+
+.ns-timeline-group {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    font-weight: 600;
+    background-color: var(--mud-palette-background-gray);
+    border-block-end: 1px solid var(--mud-palette-table-lines);
+}
+
+.ns-timeline-group > span {
+    position: sticky;
+    inset-inline-start: 0;
+    padding-inline: 6px;
+}
+
+.ns-timeline-label {
+    grid-column: 1;
+    padding-inline: 6px;
+    line-height: var(--ns-timeline-row);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ns-timeline-track {
+    grid-column: 2 / -1;
+    border-block-end: 1px solid var(--mud-palette-table-lines);
+}
+
+/* A bar fills its days inside a margin of its row; a native button keeps the same box. */
+.ns-timeline-bar {
+    align-self: center;
+    block-size: 60%;
+    margin-inline: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--mud-default-borderradius);
+    background-color: var(--ns-timeline-color, var(--mud-palette-primary));
+    font: inherit;
+    z-index: 2;
+}
+
+.ns-timeline-cut-start {
+    margin-inline-start: 0;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+}
+
+.ns-timeline-cut-end {
+    margin-inline-end: 0;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+}
+
+/* A mark is a diamond on its day's middle. */
+.ns-timeline-mark {
+    align-self: center;
+    justify-self: center;
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+    padding: 0;
+    border: 0;
+    transform: rotate(45deg);
+    background-color: var(--ns-timeline-color, var(--mud-palette-primary));
+    z-index: 2;
+}
+
+.ns-timeline-movable {
+    cursor: grab;
+}
+
+/* Under the bars, and blind to the pointer, so a drop lands on the row beneath. */
+.ns-timeline-links {
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.ns-timeline-link {
+    fill: none;
+    stroke: var(--mud-palette-text-secondary);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+}
+
+.ns-timeline-link-dashed {
+    stroke-dasharray: 4 3;
+}
+
+/* The today line down the middle of its day, from under the scale to the last row. */
+.ns-timeline-now {
+    grid-row: 3 / -1;
+    justify-self: center;
+    inline-size: 0;
+    border-inline-start: 2px solid var(--mud-palette-error);
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* NsMonthGrid: seven columns of days under the names of the weekdays. The columns share the
+   width and never ask for more, so nothing here scrolls sideways. The grid is its own query
+   container, as NsTimeGrid is: what decides whether a day has room for its entries' texts is the
+   grid's width, not the window's. */
+.ns-month {
+    container-type: inline-size;
+    /* Holds the spoken names, out of flow, inside whatever scrolls the grid. */
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border: 1px solid var(--mud-palette-table-lines);
+    border-radius: var(--mud-default-borderradius);
+    background-color: var(--mud-palette-surface);
+}
+
+.ns-month-weekday {
+    min-inline-size: 0;
+    overflow: hidden;
+    padding-inline: 4px;
+    font-size: 0.75rem;
+    line-height: 2rem;
+    color: var(--mud-palette-text-secondary);
+    text-align: center;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A day never clips: the focus ring of what it holds is drawn past its edge. */
+.ns-month-day {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+    /* A day at three entries and its count of the rest, so the weeks stand alike. */
+    min-block-size: 8.75rem;
+    padding: 2px;
+    border-block-start: 1px solid var(--mud-palette-table-lines);
+}
+
+.ns-month-day:not(:nth-child(7n + 1)) {
+    border-inline-start: 1px solid var(--mud-palette-table-lines);
+}
+
+/* The frame's corners, on the days that paint a ground of their own. */
+.ns-month-day:last-child {
+    border-end-end-radius: inherit;
+}
+
+.ns-month-day:nth-last-child(7) {
+    border-end-start-radius: inherit;
+}
+
+.ns-month-outside {
+    background-color: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
+}
+
+.ns-month-outside .ns-month-number {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* A wash and not a fill, after the muted ground so a qualified day wears it there too. */
+.ns-month-tinted {
+    background-color: color-mix(in srgb, var(--ns-month-tint, transparent) 10%, transparent);
+}
+
+/* One box whether it is a native button or not. */
+.ns-month-head,
+.ns-month-item,
+.ns-month-more {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    margin: 0;
+    border: 0;
+    border-radius: var(--mud-default-borderradius);
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+}
+
+.ns-month-head {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 0;
+}
+
+.ns-month-number {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    min-inline-size: 1.75rem;
+    block-size: 1.75rem;
+    font-size: 0.875rem;
+    line-height: 1.75rem;
+    text-align: center;
+}
+
+/* Today is a ring and a weight, so it is told without its color. */
+.ns-month-today .ns-month-number {
+    border: 2px solid var(--mud-palette-primary);
+    border-radius: 50%;
+    font-weight: 700;
+    line-height: calc(1.75rem - 4px);
+}
+
+.ns-month-tint-label {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow: hidden;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ns-month-count {
+    display: none;
+}
+
+/* A block and not the flex box the vendor makes of a button, which centers a long text and cuts
+   its beginning instead of ending it in an ellipsis. */
+.ns-month-item,
+.ns-month-more {
+    display: block;
+    overflow: hidden;
+    padding-inline: 4px;
+    font-size: 0.75rem;
+    line-height: 1.5rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ns-month-item {
+    border-inline-start: 3px solid var(--ns-month-color, var(--mud-palette-primary));
+    background-color: color-mix(in srgb, var(--ns-month-color, var(--mud-palette-primary)) 18%, transparent);
+}
+
+.ns-month-more {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* A day's full name and count, for a screen reader alone. */
+.ns-month-spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Too narrow for seven columns of text: each day gives its entries' texts up for their count,
+   and its head takes the whole day, so a finger presses the day anywhere. */
+@container (max-width: 599.98px) {
+    .ns-month-day {
+        min-block-size: 4.5rem;
+    }
+
+    .ns-month-item,
+    .ns-month-more {
+        display: none;
+    }
+
+    .ns-month-head {
+        flex: 1 1 auto;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0;
+    }
+
+    .ns-month-count {
+        display: block;
+        padding-inline: 6px;
+        border-radius: 999px;
+        background-color: var(--mud-palette-action-default-hover);
+        font-size: 0.75rem;
+        line-height: 1.25rem;
+    }
+}
+
 /* A place's color shown beside its name — legends and management lists alike, never color
    alone (agenda blocks carry the same rule through their own leading-edge accent above). */
 .ns-place-swatch {
@@ -4083,8 +4543,8 @@ div.mud-input-slot.mud-input-root::placeholder {
    active paint moves. The press the vendor was covering is the ripple, which reads the class
    it is given: a refused face declares none (NsButton, NsLink, NsSubmit, NsClose).
 
-   A boxed face with a label span is a trigger whether or not it declared a word (ns.js's
-   WHISPER_SELECTOR): a tracked form's submit with no Label arrives refused, and its cut word
+   A boxed face with a label span is a trigger whether or not it declared a word (ns.js,
+   whispers): a tracked form's submit with no Label arrives refused, and its cut word
    is still the bubble's. */
 .mud-button-root:has(> .mud-button-label > .ns-button-label):disabled,
 [data-ns-whisper]:disabled,

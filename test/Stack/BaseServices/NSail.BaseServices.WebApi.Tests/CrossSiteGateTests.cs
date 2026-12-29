@@ -35,6 +35,7 @@ public sealed class CrossSiteGateTests : IAsyncLifetime
 
         builder.WebHost.UseTestServer();
         builder.Configuration["Security:TrustedProxies:0"] = "10.0.0.1";
+        builder.Configuration["Security:KeyRingCertificate"] = KeyRingCertificates.Shared;
         builder.AddBaseWebApi();
 
         builder.Services

@@ -21,13 +21,16 @@ public interface IBuilder
     // A checkout's work since base, its uncommitted work included, as the gate builds and tests it:
     // the gate's two solution filters written into the checkout, the solution itself to build when
     // nothing narrower can be proven, and a third over the affected integration test projects, which
-    // the builder runs before it pushes. A lane's builder asks it through the `affected` shim.
-    Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default);
+    // the builder runs before it pushes; and, given the suites a PR's gate would select by, a file of what
+    // its selected run would run of each browser suite. A lane's builder asks it through the `affected` shim.
+    Task<Api.AffectedWork> Work(string dir, string baseSha, CancellationToken ct = default, GateSuites? suites = null);
 
     // Restore, build what the change affects, test the affected test projects, and as the repository's
     // Build asks, its affected integration projects and the browser suites' classes the change can
-    // break (BuildOptions.GateIntegration, GateSuiteMinutes); as runAs when it is set.
-    Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null);
+    // break under one budget (BuildOptions.GateIntegration, GateMinutes); as runAs when it is set. With
+    // a selected run to make, `owed` is asked first with what it will run, once the build and unit tests
+    // are green: false ends the gate there, green.
+    Task<ShellResult> Gate(string dir, string? baseSha, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null, GateSuites? suites = null, Func<IReadOnlyList<SelectedPiece>, Task<bool>>? owed = null);
 
     // Every integration test project of the repository (BuildOptions.Integration) built and run, its
     // tests narrowed by the filter: the suite a gate leaves out.
@@ -35,6 +38,13 @@ public interface IBuilder
 
     // One test project (a browser suite) built and run, its tests narrowed by the filter.
     Task<ShellResult> Suite(string dir, string project, string? filter, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);
+
+    // The repository's guard test projects (BuildOptions.Guards) built and run in a checkout as it stands:
+    // what a builder's commits are judged by before they are pushed. A builder that runs none tests nothing.
+    Task<GuardRun> Guards(string dir, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null)
+    {
+        return Task.FromResult(new GuardRun(new ShellResult(2, "This builder runs no guards.", TimedOut: false), Tested: false));
+    }
 
     // One host project published at a version into the output folder: what a release's image is built from.
     Task<ShellResult> Publish(string dir, string project, string version, string output, IDictionary<string, string> env, TimeSpan timeout, TextWriter log, CancellationToken ct = default, string? runAs = null);

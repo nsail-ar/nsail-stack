@@ -13,7 +13,7 @@ namespace NSail.Harness.GitHub;
 public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options, StoryNames names, string token) : IRepository
 {
     const string PrsQuery = """
-        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName headRefOid baseRefName isDraft mergeable updatedAt headRepository{nameWithOwner} author{login}}}}}
+        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName headRefOid baseRefName isDraft mergeable createdAt updatedAt headRepository{nameWithOwner} author{login}}}}}
         """;
 
     const string StatusesQuery = """
@@ -25,7 +25,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         """;
 
     const string MergedQuery = """
-        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC},after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName mergedAt updatedAt mergeCommit{oid} headRepository{nameWithOwner} author{login}}}}}
+        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC},after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName baseRefName mergedAt updatedAt mergeCommit{oid} headRepository{nameWithOwner} author{login}}}}}
         """;
 
     readonly string repo = options.Name;
@@ -34,7 +34,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     public string Name => repo;
     public string DefaultBranch => options.DefaultBranch;
 
-    public string CloneUrl => $"https://github.com/{repo}.git";
+    public string CloneUrl { get; init; } = $"https://github.com/{options.Name}.git";
 
     // gh, with the token in the lane's GH_TOKEN.
     public string? CredentialHelper => "!gh auth git-credential";
@@ -76,7 +76,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
                 pr.GetProperty("headRefName").GetString() ?? "", sha, ci, repo, pr.GetProperty("updatedAt").GetString() ?? "",
                 ci == CiState.Green ? GreenAtOf(shaRuns) : null,
                 NestedString(pr, "headRepository", "nameWithOwner"), NestedString(pr, "author", "login"),
-                pr.TryGetProperty("baseRefName", out var b) ? b.GetString() ?? "" : "");
+                pr.TryGetProperty("baseRefName", out var b) ? b.GetString() ?? "" : "",
+                pr.TryGetProperty("createdAt", out var c) && c.ValueKind == JsonValueKind.String ? c.GetDateTimeOffset() : null);
         }).ToList();
     }
 
@@ -161,7 +162,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             return;
         }
         var sha = pr.GetProperty("mergeCommit").ValueKind == JsonValueKind.Object ? pr.GetProperty("mergeCommit").GetProperty("oid").GetString() : null;
-        _merged[number] = (new PrRef(number, title, head, pr.GetProperty("mergedAt").GetDateTimeOffset(), repo, sha), story);
+        _merged[number] = (new PrRef(number, title, head, pr.GetProperty("mergedAt").GetDateTimeOffset(), repo, sha,
+            pr.TryGetProperty("baseRefName", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : ""), story);
     }
 
     // The planner's own rule (SnapshotReader.IsCrews) over the REST shape.
@@ -187,7 +189,11 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             pr.TryGetProperty("mergeable_state", out var ms) && ms.GetString() == "dirty",
             pr.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : "",
             head.TryGetProperty("repo", out var hr) && hr.ValueKind == JsonValueKind.Object ? hr.GetProperty("full_name").GetString() ?? "" : "",
-            pr.TryGetProperty("base", out var bs) && bs.ValueKind == JsonValueKind.Object ? bs.GetProperty("ref").GetString() ?? "" : "");
+            pr.TryGetProperty("base", out var bs) && bs.ValueKind == JsonValueKind.Object ? bs.GetProperty("ref").GetString() ?? "" : "")
+        {
+            Merged = pr.TryGetProperty("merged", out var merged) && merged.ValueKind == JsonValueKind.True,
+            Author = NestedString(pr, "user", "login"),
+        };
     }
 
     public async Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -207,7 +213,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         return all.OrderBy(b => b.At).ToList();
     }
 
-    static string LoginOf(JsonElement e)
+    // A deleted account's comment has no user: an empty login, which no list of trusted ones holds.
+    internal static string LoginOf(JsonElement e)
     {
         return e.TryGetProperty("user", out var u) && u.ValueKind == JsonValueKind.Object && u.TryGetProperty("login", out var l) ? l.GetString() ?? "" : "";
     }
@@ -245,14 +252,23 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
 
     // gh is the credential with the harness's own token; the empty helper first resets the list, so no
     // machine-wide helper (a window waiting for a click) is asked. The lease names its expected head
-    // outright: the remote-tracking refs live in a clone other slots fetch into.
+    // outright: the remote-tracking refs live in a clone other slots fetch into. The push names the
+    // remote by its address: `origin` resolves in a config a seat in any slot of the clone can write.
     public async Task Push(string workDir, string branch, string? startedAt, CancellationToken ct = default)
     {
-        var env = new Dictionary<string, string> { ["GH_TOKEN"] = token, ["GIT_TERMINAL_PROMPT"] = "0" };
+        // What the push reads from git's output is git's own words: under another locale a refusal is said in its language.
+        var env = new Dictionary<string, string> { ["GH_TOKEN"] = token, ["GIT_TERMINAL_PROMPT"] = "0", ["LC_ALL"] = "C" };
         var result = await Lanes.Shell.Run("git", ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push",
-            $"--force-with-lease=refs/heads/{branch}:{startedAt}", "origin", $"HEAD:refs/heads/{branch}"],
+            $"--force-with-lease=refs/heads/{branch}:{startedAt}", CloneUrl, $"HEAD:refs/heads/{branch}"],
             workDir, env, TimeSpan.FromMinutes(10), ct: ct);
-        if (result.ExitCode != 0) throw new InvalidOperationException($"push to {branch} refused: {result.Output.Trim()}");
+        if (result.ExitCode == 0) return;
+        var said = result.Output.Trim();
+        // A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook). With none,
+        // the push did not get that far: a name that did not resolve, a connection lost, a 5xx, a credential not taken.
+        if (said.Contains("[rejected]", StringComparison.Ordinal) || said.Contains("[remote rejected]", StringComparison.Ordinal)) throw new InvalidOperationException($"push to {branch} refused: {said}");
+        throw result.TimedOut
+            ? new ProviderTimeoutException($"push to {branch} timed out", new TimeoutException(said))
+            : new ProviderTransportException($"push to {branch} did not reach the remote: {said}", new IOException(said));
     }
 
     public async Task Merge(int pr, string sha, CancellationToken ct = default)
@@ -263,12 +279,12 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         var head = read.HeadRef;
         var ownHead = string.Equals(read.HeadRepo, repo, StringComparison.OrdinalIgnoreCase);
         var merged = await gh.Send(HttpMethod.Put, $"repos/{repo}/pulls/{pr}/merge", new { merge_method = "squash", sha }, ct);
-        // A release branch outlives its merge-back: its cut and its later fixes still use it.
+        // A release branch outlives a PR a hand opened from it: its cut and its later fixes still use it.
         if (!ownHead || Jobs.ReleaseJob.IsBranch(head)) return;
         // The provider's list shows a merge a moment late: this harness's own is known at once.
         if (names.StoryOf(read.Title, head) is { } story && merged.ValueKind == JsonValueKind.Object && merged.TryGetProperty("sha", out var commit) && commit.ValueKind == JsonValueKind.String)
         {
-            _merged[pr] = (new PrRef(pr, read.Title, head, DateTimeOffset.UtcNow, repo, commit.GetString()), story);
+            _merged[pr] = (new PrRef(pr, read.Title, head, DateTimeOffset.UtcNow, repo, commit.GetString(), read.Base), story);
         }
         try
         {
@@ -286,7 +302,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
 
     public async Task<Merge?> MergeOf(int story, CancellationToken ct = default)
     {
-        var newest = (await Merged(ct)).Where(m => m.Story == story).Select(m => m.Pr).MaxBy(pr => pr.MergedAt);
+        // A PR merged into any other branch put nothing on the default one.
+        var newest = (await Merged(ct)).Where(m => m.Story == story && m.Pr.OntoDefault(options.DefaultBranch)).Select(m => m.Pr).MaxBy(pr => pr.MergedAt);
         return newest is { MergeSha: { } sha, MergedAt: { } at } ? new Merge(sha, at) : null;
     }
 

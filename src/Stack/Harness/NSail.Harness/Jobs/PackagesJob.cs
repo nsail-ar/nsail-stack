@@ -30,10 +30,12 @@ public sealed class PackagesJob(WorkItem item, JobContext ctx) : IJob
         }
 
         string said;
+        bool failed;
         if (ctx.Options.Packages.ResolveToken() is null)
         {
             log.LogWarning("Harness:Packages resolves no token: no container package is pruned");
             said = "no token: nothing pruned";
+            failed = true;
         }
         else
         {
@@ -46,11 +48,13 @@ public sealed class PackagesJob(WorkItem item, JobContext ctx) : IJob
             }
             PackagePrune.Summarize(log, tally, w.DryRun);
             said = $"{tally.Packages} package(s), {tally.Kept} kept, {tally.Deleted} {(w.DryRun ? "would be deleted" : "deleted")}, {tally.Failed} failed";
+            failed = tally.Failed > 0;
         }
 
-        // Marked whatever it found: a firing is pruned once, and what failed waits for the next.
+        // Marked whatever it found: a firing is pruned once, and what failed waits for the next. The job
+        // still ends failed when a package did or there was no token, so its record says so.
         var head = await ctx.Repo.Head(ctx.Repo.DefaultBranch, ct);
         await ctx.Repo.SetStatus(head, context, "success", $"packages pruned by {ctx.Options.Machine}", ct);
-        return new JobOutcome(said);
+        return new JobOutcome(said, Failed: failed);
     }
 }

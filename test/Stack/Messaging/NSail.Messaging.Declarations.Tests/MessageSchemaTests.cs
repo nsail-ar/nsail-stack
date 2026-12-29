@@ -47,6 +47,12 @@ public class MessageSchemaTests
             }
 
             var name = JsonOptions.Wire.PropertyNamingPolicy?.ConvertName(member.Name) ?? member.Name;
+            // Any JSON value: its schema is `true`, no object.
+            if ((Nullable.GetUnderlyingType(member.PropertyType) ?? member.PropertyType) == typeof(JsonElement) && properties[name]?.GetValueKind() == JsonValueKind.True)
+            {
+                continue;
+            }
+
             if (properties[name] is not JsonObject node)
             {
                 wrong.Add($"{type.FullName}.{member.Name} is absent from its schema");

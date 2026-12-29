@@ -3,5 +3,6 @@
 
 namespace NSail.Harness.Planning;
 
-// A red fix ready to be cut: the reader already checked every condition the cut needs.
-public sealed record ReleaseCandidate(int Story, string Workflow, string Sha);
+// An open red the product's next release job takes from where it stands: the reader already checked that
+// nothing holds it. Sha is its fix on the default branch, null while there is none.
+public sealed record ReleaseCandidate(int Story, string Workflow, string? Sha);

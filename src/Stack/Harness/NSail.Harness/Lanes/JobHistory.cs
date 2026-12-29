@@ -15,6 +15,8 @@ public sealed class JobHistory
     // before Ops accepts it is lost to the fleet's record.
     public static readonly TimeSpan Keep = TimeSpan.FromDays(7);
 
+    static readonly string?[] NotTheStorys = [HarnessLoop.ProviderResult, HarnessLoop.StoppedResult, HarnessLoop.SharedResult, HarnessLoop.MachineResult, "quiet"];
+
     readonly string _path;
     readonly Lock _gate = new();
     readonly List<JobRecord> _jobs;
@@ -57,12 +59,14 @@ public sealed class JobHistory
     }
 
     // How many jobs of a holder (JobContext.HolderOf: a kind of work over a story) ran an agent
-    // since then.
+    // since then and ended as the story's own try: one the provider, the quota wall, the host's stop, a
+    // lost lock, the harness's pause or the machine ended is not the story's. A record with no result
+    // (written before the harness kept it) counts.
     public int Seated(string holder, DateTimeOffset since)
     {
         lock (_gate)
         {
-            return _jobs.Count(j => j.Seated && j.Started > since && j.Id.EndsWith($"-{holder}", StringComparison.Ordinal));
+            return _jobs.Count(j => j.Seated && !NotTheStorys.Contains(j.Result) && j.Started > since && j.Id.EndsWith($"-{holder}", StringComparison.Ordinal));
         }
     }
 

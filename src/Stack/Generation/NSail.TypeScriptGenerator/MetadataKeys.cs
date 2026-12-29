@@ -25,11 +25,7 @@ sealed class MetadataKeys : MetadataProvider
 
     public string KeyFor(INamedTypeSymbol type, string? member = null)
     {
-        var metadata = Get(type);
-        var name = metadata.Object ?? type.Name;
-        var key = metadata.Area is null ? name : $"{metadata.Area}.{name}";
-
-        return member is null ? key : $"{key}.{member}";
+        return Compose(Get(type), type.Name, member);
     }
 
     (string[] Left, string[] Right) Template(IAssemblySymbol assembly)

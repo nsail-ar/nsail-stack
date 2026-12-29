@@ -9,14 +9,18 @@ public sealed class HarnessOptions
 {
     public const string Section = "Harness";
 
+    [MachineOwn("where it stands on its machine")]
     public HarnessMode Mode { get; set; } = HarnessMode.Debug;
+    [MachineOwn("where it stands on its machine")]
     public string Machine { get; set; } = Environment.MachineName.ToLowerInvariant();
 
     // Where the stories live: one board per harness. Two boards are two harnesses.
+    [MachineOwn("where its stories live")]
     public BoardOptions Board { get; set; } = new();
 
     // Where the code lives. The one without a Label is the default: a story is built there unless its
     // only area label routes it elsewhere, and its main is what the gate judges and a release cuts.
+    [MachineOwn("where it reads, writes, publishes or sends")]
     public List<RepositoryOptions> Repositories { get; set; } = [];
 
     // The workers, by name (WorkerOptions): what the harness takes, in their Priority. A machine's
@@ -24,6 +28,7 @@ public sealed class HarnessOptions
     public Dictionary<string, WorkerOptions> Workers { get; set; } = [];
 
     // The seats an agent worker names: how it signs, its model, its prompt.
+    [MachineOwn("what it runs, and how")]
     public Dictionary<string, AgentOptions> Seats { get; set; } = [];
 
     // Conditions a worker's When brings by name (`"Use": ["cpu-free"]`).
@@ -32,27 +37,40 @@ public sealed class HarnessOptions
     // Variables every lane sees beside the harness's own; a worker adds its own (WorkerOptions.Variables).
     // A value is literal or a reference: `${vars:NAME}` (the default repository's variable),
     // `${env:NAME}` (this process's environment), `${file:PATH}` (a file's text).
+    [MachineOwn("what it runs, and how")]
     public Dictionary<string, string> Variables { get; set; } = [];
 
     // Where a Release worker with an Image pushes it (RegistryOptions).
+    [MachineOwn("where it reads, writes, publishes or sends")]
     public RegistryOptions Registry { get; set; } = new();
 
     // The token a Packages worker prunes with (ContainerPackagesOptions).
+    [MachineOwn("where it reads, writes, publishes or sends")]
     public ContainerPackagesOptions Packages { get; set; } = new();
 
+    // The read-only Cloudflare token the read door's `cloudflare` calls go out with (CloudflareOptions).
+    [MachineOwn("where it reads, writes, publishes or sends")]
+    public CloudflareOptions Cloudflare { get; set; } = new();
+
     // The relay the harness sends its own mail through: a Standup worker's (MailOptions).
+    [MachineOwn("where it reads, writes, publishes or sends")]
     public MailOptions Mail { get; set; } = new();
 
     // A person by their login on the board, as the harness's own mail names them (a Standup's holds).
+    [MachineOwn("who or what it trusts or answers to")]
     public Dictionary<string, string> People { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     // Run in a fresh checkout before a seat starts there (a doctrine checkout, a tool restore).
+    [MachineOwn("what it runs, and how")]
     public List<CommandOptions> Prepare { get; set; } = [];
 
     // What this machine runs at once, per resource; a worker's Max caps its own jobs below them, and
     // its memory may hold fewer builds than Builds (PressureOptions.Turns).
+    [FromOps(0, FromOpsAttribute.Count)]
     public int Agents { get; set; } = 5;
+    [FromOps(1, FromOpsAttribute.Count)]
     public int Builds { get; set; } = 3;
+    [FromOps(0, FromOpsAttribute.Count)]
     public int Browsers { get; set; } = 1;
 
     // The slots a workspace keeps: every lane that may run at once.
@@ -60,6 +78,7 @@ public sealed class HarnessOptions
 
     // The MSBuild nodes (and test hosts at once) one build may start: the turns bound how many
     // builds run, this how wide each one runs.
+    [FromOps(1, FromOpsAttribute.Count)]
     public int BuildNodes { get; set; } = 4;
 
     // The kernel's pressure (/proc/pressure) and the memory available (/proc/meminfo) at which the
@@ -69,91 +88,136 @@ public sealed class HarnessOptions
 
     // With every lane idle and nothing to take, the board is read again this often;
     // with lanes busy, a finished lane is what wakes the next read, and this is the floor.
+    [FromOps(1, FromOpsAttribute.YearOfSeconds)]
     public int IdlePollSeconds { get; set; } = 30;
+    [FromOps(1, FromOpsAttribute.YearOfSeconds)]
     public int BusyFloorSeconds { get; set; } = 300;
 
     // Whether new stories leave the queue (p1, epic, rest); false only finishes what is started.
+    [FromOps]
     public bool TakeNew { get; set; } = true;
 
     // Stories under way at once before a new one starts (Planner's WipLimit). None unless set: the
     // count is the whole board's, every machine's stories in it, so a number sized for one machine
     // holds all the others.
+    [FromOps(0, FromOpsAttribute.Count)]
     public int WipLimit { get; set; }
 
     // A story In-Progress a keeper with no open PR (`Pr: none`) would move must have been quiet this
     // long (Planner's OrphanGrace): a job's ending and its PR's opening land inside it.
+    [FromOps(0, FromOpsAttribute.YearOfMinutes)]
     public int OrphanGraceMinutes { get; set; } = 10;
 
     // The longest a QA doubt holds its story for the horizon its report names (QaJob.Doubted): a
     // provider's review of up to a day, said a while after it was sent, fits.
+    [FromOps(0, FromOpsAttribute.YearOfHours)]
     public int DoubtHoldHours { get; set; } = 30;
 
     // Drivers a story's label may ask for (`{driver}` or `{driver}:{model}`) that this machine cannot run: they hold it.
+    [MachineOwn("what it runs, and how")]
     public List<string> UnrunnableDrivers { get; set; } = [];
 
     // Slots, logs and state live here; a fast disk, excluded from antivirus scanning.
+    [MachineOwn("where it stands on its machine")]
     public string WorkRoot { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "harness");
 
     // Days a log under WorkRoot is kept, a job's or the harness's own.
+    [FromOps(1, FromOpsAttribute.YearOfDays)]
     public int LogDays { get; set; } = 14;
 
     // The interpreters a command's file runs under, by its extension (.sh, .ps1).
+    [MachineOwn("what it runs, and how")]
     public string Bash { get; set; } = OperatingSystem.IsWindows() ? @"C:\Program Files\Git\bin\bash.exe" : "bash";
+    [MachineOwn("what it runs, and how")]
     public string PowerShell { get; set; } = "pwsh";
 
     // The identity of the commits the harness itself makes (the gate's merge with main).
+    [MachineOwn("what it writes on the board and in commits")]
     public string CommitName { get; set; } = "Harness";
+    [MachineOwn("what it writes on the board and in commits")]
     public string CommitEmail { get; set; } = "harness@localhost";
 
     // A Linux account a step that runs a PR's or a branch's code (a Gate, main Gate or Release step)
     // starts as, through `sudo -n -H -u`, so that code reads none of the harness user's files or
     // environment; unset, it runs as the harness user. The Harness README says what the account needs.
+    [MachineOwn("what it runs, and how")]
     public string? RunCodeAs { get; set; }
 
     // Where a lane reaches this harness (its build-turn door); its own listen address by default.
+    [MachineOwn("where it reads, writes, publishes or sends")]
     public string PublicUrl { get; set; } = "http://127.0.0.1:6190";
 
     // The products a QA walk is walked on (ProductOptions).
+    [MachineOwn("what it writes on the board and in commits")]
     public Dictionary<string, ProductOptions> Products { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     // The labels a story the harness files for a red main or a red suite is born with (the planner
     // already puts it first by its title); a red suite's also wears the area of the Products entry of
     // its name. Lists start empty: configuration appends to a default.
+    [MachineOwn("what it writes on the board and in commits")]
     public List<string> RedLabels { get; set; } = [];
+
+    // The labels a story the harness files about itself is born with: the analyst's verb taken a second
+    // time by the same cause within a week (Jobs.Verbs).
+    [MachineOwn("what it writes on the board and in commits")]
+    public List<string> HarnessLabels { get; set; } = [];
+
+    // Prefixes under which an analysis may set a label the board knows (`size:`), beside the areas, the
+    // repositories' labels, its driver's and `no-walk` (AnalyzeJob.KnownLabels). None unless set.
+    [MachineOwn("what it writes on the board and in commits")]
+    public List<string> AnalysisLabelPrefixes { get; set; } = [];
 
     // Paths a builder's commits may not touch: CI runs them with the repository's secrets before any
     // review. Globs (`*` within a folder, `**` across); AllowProtectedPaths lifts the screen, the
     // Labels.AllowProtected label lifts it for one story and releases the hold the screen set on it.
+    [MachineOwn("who or what it trusts or answers to")]
     public List<string> ProtectedPaths { get; set; } = [".github/workflows/**"];
+    [MachineOwn("who or what it trusts or answers to")]
     public bool AllowProtectedPaths { get; set; }
 
     // The marker a reviewer's verdict carries on a PR (`<marker>:<clean|findings>:<sha>`). Another
     // repository's own reviewer writes the same one.
+    [MachineOwn("who or what it trusts or answers to")]
     public string ReviewMarker { get; set; } = "harness:review";
 
     // Who may drive this harness (ControlOptions).
+    [MachineOwn("who or what it trusts or answers to")]
     public ControlOptions Control { get; set; } = new();
 
     // The logins whose gate and review markers on a PR count beside this harness's own: every
     // harness of the fleet, so one reads another's verdicts. The same list on every harness.
+    [MachineOwn("who or what it trusts or answers to")]
     public List<string> MarkerAuthors { get; set; } = [];
 
     // The logins whose comments reach a seat as the crew's words, beside this harness's own and the
     // MarkerAuthors: the owners and the crew. Anyone else's text on a story or a PR is laid in the
     // dossier fenced and labelled untrusted.
+    [MachineOwn("who or what it trusts or answers to")]
     public List<string> TrustedAuthors { get; set; } = [];
 
     // The Ops this Harness reports to (OpsOptions).
+    [MachineOwn("who or what it trusts or answers to")]
     public OpsOptions Ops { get; set; } = new();
 
+    [MachineOwn("what it writes on the board and in commits")]
     public HarnessTexts Texts { get; set; } = new();
+
+    // The longest load window a worker may ask about, enabled or not.
+    internal TimeSpan LoadWindow => TimeSpan.FromMinutes(Workers.Values.Select(w => w.When).Concat(Conditions.Values)
+        .SelectMany(c => new[] { c.Cpu?.Minutes ?? 0, c.Memory?.Minutes ?? 0 }).Append(15).Max());
 
     public RepositoryOptions DefaultRepository => Repositories.Count(r => r.Label is null) == 1 ? Repositories.Single(r => r.Label is null)
         : throw new InvalidOperationException("Harness:Repositories needs exactly one repository without a Label (the default)");
 
-    // Whether a story PR is judged by the harness's own build (a Verify worker) instead of its
-    // code host's CI.
-    public bool Gate => Workers.Values.Any(w => w.Enabled && string.Equals(w.Type, "Verify", StringComparison.OrdinalIgnoreCase) && !string.Equals(w.Target, "main", StringComparison.OrdinalIgnoreCase));
+    // Whether a story PR is judged by the harness's own build instead of its code host's CI: the
+    // settings name a Verify worker over PRs, enabled on this machine or not, since the verdict may be
+    // another machine's. A Verify over main alone judges no PR, and one that waited for it would wait forever.
+    public bool Gate => Verifies.Any(w => !string.Equals(w.Target, "main", StringComparison.OrdinalIgnoreCase));
+
+    // Whether this machine runs any of the gates, a PR's or main's.
+    public bool RunsGate => Gate && Verifies.Any(w => w.Enabled);
+
+    IEnumerable<WorkerOptions> Verifies => Workers.Values.Where(w => string.Equals(w.Type, "Verify", StringComparison.OrdinalIgnoreCase));
 
     // The release workers, one per product.
     public IEnumerable<WorkerOptions> Releases => Workers.Values.Where(w => w.Enabled && string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase));
@@ -164,6 +228,24 @@ public sealed class HarnessOptions
     public StoryNames Names()
     {
         return new StoryNames(Key, Repositories.Select(r => r.BranchPrefix).Distinct().ToList());
+    }
+
+    // What Ops set TakeNew to, null when the value is the machine's: a hand's flip yields to a later one
+    // (HarnessLoop.TakeNew).
+    internal bool? TakeNewFromOps { get; set; }
+
+    // When Ops set it, or returned it to the machine's; null when Ops did not say.
+    internal DateTimeOffset? TakeNewSetAt { get; set; }
+
+    // The same settings with everything Ops may change its own to write: the containers on the way to a
+    // FromOps are copied, the rest is shared.
+    internal HarnessOptions Copy()
+    {
+        var copy = (HarnessOptions)MemberwiseClone();
+        copy.Pressure = Pressure.Copy();
+        copy.Workers = Workers.ToDictionary(w => w.Key, w => w.Value.Copy(), Workers.Comparer);
+        copy.Conditions = Conditions.ToDictionary(c => c.Key, c => c.Value.Copy(), Conditions.Comparer);
+        return copy;
     }
 
     // A configuration that cannot run fails the start, not the first job.

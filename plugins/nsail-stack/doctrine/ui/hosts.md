@@ -135,10 +135,29 @@ key to follow: its `NsTd` says `Whole` itself.
 A table holding a `Whole` column **reserves it before it hides**: the `Breakpoint` rungs measure
 the container and a `Whole` column cannot shrink, so when the row still does not fit, `ns.js`
 (`fitColumns`) hides more columns — the widest `Breakpoint` first, rightmost among equals — until
-it does. The `Whole` column, a column with no `Breakpoint` and the action column never hide this
-way (a column whose cells are `Whole` stays even if it also declares a `Breakpoint`), and a table
-with no `Whole` column, one drawn stacked, or with a row open for editing is laid out by the
-rungs alone (`ns-mud.css`, `data-ns-shed`).
+it does. A `Whole` column that also declares a `Breakpoint` hides too, but only after every other
+candidate, so a table that fits without hiding it keeps it: the `Breakpoint` is the column's
+priority to shed, and `Whole` only keeps its value on one line. A `Whole` column with no
+`Breakpoint`, any column with no `Breakpoint` and the action column never hide this way, and a
+table with no `Whole` column, one drawn stacked, or with a row open for editing is laid out by the
+rungs alone (`ns-mud.css`, `data-ns-shed`). A hidden column comes back once the container grows
+enough for the row to fit with it. A table is measured again only when its own rows, a cell's
+content or its editing state change, its container's width changes or the window resizes, never
+for a press inside it (a control's ripple, a row's menu opening) nor a node added elsewhere on the
+page (a popover), and it reads every width before it hides a batch: measuring costs a layout, and a
+list page must not pay one per column on every click. A new width is fitted before the frame that
+shows it paints, from an observer on a box of no height beside the container, never on the
+container itself: hiding a column re-wraps the rows and resizes the container, and the browser
+reports as an error (its `ResizeObserver` loop) any watched box, whoever watches it, that such a
+callback resizes no deeper in the page than the box it was called for. The re-wrap also changes the
+table's height, and with it an ancestor's scrollbar and the width of everything beside the table, so
+a table is held before a column of it moves: its outer box keeps the height it had
+(`data-ns-held`, `ns-mud.css`), nothing outside it moves, and the next frame lets go before its
+layout, where the move is reported as any other. **No box is exempted by name and no error is
+filtered.** The width letting go leaves is not fitted anew: the table hides more columns if its row
+no longer fits and brings none back, so a column the dropped scrollbar's few pixels would free stays
+hidden until the next width or content change, and a scrollbar that comes and goes cannot swing the
+table.
 
 **`Breakpoint` on `NsTh`** (`NsSize`, default `None`) reads *"the column appears from this
 container width up"*. A `Whole` column in the table can raise that width (see above). A six-column grid gives up its least important columns one at a time
@@ -295,6 +314,15 @@ are asked in that same breath, for the reason and through the walk the list's ar
   of a grid a page adds to from its own chrome writes the next line like every other grid's. It
   never submits the document the grid stands in: the whole policy is one place
   ([forms.md](forms.md), *Enter*).
+- **A row opened by Agregar has the cursor in its first box that takes typing**, whoever pressed
+  it — the pointer on the bar, a page's own `Add()` from its chrome, or Enter on the last row —
+  and whatever held the cursor before: the row a person just asked for is where the next scan or
+  keystroke goes, and a lookup above the grid must not catch it. The host asks after the render
+  that drew the row (`nsapp.placeOpenRow`, the same `place` Enter's add uses, so a lookup takes
+  the cursor without opening its list), and the box takes one focus when both paths reach it.
+  A grid that also selects draws its tick on that row too, and the tick is passed over: nobody
+  types into it, and a scan sent there lands nowhere. An `Add()` the host refuses (a row open, the Runner busy) moves nothing, and a grid nobody
+  added to takes no cursor when its screen loads.
 - **Where the move cannot be made the cursor stays in the row the keystroke confirmed**, on that
   row's own Editar — the arrows at either end of the grid, a last row with nothing left to add
   to. Confirming a row takes its boxes off the screen with the cursor inside them, and a
@@ -362,6 +390,11 @@ are asked in that same breath, for the reason and through the walk the list's ar
   desktop window dragged small pages, and a list stacked in an aside keeps its pager. **Nothing
   about the server contract moves**: the same `OnQuery`, the same page asked for and answered,
   so no grid is edited to get any of it.
+- **A table holding its rows (no `OnQuery`) pages in the drawing above 50 rows**, with the same
+  pager as a server-paged one, 50 to a page; a pressed heading orders the whole list and returns
+  to the first page. A table with a `RowEditor` never pages — a row being typed into must not
+  move to another page — and selection and export keep reaching every held row, not the page
+  shown (`NsTableHeldPagerTests`).
 - **`Auto`'s answer is in hand on the first render.** The device rides in on the request and
   is handed from the prerender to the WebAssembly client (`DeviceProvider`), so no grid swaps
   branches after it paints. A client the hand-off never reached — a screen reached by navigating
@@ -552,6 +585,73 @@ never the one dropped.
 
 ---
 
+## `NsTimeline`
+
+Rows of bars over a range of days, `From` through `To`; **knows no domain, computes no pixel in
+C#** — every position is a grid line counted in days and rows, and how wide a day and how tall a
+row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range wider than
+its surface scrolls sideways inside it, never the page, with the label column pinned; rows taller
+than the room its surface has left scroll down inside it, with the months and days pinned, so no
+bar is left without its date. That room is a ceiling (rows that fit are the box's height) and what
+the surface has after everything else on it: `ns.js` measures it against the scroller around the
+timeline and follows it as that changes. Under the dates and five rows it stops giving way and the
+surface scrolls the rest; on a surface that does not scroll of its own the ceiling is the window's,
+under the app bar (cases).
+The caller computes every date: working days, holidays and scheduling are not the timeline's.
+
+**It opens on `Now`**, centred beside the labels, or on `From` when `Now` is null or outside the
+range, when it first has a size: one drawn in a tab nobody has opened waits for the tab. It opens
+again only when `From` changes, so a filter, a reload over the same days or a visit to another tab
+leaves the scroll where the person put it. Neither the height nor the opening day is a parameter.
+
+`Groups` is `NsTimelineGroup(Label, Items)`, a header row each (a blank label draws none) over
+one row per `NsTimelineItem(Id, Label, Start, End)`: a bar from its first day to its last
+inclusive, or with `Mark` a single-day mark on `Start`. **An item outside the range keeps its row
+and draws no bar**; one reaching past an edge is cut at it. `Links` are
+`NsTimelineLink(From, To, Style)` by item id, from the end of one to the start of the other,
+`Solid` or `Dashed` — what each kind means is the caller's; **a link whose either end is not drawn
+draws nothing** (an id not handed, an end or a start outside the range). `Now` is the day of the
+today line, handed in like `NsTimeGrid`'s; null draws none.
+
+**`OnClick` makes every bar and mark a native button**, named by the item's `Label`. **`OnMove`
+hears a movable item (`Movable`) dragged along its row and dropped**: the item and the day its
+first day now falls on, in whole days, measured by the browser (`nsapp.fractionAcross`). The
+timeline moves nothing — the caller redraws with the new dates. A drop on the item's own first
+day, on another row or one the browser could not measure reports nothing, and an item not
+movable, or with nobody listening, does not drag. A drop waits for the measure of its grab, a
+round trip away on a slow circuit, so a quick drag is not lost. The drag takes no tab stop and no
+key reports a day, so a listener offers its own keyboard path to the same move.
+
+**An item's `Color` reaches a `style` only through `NsColorText`**, as a block's does; an item
+without one wears the house's primary.
+
+---
+
+## `NsMonthGrid`
+
+The whole weeks of a month, each day with its entries; **knows no domain, computes no pixel in
+C#, reads no clock**. `Month` is any day of the month drawn and `FirstDayOfWeek` is Monday unless
+the caller names another; days of the months beside it complete the first and last week, muted. The
+arrows that change the month are the screen's.
+
+`Items` are `NsMonthGridItem(Day, Label)`, drawn in their day in the order handed. Past `Limit` a
+day shows the first ones and says how many are left. **An entry outside the days drawn shows
+nowhere.** `Now` is the day marked as today, by a ring and a weight and never by color alone; null
+marks none. `Tints` qualifies a day as a whole, as `NsTimeGrid`'s does: a wash under its entries
+and its label beside its number. **An entry's `Color` and a tint's reach a `style` only through
+`NsColorText`**.
+
+**`OnClick` makes every entry a native button and `OnDayClick` every day's number and count of
+entries left**, each reporting its own alone; with nobody listening nothing is a button. A day is
+spoken by its full date and how many entries it has, listened to or not.
+
+**Too narrow for seven columns of text, the seven columns stay and each day shows its count
+instead of its entries.** The width asked is the grid's own, so a side panel on a wide window
+narrows as a phone does. There the day's button takes the whole day and no entry can be pressed,
+so a screen listening to `OnClick` listens to `OnDayClick` too and shows the day's entries from it.
+
+---
+
 ## `NsDashboard`
 
 The host rendering the cards each module contributes, gated per card and ordered by weight; the
@@ -617,7 +717,7 @@ a card without `Eligible` at all already has to: `NsPartial.CanSend<T>(field, su
 answers no when no grant can admit that subject (permissions.md, The client consumes policies).
 
 **A card reads through `NsPartial.Handoff`, never `Send`** — the prerender resolves the read and
-persists the answer, the WebAssembly client adopts it, and the page load costs one query per card
+persists the answer (the one read a region still sends there, *NsLoad*), the WebAssembly client adopts it, and the page load costs one query per card
 instead of two. A subject card passes its subject as the scope. **One key is one answer for the
 copies of a card**: a card drawn twice (the same card in two hosts) is persisted once and adopted by each copy on its first read, for as long as one copy stays
 mounted — the state takes one write per key, and the second one throwing would empty every handoff
@@ -633,8 +733,9 @@ painted while the read is in flight is a claim, and a false one — the region b
 that for a card that has one, and the header holds the cell meanwhile. Held by an architecture
 test (`CardHandoffTests`), whose exemption list is one card that defers deliberately (cases).
 
-**A card RE-READS when what it shows is saved somewhere else** — `Subscribe<TEvent>` in
-`OnInitialized`, reloading its own region (`TillCard` is the shape). A card is the surface that
+**A card RE-READS when what it shows is saved somewhere else** — its region's `ReloadOn` names the
+events (*NsLoad*), or, where the handler must filter one, `Subscribe<TEvent>` in `OnInitialized`
+reloading its own region (`TillCard` is the shape). A card is the surface that
 goes stale invisibly: the save happens on another screen, usually an aside or a modal opened
 over the dashboard, which leaves the main route and the card standing with no return trip to
 re-read on. Card by card and never one general `ISaved` on the host: each card hears the events
@@ -677,6 +778,18 @@ keeps "no records" an answer about the data instead of an answer about the netwo
   `OnProblem`: a screen told "could not read" about an answer the region threw away acts on a
   failure that is not on screen, which is the same lie the region exists to stop
   (`NsLoadPagedListTests`).
+- **The prerender sends no region read but a handoff.** A page rendered `InteractiveWebAssembly`
+  is rendered twice, and the server's render sits under the splash until the client's first one:
+  a read sent there is read again by the client and holds back the document's first byte. So in
+  the prerender (a render mode assigned, the renderer not interactive yet) `NsPartial.Send` inside
+  a region's read refuses to go out and cancels it, and the region stays not read yet, drawing
+  nothing; `NsPartial.Handoff` still sends and persists, and the client adopts it. The same holds
+  for `NsForm`'s `OnLoad` and `NsPage`'s `OnCreatedAsync`, which runs up to its first `Send`, so
+  what it set before that is set for the prerendered markup. It is decided at the send because
+  only the read knows which of the two it calls. A static render (no render mode, e.g.
+  `[ExcludeFromInteractiveRouting]`) is the page's whole life and reads as always. A read that
+  bypasses `NsPartial.Send` (an injected client, `Mediator` called directly) is not covered, which
+  is one more reason to send through it (`PrerenderReadTests`).
 - **A Retry is offered only where a second try can pass** — `Problem.IsRetryable()`, and
   `isRetryable` on the React side, by HTTP's own retry semantics: no response, a 5xx, 408 or
   429. Every other 4xx (`Forbidden`, `Unauthorized`, `FeatureUnavailable`, `NotFound`,
@@ -689,6 +802,16 @@ keeps "no records" an answer about the data instead of an answer about the netwo
 - **`Reload()` is the same act from the screen's side** — a filter moved, a `*Saved` event
   arrived, a row was deleted. A screen keeps an `@ref` and re-reads through it, so its own
   re-reads and the user's Retry are one path with one failure surface.
+- **A region declares what invalidates its read.** `ReloadOn="[typeof(PartySaved),
+  typeof(ConsentSaved)]"` re-reads through `OnLoad` on each publish of one of them, as `Reload()`
+  does, and lets go of them when it goes away: the subscription is part of declaring the read, so
+  no screen has to remember to write it. `ReadOnce="true"` says instead that no door of the running
+  app can change what the region shows during the visit — a legal notice is read once; a session's
+  avatar, a consent, a card's figures are not. The retry still re-reads either way, and declaring
+  both is refused at render. A handler that must filter the event (only the session's own party)
+  keeps its own `Subscribe` and calls `Reload()`. A region that declares neither reads as before:
+  the Stack does not refuse it, and whether a product does is its own architecture rule
+  (`NsLoadTests`).
 - **Nothing to read is not a failed read.** A load that legitimately finds nothing — an entity
   that does not exist yet, a search nobody matched — returns normally and the content renders
   its own empty state. Only a throw is a failure (the same distinction as the form's

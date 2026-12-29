@@ -3,10 +3,13 @@
 
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Tests;
 
-// A queued head's gate stacks it on the queued heads before it: each that merges, in order, then the head.
+// Only a head read clean holds a place in the merge queue: an approved head waits for the approved ones
+// before it and for no unread one, and a gate stacks a head on them: each that merges, in order, then the head.
 public sealed class MergeQueueTests : IDisposable
 {
     readonly string _dir = Directory.CreateTempSubdirectory("queue").FullName;
@@ -15,6 +18,35 @@ public sealed class MergeQueueTests : IDisposable
     {
         foreach (var f in Directory.EnumerateFiles(_dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
         Directory.Delete(_dir, true);
+    }
+
+    static List<string> Lines(Fixture f)
+    {
+        return SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true)).Items.Select(i => i.ToString()).ToList();
+    }
+
+    [Theory]
+    [InlineData(null, CiState.Green)]
+    [InlineData(null, null)]
+    [InlineData("findings", CiState.Green)]
+    public void AnApprovedHeadBehindAnOlderOneNotReadCleanLandsAtOnce(string? word, CiState? gate)
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: word, sha: "a10", gate: gate, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, word: "approved", gate: CiState.Green, queued: true);
+
+        Assert.Contains("review PR #20 (story #2)", Lines(f));
+    }
+
+    // The older one green, or gated again after its green lapsed: its clean read keeps its place.
+    [Theory]
+    [InlineData(CiState.Green)]
+    [InlineData(null)]
+    public void AnApprovedHeadBehindAnApprovedOlderOneWaitsForIt(CiState? gate)
+    {
+        var f = new Fixture().Story(1, "In-Progress").Pr(1, 10, word: "approved", sha: "a10", gate: gate, queued: true)
+            .Story(2, "In-Progress").Pr(2, 20, word: "approved", gate: CiState.Green, queued: true);
+
+        Assert.DoesNotContain("review PR #20 (story #2)", Lines(f));
     }
 
     [Fact]

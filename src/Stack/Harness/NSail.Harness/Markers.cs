@@ -9,7 +9,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness;
 
 // The harness's own protocol on a PR's thread, in HTML comments people do not see: the gate's verdict
-// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>` and `harness:gate:failed:<sha>:<main>:<set>` are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head).
+// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>`, `harness:gate:by:<sha>:<machine>:<version>` and the stack beside a verdict are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head), and `harness:unlinked-pr` on a PR that names no story.
 // A marker counts only as a whole HTML comment on its own line, written by the harness's own login or
 // by one of the fleet's (`authors`).
 public sealed class Markers(string review, IReadOnlyCollection<string>? authors = null)
@@ -34,18 +34,25 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"harness/cut/{product}";
     }
 
-    // A cut at work: failure (a state the marks read), renewed every beat while a harness runs it; success once it let go.
-    public static readonly TimeSpan ClaimBeat = TimeSpan.FromMinutes(10);
-
-    // A claim not renewed for this long belongs to a harness that died.
-    public static readonly TimeSpan ClaimLapse = ClaimBeat * 3;
-
-    // A cut's ask for a check's verdict on main's head, left on that head: a red fix's cut that has
-    // nowhere to go where the check last stood green (HarnessLoop.AwaitedChecks).
+    // A release asks for a check's suite at this commit (ReleaseIssues.Asked): the check is due until
+    // its verdict stands on that commit or a newer one.
     public static string AskedContext(string product)
     {
         return $"harness/suite/{product}/asked";
     }
+
+    // A rehearsal tried (run or skipped), on main's head: a firing is not rehearsed twice, whichever harness tried it.
+    public static string RehearsedContext(string product)
+    {
+        return $"harness/rehearsal/{product}";
+    }
+
+    // A cut at work: failure (a state the marks read), renewed every beat while a harness runs it; success once it let go.
+    // A story's or a cut's lock is renewed on the same beat (HarnessLoop.KeepLocks).
+    public static readonly TimeSpan ClaimBeat = TimeSpan.FromMinutes(10);
+
+    // A claim or a lock not renewed for this long belongs to a harness that died: any harness may take it.
+    public static readonly TimeSpan ClaimLapse = ClaimBeat * 3;
 
     public static string HeldContext(string product)
     {
@@ -72,26 +79,423 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:voyage-from:{at.ToUnixTimeSeconds()} -->";
     }
 
+    // On the one comment a voyage that ended on its own leaves on the story, however it ended: how many
+    // voyages a story used (StoryCounts). Never the voyage marker, which only a dead one carries.
+    public const string Sailed = "<!-- harness:sailed -->";
+
+    // Beside it, on the comment a voyage leaves only to say it ended: it is no word between two others (InARow),
+    // as a voyage that said nothing on the story never was.
+    public const string SailedOnly = "<!-- harness:sailed-only -->";
+
     // When the voyage whose comment this is started; null on a comment that does not say, or one not the harness's.
     public DateTimeOffset? VoyageFromOf(Board.StoryComment comment, string login)
     {
-        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
+        var mine = Mine(comment.Author, login);
         if (!mine) return null;
         var found = Regex.Matches(comment.Body, @"^<!-- harness:voyage-from:(\d+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
         return found is null ? null : DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    // On every comment and PR description that carries a builder's words: when its turn started, so the
+    // next turn's dossier lays in full what came since (StoryDossier.WriteTurn).
+    public static string TurnFrom(DateTimeOffset at)
+    {
+        return $"<!-- harness:turn-from:{at.ToUnixTimeSeconds()} -->";
+    }
+
+    // When the turn whose words these are started; null on a text that does not say, or one not the harness's.
+    public DateTimeOffset? TurnFromOf(string author, string body, string login)
+    {
+        if (!Mine(author, login)) return null;
+        var found = Regex.Matches(body, @"^<!-- harness:turn-from:(\d+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
+        return found is null ? null : DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // On a builder's question left for a ruling.
+    public const string Asked = "<!-- harness:asked -->";
+
     // An analysis that ended without a verdict, and a job that broke: counted the same way.
     public const string AnalysisDied = "<!-- harness:analysis-died -->";
 
+    // On the comment that says a job ended on the provider, with what ended it: a push that did not reach the
+    // remote, a seat whose process left no result, its agent's API. The story's next such ending reads it
+    // (JobContext.ProviderEnded).
+    public const string UndeliveredPush = "push";
+    public const string SilentSeat = "seat";
+    public const string FailedApi = "api";
+
+    public static string ProviderEnded(string kind)
+    {
+        return $"<!-- harness:provider-ended:{kind} -->";
+    }
+
     // On the comment that names the parts a story sent to other repositories: one story sends them once.
     public const string Elsewhere = "<!-- harness:elsewhere -->";
+    // Beside it: the parts it filed, so a later `elsewhere` waits until each has landed.
+    public static string ElsewhereParts(IEnumerable<int> parts)
+    {
+        return $"<!-- harness:elsewhere-parts:{string.Join(',', parts)} -->";
+    }
+
+    // The parts an elsewhere comment filed: those its parts marker names, else (a comment said before
+    // the marker existed) every reference in it.
+    public static IReadOnlyList<int> ElsewherePartsOf(string body)
+    {
+        var line = ElsewherePartsLine.Match(body);
+        var refs = line.Success ? line.Groups[1].Value.Split(',') : Regex.Matches(body, @"#(\d+)\b").Select(m => m.Groups[1].Value);
+        return [.. refs.Select(r => int.Parse(r, System.Globalization.CultureInfo.InvariantCulture)).Distinct()];
+    }
+
+    static readonly Regex ElsewherePartsLine = new(@"^<!-- harness:elsewhere-parts:(\d+(?:,\d+)*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    // On the comment that names the story the harness opened for the root cause of this one's failure (an
+    // analysis's `root/`): one story opens its root once.
+    public static string Root(int story)
+    {
+        return $"<!-- harness:root:{story} -->";
+    }
+
+    // The root the story's thread names, said by this harness or one of the fleet; null with none.
+    public int? RootOf(IEnumerable<Board.StoryComment> comments, string login)
+    {
+        return comments.Where(c => Mine(c.Author, login)).OrderBy(c => c.At).SelectMany(c => RootLine.Matches(c.Body))
+            .Select(m => (int?)int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).LastOrDefault();
+    }
+
+    static readonly Regex RootLine = new(@"^<!-- harness:root:(\d{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
     // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
+    // On a product's red's, PR or none: until the analysis answers, its two hours revert nothing.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
+
+    // On the comment that holds a `stalled` story for a hand (the analyst's `hand`, or a stall nothing moved since
+    // the one before): no analysis takes it until a hand lifts `stalled`.
+    public const string HandHeld = "<!-- harness:hand-held -->";
+
+    // On the comment that says the harness is about to take this hold off by its own rules (Lifts): the
+    // removal it announces is no hand's.
+    public static string Lifting(string label)
+    {
+        return $"<!-- harness:lifting:{label} -->";
+    }
+
+    // The announced lift did not happen and the label is still on: the next one is a hand's.
+    public static string LiftWithdrawn(string label)
+    {
+        return $"<!-- harness:lift-withdrawn:{label} -->";
+    }
+
+    // Beside either, on a comment that says nothing else: it is no word between two others (InARow).
+    public const string LiftOnly = "<!-- harness:lift-only -->";
+
+    // On a stall round's `ready`: when that stall was labeled, and the story's blockers landed by then, which the
+    // next stall is weighed against.
+    public static string StallRead(DateTimeOffset stalled, IEnumerable<int> landed)
+    {
+        return $"<!-- harness:stall-read:{stalled.ToUnixTimeSeconds()}:{string.Join(',', landed)} -->";
+    }
+
+    // The newest stall read said since `since`; null with none.
+    public (DateTimeOffset Stalled, IReadOnlySet<int> Landed)? StallReadOf(IEnumerable<Board.StoryComment> comments, string login, DateTimeOffset? since)
+    {
+        var found = comments.Where(c => (since is null || c.At > since) && Mine(c.Author, login)).OrderBy(c => c.At)
+            .Select(c => StallReadLine.Matches(c.Body).LastOrDefault()).LastOrDefault(m => m is not null);
+        if (found is null) return null;
+        var at = DateTimeOffset.FromUnixTimeSeconds(long.Parse(found.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        var landed = found.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(r => int.Parse(r, System.Globalization.CultureInfo.InvariantCulture)).ToHashSet();
+        return (at, landed);
+    }
+
+    static readonly Regex StallReadLine = new(@"^<!-- harness:stall-read:(\d+):((?:\d+(?:,\d+)*)?) -->[ \t]*\r?$", RegexOptions.Multiline);
+    // On the comment that says a Merged story has no PR the harness can link: said once, not on every release.
+    public const string Unlinked = "<!-- harness:unlinked -->";
+
+    // On the comment that says an open PR of the crew names no story: said once in the PR's life,
+    // whichever harness of the fleet says it.
+    public const string UnlinkedPr = "<!-- harness:unlinked-pr -->";
+
+    public static bool UnlinkedPrSaid(IEnumerable<string> bodies)
+    {
+        return bodies.Any(b => Regex.IsMatch(b, $@"^{Regex.Escape(UnlinkedPr)}[ \t]*\r?$", RegexOptions.Multiline));
+    }
+
     public const string Broke = "<!-- harness:broke -->";
+
+    // Beside it on the break that put `stalled` on the story: that stall is the machine's, not the story's.
+    public const string BrokeStalled = "<!-- harness:broke-stalled -->";
 
     // On the comment that says a lit andon stands still with nothing of the release to start.
     public const string AndonStill = "<!-- harness:andon-still -->";
+
+    // On the comment that opened a complex red's revert (CulpritRevert): the head the harness pushed,
+    // which lands on green with no read while it is the PR's head.
+    public static string Revert(string sha)
+    {
+        return $"<!-- harness:revert:{sha} -->";
+    }
+
+    // On a red: the commit it was found at (ReleaseJob.ReportRed), which a fix still red on main keeps.
+    public static string RedAt(string sha)
+    {
+        return $"<!-- harness:red-at:{sha} -->";
+    }
+
+    static readonly Regex RedAtLine = new(@"^<!-- harness:red-at:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? RedAtOf(string body)
+    {
+        return RedAtLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // On the comment of the analysis that rewrote a first red's body: the failed tests that body named. It
+    // dates no red, as the failed marker does (ReleaseJob.LitAt).
+    public static string RedTests(IEnumerable<string> tests)
+    {
+        return $"<!-- harness:red-tests {string.Join('|', tests)} -->";
+    }
+
+    static readonly Regex RedTestsLine = new(@"^<!-- harness:red-tests ([\w.|]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<string> RedTestsOf(string body)
+    {
+        return RedTestsLine.Match(body) is { Success: true } m ? m.Groups[1].Value.Split('|', StringSplitOptions.RemoveEmptyEntries) : [];
+    }
+
+    // On a red: its failed tests that are one case of a theory, by display name, escaped so none ends the marker.
+    public static string RedCases(IEnumerable<string> cases)
+    {
+        return $"<!-- harness:red-cases {string.Join('|', cases.Select(Uri.EscapeDataString))} -->";
+    }
+
+    static readonly Regex RedCasesLine = new(@"^<!-- harness:red-cases ([^>\s]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<string> RedCasesOf(string body)
+    {
+        return RedCasesLine.Match(body) is { Success: true } m
+            ? m.Groups[1].Value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToList() : [];
+    }
+
+    // On the gate verdict of a red's fix at whose head a test the red names is gone by that name: the fix
+    // is read, whatever its triage said (ReviewJob.Unread).
+    public static string NamedGone(string sha)
+    {
+        return $"<!-- harness:named-gone:{sha} -->";
+    }
+
+    public const string PinCulpritPrefix = "<!-- harness:pin-culprit:";
+
+    // On the comment that names a commit moving a pin as the red's culprit: never reverted, its fix is the
+    // pinned repository's.
+    public static string PinCulprit(string sha)
+    {
+        return $"{PinCulpritPrefix}{sha} -->";
+    }
+
+    // On the comment that refuses a PR as an obvious fix (ReviewJob.Unread): said once per PR.
+    public static string ObviousRefused(int pr)
+    {
+        return $"<!-- harness:obvious-refused:{pr} -->";
+    }
+
+    // On the comment that says the andon's two hours ran out (ReleaseJob.PastCap): the harness acts on
+    // them once.
+    public const string Capped = "<!-- harness:capped -->";
+
+    // On the comment that holds a red for a hand because a PR of it merged into another branch than the
+    // default one (ReleaseJob.Astray): said once per PR.
+    public static string RedAstray(int pr)
+    {
+        return $"<!-- harness:red-astray:{pr} -->";
+    }
+
+    // On the comment that holds a red for a hand because its release job still ended idle long after its
+    // fix merged (ReleaseJob.Waited): said once per reason, escaped so none ends the marker.
+    public static string RedIdle(string why)
+    {
+        return $"<!-- harness:red-idle:{Uri.EscapeDataString(why)} -->";
+    }
+
+    // On a release issue (ReleaseIssues), what its release job said once: the cut it started at a commit,
+    // the red it found, the hold it took from that red, why it refused the cut (escaped so none ends the
+    // marker), and that it published — an issue that says so is never cut again.
+    public static string ReleaseStarted(string sha)
+    {
+        return $"<!-- harness:release-started:{sha} -->";
+    }
+
+    static readonly Regex ReleaseStartedLine = new(@"^<!-- harness:release-started:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseStartedOf(string body)
+    {
+        return ReleaseStartedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    public static string ReleaseRed(int red)
+    {
+        return $"<!-- harness:release-red:{red} -->";
+    }
+
+    public static string ReleaseHeld(int red, string hold)
+    {
+        return $"<!-- harness:release-held:{red}:{hold} -->";
+    }
+
+    public static string ReleaseRefused(string why)
+    {
+        return $"<!-- harness:release-refused:{Uri.EscapeDataString(why)} -->";
+    }
+
+    public const string ReleasePublished = "<!-- harness:release-published -->";
+
+    // On a release issue whose cut a workflow makes, said before the press: the commit, the version asked
+    // of the workflow (none where the workflow numbers the cut) and the release the product stood at. The
+    // issue publishes once the code host shows the version (ReleaseDispatch).
+    public static string ReleaseDispatched(string sha, string? version, string? before)
+    {
+        return $"<!-- harness:release-dispatched:{sha}:{version}:{before} -->";
+    }
+
+    static readonly Regex ReleaseDispatchedLine = new(@"^<!-- harness:release-dispatched:([0-9a-f]{7,40}):([^\s:>]*):([^\s:>]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Sha, string? Version, string? Before)? ReleaseDispatchedOf(string body)
+    {
+        if (ReleaseDispatchedLine.Match(body) is not { Success: true } m) return null;
+        return (m.Groups[1].Value, m.Groups[2].Length == 0 ? null : m.Groups[2].Value, m.Groups[3].Length == 0 ? null : m.Groups[3].Value);
+    }
+
+    // On that issue, once per press: nothing came of the press at this commit, and the issue took `hand`.
+    public static string ReleaseOverdue(string sha)
+    {
+        return $"<!-- harness:release-overdue:{sha} -->";
+    }
+
+    // On a release issue, what the walk of its published tag said once: the stories that shipped wear its
+    // milestone (ShipJob). The milestone stays open until the issue closes, so this is what says the tag
+    // was walked.
+    public const string ReleaseStamped = "<!-- harness:release-stamped -->";
+
+    // Beside the word that a release issue published: the commit its cut was made at. A preview's version
+    // is numbered by its cut, so the walk of a tag finds the preview it is the cut of by the commit it holds.
+    public static string ReleaseCut(string sha)
+    {
+        return $"<!-- harness:release-cut:{sha} -->";
+    }
+
+    static readonly Regex ReleaseCutLine = new(@"^<!-- harness:release-cut:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseCutOf(string body)
+    {
+        return ReleaseCutLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // Beside the word of a press and the word that a release published: the milestone the issue wore, by
+    // its number. From its cut on the release goes by it, whatever the issue wears and however the
+    // milestone is titled since; beside the walk's word, the milestone the walk stamped.
+    public static string ReleaseMilestone(int number)
+    {
+        return $"<!-- harness:release-milestone:{number} -->";
+    }
+
+    static readonly Regex ReleaseMilestoneLine = new(@"^<!-- harness:release-milestone:(\d{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static int? ReleaseMilestoneOf(string body)
+    {
+        return ReleaseMilestoneLine.Match(body) is { Success: true } m ? int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+    }
+
+    // Beside the word that a release published, and the word that the walk stamped one: the tag it was cut
+    // as — a preview's is numbered by its cut, and the stories that shipped in it wear the milestone titled so.
+    public static string ReleaseTag(string tag)
+    {
+        return $"<!-- harness:release-tag:{tag} -->";
+    }
+
+    static readonly Regex ReleaseTagLine = new(@"^<!-- harness:release-tag:([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseTagOf(string body)
+    {
+        return ReleaseTagLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // Beside a release's analysis: what the issue asked for as the seat read it (ReleaseBrief.Asks). A cut
+    // whose issue asks for something else by then is not made.
+    public static string ReleaseAnalyzed(string asks)
+    {
+        return $"<!-- harness:release-analyzed:{asks} -->";
+    }
+
+    static readonly Regex ReleaseAnalyzedLine = new(@"^<!-- harness:release-analyzed:([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseAnalyzedOf(string body)
+    {
+        return ReleaseAnalyzedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // On a release issue, once: its analysis read one thing and the issue asks for another, so it is
+    // analyzed again.
+    public static string ReleaseChanged(string read, string asks)
+    {
+        return $"<!-- harness:release-changed:{read}:{asks} -->";
+    }
+
+    // On a release issue with no scope: the commit it asked the check its cut needs at — a green from there
+    // on is its — and that it closed with nothing published, after which it asks anew.
+    public static string ReleaseAsked(string sha)
+    {
+        return $"<!-- harness:release-asked:{sha} -->";
+    }
+
+    static readonly Regex ReleaseAskedLine = new(@"^<!-- harness:release-asked:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseAskedOf(string body)
+    {
+        return ReleaseAskedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    public const string ReleaseNothingNew = "<!-- harness:release-nothing-new -->";
+
+    // On the comment that stalls a story for the analyst where a hand was woken: the cause the analyst's
+    // verbs are counted by (Jobs.Verbs).
+    public static string Wake(string cause)
+    {
+        return $"<!-- harness:wake:{cause} -->";
+    }
+
+    // The cause of the newest wake said since `since`; null with none.
+    public string? WakeOf(IEnumerable<Board.StoryComment> comments, string login, DateTimeOffset? since = null)
+    {
+        return comments.Where(c => (since is null || c.At >= since) && Mine(c.Author, login)).OrderBy(c => c.At)
+            .Select(c => WakeLine.Matches(c.Body).LastOrDefault()?.Groups[1].Value).LastOrDefault(w => w is not null);
+    }
+
+    static readonly Regex WakeLine = new(@"^<!-- harness:wake:([a-z0-9-]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    // On the comment that says the harness ran an analyst's verb (`regate`, `rerun-gate`, `cut-web`) for a cause.
+    public static string Verb(string verb, string cause)
+    {
+        return $"<!-- harness:verb:{verb}:{cause} -->";
+    }
+
+    // On the story the harness files when a cause takes the same verb a second time.
+    public static string VerbFiled(string verb, string cause)
+    {
+        return $"<!-- harness:verb-filed:{verb}:{cause} -->";
+    }
+
+    // When each verb ran for each cause, and when a repeat was filed: the comments that carry the markers.
+    public IReadOnlyList<(string Kind, string Verb, string Cause, DateTimeOffset At)> VerbsOf(IEnumerable<Board.StoryComment> comments, string login)
+    {
+        return [.. comments.Where(c => Mine(c.Author, login))
+            .SelectMany(c => VerbLine.Matches(c.Body).Select(m => (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, c.At)))];
+    }
+
+    static readonly Regex VerbLine = new(@"^<!-- harness:(verb|verb-filed):([a-z0-9-]+):([a-z0-9-]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    // Whether the login is this harness's (`login`) or one of the fleet's.
+    internal bool Mine(string author, string login)
+    {
+        return string.Equals(author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(author, StringComparer.OrdinalIgnoreCase);
+    }
 
     // A red main's story closed as fixed: a close that broke after its comment does not say it twice.
     public const string RedFixed = "<!-- harness:red-fixed -->";
@@ -117,7 +521,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         foreach (var c in comments.OrderByDescending(c => c.At))
         {
-            var mine = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+            var mine = Mine(c.Author, login);
             if (mine && FixLine.Match(c.Body) is { Success: true } m)
             {
                 return new NamedFix(m.Groups[1].Value.Split('|'), c.At);
@@ -151,7 +555,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         foreach (var c in comments.OrderByDescending(c => c.At))
         {
-            var mine = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(c.Author, StringComparer.OrdinalIgnoreCase);
+            var mine = Mine(c.Author, login);
             if (!mine) continue;
             foreach (Match m in Regex.Matches(c.Body, @"^<!-- harness:main-red:([0-9a-f]+):([A-Za-z0-9+/=]+) -->[ \t]*\r?$", RegexOptions.Multiline))
             {
@@ -229,20 +633,46 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // marker is a whole HTML comment on its own line: anyone else's is a forgery.
     public bool Says(Board.StoryComment comment, string marker, string login)
     {
-        var mine = string.Equals(comment.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(comment.Author, StringComparer.OrdinalIgnoreCase);
-        return mine && Regex.IsMatch(comment.Body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
+        return Says(comment.Author, comment.Body, marker, login);
+    }
+
+    public bool Says(string author, string body, string marker, string login)
+    {
+        return Mine(author, login) && Regex.IsMatch(body, $@"^{Regex.Escape(marker)}[ \t]*\r?$", RegexOptions.Multiline);
+    }
+
+    // Whether this harness (`login`) or one of the fleet wrote the comment.
+    public bool Wrote(Board.StoryComment comment, string login)
+    {
+        return Wrote(comment.Author, login);
+    }
+
+    public bool Wrote(string author, string login)
+    {
+        return Mine(author, login);
     }
 
     // How many comments carrying the marker close the thread in a row since a hand lifted a hold:
-    // any other word between them (a seat's, a person's) breaks the run.
+    // any other word between them (a seat's, a person's) breaks the run, but not the harness's own lift
+    // nor a voyage's bare end.
     public int InARow(IEnumerable<Board.StoryComment> comments, string marker, string login, DateTimeOffset? since = null)
     {
         var run = 0;
         foreach (var c in comments.Where(c => since is null || c.At > since).OrderBy(c => c.At))
         {
+            if (Says(c, LiftOnly, login) || Says(c, SailedOnly, login)) continue;
             run = Says(c, marker, login) ? run + 1 : 0;
         }
         return run;
+    }
+
+    // What the harness's newest comment on the story, its own lifts aside, says ended a job on the provider, with
+    // that comment: null when it says none, as after a seat's words, a voyage's end or any other word of the harness.
+    public (string Kind, Board.StoryComment Said)? ProviderEndedLast(IEnumerable<Board.StoryComment> comments, string login)
+    {
+        var last = comments.Where(c => Mine(c.Author, login) && !Says(c, LiftOnly, login)).OrderBy(c => c.At).LastOrDefault();
+        var found = last is null ? null : Regex.Matches(last.Body, @"^<!-- harness:provider-ended:([a-z]+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
+        return found is null ? null : (found.Groups[1].Value, last!);
     }
 
     // A green names the main it merged: it is that main's green (GateLapsed).
@@ -251,14 +681,14 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:{(green ? "green" : "red")}:{sha}{(main is null ? "" : $":{main}")} -->";
     }
 
-    // Beside a green: the tree its gate built and tested, and the queued heads it merged before the head
+    // Beside a green: the tree its gate built and tested, and the approved heads it merged before the head
     // (MergeQueue). Its own word, which no older harness reads as a verdict.
     public static string GateStack(string sha, string tree, IReadOnlyList<(int Pr, string Sha)> ahead)
     {
         return $"<!-- harness:gate:stack:{sha}:{tree}:{(ahead.Count == 0 ? "-" : Ahead(ahead))} -->";
     }
 
-    // Queued heads as a gate item and a stack marker carry them: `pr-sha,pr-sha`.
+    // Approved heads as a gate item and a stack marker carry them: `pr-sha,pr-sha`.
     public static string Ahead(IEnumerable<(int Pr, string Sha)> ahead)
     {
         return string.Join(',', ahead.Select(a => $"{a.Pr}-{a.Sha}"));
@@ -301,15 +731,120 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // A green whose main has since changed what the head changes or builds on: no verdict stands at
     // the head, and it is gated again before it merges.
-    public static string GateLapsed(string sha, string main)
+    public static string GateLapsed(string sha, string? main = null)
     {
-        return $"<!-- harness:gate:lapsed:{sha}:{main} -->";
+        return $"<!-- harness:gate:lapsed:{sha}{(main is null ? "" : $":{main}")} -->";
+    }
+
+    // Beside every verdict: the machine that gave it and the Harness version it runs, escaped. Its own
+    // word, which no older harness reads as a verdict.
+    public static string GateBy(string sha, string machine, string version)
+    {
+        return $"<!-- harness:gate:by:{sha}:{Uri.EscapeDataString(machine)}:{Uri.EscapeDataString(version)} -->";
+    }
+
+    // Beside a pin's green: its gate ran every browser suite of the fleet (PinSuites), which is what lands
+    // it (PinBumps.Standing). A whole run's verdict replaces a green without it; over one with it, it is
+    // dropped as any second word is.
+    public static string GateWhole(string sha)
+    {
+        return $"<!-- harness:gate:whole:{sha} -->";
+    }
+
+    // Whether the head's standing green is a whole run's; a lapse takes it with the green.
+    public static bool WholeGreenAt(IEnumerable<string> bodies, string sha)
+    {
+        var whole = false;
+        foreach (var body in bodies)
+        {
+            foreach (Match m in GateMatches(body))
+            {
+                if (m.Groups[2].Value != sha) continue;
+                if (m.Groups[1].Value == "lapsed") whole = false;
+                else if (m.Groups[1].Value == "green") whole |= Regex.IsMatch(body, $@"^{Regex.Escape(GateWhole(sha))}[ \t]*\r?$", RegexOptions.Multiline);
+            }
+        }
+        return whole;
+    }
+
+    // Beside a green whose selected run goes on in its gate's job, beside the review: the head lands only
+    // once that run says green, and by `until` it has said, or its job is gone. No verdict.
+    public static string SelectedOwed(string sha, DateTimeOffset until)
+    {
+        return $"<!-- harness:gate:selected:owed:{sha}:{until.ToUnixTimeSeconds()} -->";
+    }
+
+    // The selected run's own word at the head, beside its green; a red one also takes the green back
+    // (GateLapsed) and is the gate's red.
+    public static string Selected(bool green, string sha)
+    {
+        return $"<!-- harness:gate:selected:{(green ? "green" : "red")}:{sha} -->";
+    }
+
+    // The head's selected run: pending while owed and unsaid, with the time it is owed by; green or red
+    // once said; null when none is owed. A lapse takes it with the green.
+    public static (CiState State, DateTimeOffset Until)? SelectedAt(IEnumerable<string> bodies, string sha)
+    {
+        (CiState, DateTimeOffset)? at = null;
+        foreach (var body in bodies)
+        {
+            foreach (Match m in Regex.Matches(body, @"^<!-- harness:gate:(?:selected:(owed|green|red)|(lapsed)):([0-9a-f]+)(?::(\d+))?(?::[0-9a-f]+)? -->[ \t]*\r?$", RegexOptions.Multiline))
+            {
+                if (m.Groups[3].Value != sha) continue;
+                if (m.Groups[2].Success)
+                {
+                    at = null;
+                    continue;
+                }
+                var until = m.Groups[4].Success && long.TryParse(m.Groups[4].Value, out var epoch) ? DateTimeOffset.FromUnixTimeSeconds(epoch) : at?.Item2 ?? DateTimeOffset.MinValue;
+                at = m.Groups[1].Value switch
+                {
+                    "owed" => (CiState.Pending, until),
+                    "green" => (CiState.Green, until),
+                    _ => (CiState.Red, until),
+                };
+            }
+        }
+        return at;
     }
 
     // A head red only where main is red: no round owes it, and it is gated again once main moves.
     public static string GateWaits(string sha, string main)
     {
         return $"<!-- harness:gate:waits:{sha}:{main} -->";
+    }
+
+    // A pin's head whose red tests went to the story built on its branch (PinBumps.Hold): it waits open,
+    // and is not sent again until its head moves. No verdict.
+    public static string PinHeld(string sha, int story, DateTimeOffset at)
+    {
+        return $"<!-- harness:pin:held:{sha}:{story}:{at.ToUnixTimeSeconds()} -->";
+    }
+
+    // The story the head's red went to; null when it went to none.
+    public static int? PinHeldAt(IEnumerable<string> bodies, string sha)
+    {
+        return PinHolds(bodies).LastOrDefault(h => h.Sha == sha) is { Sha: not null } held ? held.Story : null;
+    }
+
+    // Since when the PR has waited open on a red: its first hold, whatever head it was at.
+    public static DateTimeOffset? PinHeldSince(IEnumerable<string> bodies)
+    {
+        return PinHolds(bodies).Select(h => (DateTimeOffset?)h.At).Min();
+    }
+
+    static IEnumerable<(string Sha, int Story, DateTimeOffset At)> PinHolds(IEnumerable<string> bodies)
+    {
+        foreach (var body in bodies)
+        {
+            foreach (Match m in Regex.Matches(body, @"^<!-- harness:pin:held:([0-9a-f]+):(\d+):(\d+) -->[ \t]*\r?$", RegexOptions.Multiline))
+            {
+                if (int.TryParse(m.Groups[2].Value, out var story) && long.TryParse(m.Groups[3].Value, out var at))
+                {
+                    yield return (m.Groups[1].Value, story, DateTimeOffset.FromUnixTimeSeconds(at));
+                }
+            }
+        }
     }
 
     // Beside the lapse that takes a head's own red back when a round that pushed nothing said why in words:
@@ -361,7 +896,7 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     // The bodies on a thread that this harness or another of the fleet wrote: a marker from anyone else is a forgery.
     public IEnumerable<string> Bodies(IEnumerable<PrNote> thread, string login)
     {
-        return thread.Where(n => string.Equals(n.Author, login, StringComparison.OrdinalIgnoreCase) || _authors.Contains(n.Author, StringComparer.OrdinalIgnoreCase)).Select(n => n.Body);
+        return thread.Where(n => Mine(n.Author, login)).Select(n => n.Body);
     }
 
     // A text with the protocol's markers taken out until none remains (removing one can join the halves of another), for words that are not the harness's own.

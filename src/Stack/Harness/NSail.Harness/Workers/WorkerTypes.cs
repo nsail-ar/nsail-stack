@@ -29,7 +29,7 @@ public static class WorkerTypes
     static readonly string PrStages = string.Join('|', Stages.Worked);
 
     // The holds a story waits under for someone's word; locks (a job's own labels) are the engine's.
-    static readonly List<string> Holds = ["!ruling", "!stalled", "!blocked", "!hand", "!unwalkable"];
+    static readonly List<string> Holds = ["!ruling", "!stalled", "!blocked", "!hand", "!unwalkable", "!halving"];
 
     static ActionOptions MoveTo(string stage)
     {
@@ -78,19 +78,32 @@ public static class WorkerTypes
         // story's stall. Split: filed again as parts under it, which are what is built.
         // Elsewhere: its parts in other repositories are filed first and it waits for them blocked; it ends a stall too, so the
         // story returns from its blockers to the round on its PR.
+        // Reverted: a release red sorted complex, whose culprits' revert the harness opened onto
+        // main: to Review, where its release job proves it and it lands on green with no read.
+        // Halve: a release red sorted with no culprit: to Ready wearing `halving`,
+        // while its release job halves the commits for the one that turned its tests red.
         // Closed: a `telemetry` story whose error did not recur, closed as completed — the watch files it again.
+        // Acted: a stalled story's verbs ran (Jobs.Verbs), which end the stall. Repeated: a cause took the same
+        // verb a second time in a week, so the harness filed a story about itself and this one waits on it.
+        // Held: what moves it is a hand's (the analyst's `hand`, or a stall nothing moved since the one before):
+        // it waits `stalled` where it stands, which the job put on, until a hand lifts the label.
         ["Analyze"] = new("Analyze", WorkKind.Analyze, true, true,
             new FilterOptions { Status = Stages.Analyze, SubIssues = "0", Pr = "none", Labels = Holds },
-            [.. WorkerType.BaseEvents, "Ready", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere"],
+            [.. WorkerType.BaseEvents, "Ready", "Reverted", "Halve", "Ruling", "Unwalkable", "Done", "Closed", "Split", "Elsewhere", "Acted", "Repeated", "Held"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Ready"] = [MoveTo(Stages.Ready), Remove(Labels.Stalled)],
+                ["Reverted"] = [MoveTo(Stages.Review), Remove(Labels.Stalled)],
+                ["Halve"] = [MoveTo(Stages.Ready), Add(Labels.Halving), Remove(Labels.Stalled)],
                 ["Ruling"] = [Add(Labels.Ruling), Remove(Labels.Stalled)],
                 ["Unwalkable"] = [Add(Labels.Unwalkable), Remove(Labels.Stalled)],
                 ["Done"] = [MoveTo(Stages.Merged), Remove(Labels.Stalled)],
                 ["Closed"] = [MoveTo(Stages.Closed), Remove(Labels.Stalled), Close()],
                 ["Split"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
                 ["Elsewhere"] = [MoveTo(Stages.Backlog), Remove(Labels.Stalled)],
+                ["Acted"] = [Remove(Labels.Stalled)],
+                ["Repeated"] = [Add(Labels.Blocked), Remove(Labels.Stalled)],
+                ["Held"] = [],
             }, Minutes: 45),
         // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Answered:
         // the builder answered its review's findings in words, with nothing to push: to Review, where the
@@ -141,14 +154,15 @@ public static class WorkerTypes
             }, Minutes: 60),
         // Verify a PR (Target pr) runs over stories; Verify main (Target main) on its own: see Kind.
         // OutOfTime: a PR's head red by time alone (the clock ran out with nothing failed, past the one
-        // retry a saturated machine earns); no builder can make the machine faster, so it waits for a hand.
+        // retry a saturated machine earns); no builder can make the machine faster, so the analyst reads it
+        // (`stalled`), and may have the head gated again (Jobs.Verbs).
         // Stalled: red again at the one more gate a round's words bought (DevJob.Rerun), for the analyst and a hand.
         ["Verify"] = new("Verify", WorkKind.Gate, true, false,
             new FilterOptions { Status = PrStages, Pr = "open", Checks = "ungated", Labels = Holds },
             [.. WorkerType.BaseEvents, Jobs.GateJob.OutOfTimeEvent, Jobs.GateJob.StalledEvent],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
-                [Jobs.GateJob.OutOfTimeEvent] = [Add(Labels.Hand)],
+                [Jobs.GateJob.OutOfTimeEvent] = [Add(Labels.Stalled), MoveTo(Stages.Analyze)],
                 [Jobs.GateJob.StalledEvent] = [MoveTo(Stages.Analyze)],
             }, Minutes: 45),
         // One story walked in a browser on the test tenant, the one its release went live on; its
@@ -157,7 +171,7 @@ public static class WorkerTypes
         // bug since a hand last lifted a hold — a fix that did not hold waits for a hand. Unwalkable: the
         // story cannot be walked as it stands (it needs something nobody provided: an account, an
         // environment, a person, a payment), so it stays Released wearing `unwalkable` and the report
-        // says what a hand provides; the label off, it is walked again. NotLive: its tenant does not run it yet; nothing moves and it is asked again after QaJob.NotLiveRecheck.
+        // says what a hand provides; the label off, it is walked again. NotLive: its tenant does not run it yet; nothing moves, and the pass plans no walk of it until it does (LiveBuilds), or for QaJob.DoubtRecheck where it reads otherwise.
         // Doubt: the walk could not be made for a reason outside the story (the tenant is down, the
         // tools failed); its report goes on the story, nothing moves and it is tried once more after
         // QaJob.DoubtRecheck, or at the horizon its report names (`Until:`, capped by DoubtHoldHours).

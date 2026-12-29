@@ -5,8 +5,8 @@ using NSail.Data;
 
 // Two kits' jobs of one simple name, each in its kit's namespace: distinct jobs, never siblings.
 // A pair belongs to one test class: the runner's meter has one name for the whole process and a
-// reading carries only the job's simple name, so two classes running one pair in parallel read
-// each other's gauges.
+// reading carries only the job's name, so two classes running one pair in parallel read each
+// other's numbers.
 namespace NSail.Background.Tests.KitOne
 {
     // JobLockTests' pair.
@@ -26,6 +26,15 @@ namespace NSail.Background.Tests.KitOne
         {
         }
     }
+
+    // JobTimeoutTests' pair.
+    sealed class PurgeJob : TwinJob
+    {
+        public PurgeJob(Gate gate, Twins twins)
+            : base(gate, twins.One)
+        {
+        }
+    }
 }
 
 namespace NSail.Background.Tests.KitTwo
@@ -41,6 +50,14 @@ namespace NSail.Background.Tests.KitTwo
     sealed class TallyJob : TwinJob
     {
         public TallyJob(Gate gate, Twins twins)
+            : base(gate, twins.Two)
+        {
+        }
+    }
+
+    sealed class PurgeJob : TwinJob
+    {
+        public PurgeJob(Gate gate, Twins twins)
             : base(gate, twins.Two)
         {
         }

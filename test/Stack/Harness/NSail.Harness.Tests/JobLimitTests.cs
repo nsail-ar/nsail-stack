@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSail.Harness.Agents;
+using NSail.Harness.Api;
 using NSail.Harness.Board;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
@@ -32,6 +33,7 @@ namespace NSail.Harness.Tests;
 public sealed class JobLimitTests : IDisposable
 {
     const int Story = 5;
+    static readonly TimeSpan Beat = TimeSpan.FromMilliseconds(200);
     readonly string _root = Directory.CreateTempSubdirectory("job-limit").FullName;
     readonly MemoryBoard _board = new();
     readonly Locks _locks = new();
@@ -52,7 +54,7 @@ public sealed class JobLimitTests : IDisposable
         var jobs = _context = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0]), (new Framework(), options.Repositories[1])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, _locks, workspace,
             _history, new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), _lifetime, _metrics,
-            new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs));
+            new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs)) { Beat = Beat };
         _board.Add(Story, stage: Stages.InProgress, labels: [Labels.Claimed]);
     }
 
@@ -357,6 +359,64 @@ public sealed class JobLimitTests : IDisposable
         Assert.Contains(Labels.Stalled, _board.Cards[7].Labels);
     }
 
+    // The harness's own lift between two breaks is no fresh start, nor its words a word between them; a hand's is.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABreakBeforeALiftCountsOnlyWhenTheLiftIsTheHarnesss(bool own)
+    {
+        await End(new InvalidOperationException("boom"));
+        await _board.Lift(Story, Labels.Unwalkable, by: own ? "harness" : "ana", own: own);
+
+        await End(new InvalidOperationException("boom"));
+
+        Assert.Equal(2, Broke());
+        Assert.Equal(own, _board.Cards[Story].Labels.Contains(Labels.Stalled));
+    }
+
+    // A job that said it lifts the stall and broke before its ending did: the label is still on, so what it
+    // said is taken back and the next lift is a hand's.
+    [Fact]
+    public async Task ALiftAJobAnnouncedAndNeverMadeIsWithdrawnWhenItEnds()
+    {
+        await _board.AddLabels(Story, Labels.Stalled);
+
+        await Sail(new Announces(Dev(), _context, _board));
+
+        Assert.Contains(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.Contains(_board.Cards[Story].Comments, c => c.Body.Contains(Markers.LiftWithdrawn(Labels.Stalled)));
+        await _board.RemoveLabel(Story, Labels.Stalled);
+        Assert.NotNull(await _context.LastLift(Story));
+    }
+
+    sealed class Announces(WorkItem item, JobContext jobs, MemoryBoard board) : IJob
+    {
+        public WorkItem Item => item;
+
+        public async Task<JobOutcome> Run(int slot, string logPath, CancellationToken ct)
+        {
+            await board.Comment(Story, $"Claim.\n\n{Markers.Lifting(Labels.Stalled)}");
+            jobs.Announced(item).Add(Labels.Stalled);
+            throw new InvalidOperationException("boom");
+        }
+    }
+
+    // The break that puts `stalled` on says the stall is the machine's; one on a story already stalled does not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASecondBreakMarksTheStallItPutOnAsTheMachines(bool already)
+    {
+        if (already) await _board.AddLabels(Story, Labels.Stalled);
+
+        await End(new InvalidOperationException("boom"));
+        await End(new InvalidOperationException("boom"));
+
+        Assert.Equal(2, Broke());
+        Assert.Equal(already ? 0 : 1, _board.Cards[Story].Comments.Count(c => c.Body.Contains(Markers.BrokeStalled, StringComparison.Ordinal)));
+        Assert.Contains(Labels.Stalled, _board.Cards[Story].Labels);
+    }
+
     // GitHub's answers to a read, the same to every call; each call is counted.
     sealed class GitHubAnswers(HttpStatusCode status, string body, params (string Name, string Value)[] headers) : HttpMessageHandler
     {
@@ -386,16 +446,12 @@ public sealed class JobLimitTests : IDisposable
         return Sail(new DevJob(Dev(), _context, _history));
     }
 
-    const string RateLimited = """{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}""";
-
-    const string SecondaryLimit = """{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}""";
-
     // What four Develop jobs on one machine read in the same second: GitHub's limit on the token, in a 200.
     [Fact]
     public async Task ADevelopWhoseStageReadGitHubLimitsInA200EndsOnTheProvider()
     {
         using var jobs = new Jobs();
-        var answers = StageAnswers(HttpStatusCode.OK, RateLimited);
+        var answers = StageAnswers(HttpStatusCode.OK, RecordedAnswers.GraphQlLimited);
         var before = DateTimeOffset.UtcNow;
 
         var first = await Develop();
@@ -417,11 +473,11 @@ public sealed class JobLimitTests : IDisposable
 
     public static TheoryData<HttpStatusCode, string, string, bool> ProviderAnswers => new()
     {
-        { HttpStatusCode.OK, RateLimited, "rate limited — GraphQL, retry in 1m", true },
+        { HttpStatusCode.OK, RecordedAnswers.GraphQlLimited, "rate limited — GraphQL, retry in 1m", true },
         { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"INTERNAL","message":"Something went wrong."}]}""", "provider failed — GraphQL", false },
         { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"SERVICE_UNAVAILABLE","message":"Unavailable."}]}""", "provider failed — GraphQL", false },
         { HttpStatusCode.OK, """{"data":null,"errors":[{"type":"TIMEOUT","message":"Took too long."}]}""", "provider failed — GraphQL", false },
-        { HttpStatusCode.Forbidden, SecondaryLimit, "rate limited — 403 POST /graphql, retry in 1m", true },
+        { HttpStatusCode.Forbidden, RecordedAnswers.SecondaryLimit, "rate limited — 403 POST /graphql, retry in 1m", true },
         { HttpStatusCode.TooManyRequests, "{}", "rate limited — 429 POST /graphql, retry in 1m", true },
     };
 
@@ -450,7 +506,7 @@ public sealed class JobLimitTests : IDisposable
     public async Task ALimitInA200WithNoCallsLeftHoldsUntilTheReset()
     {
         var reset = DateTimeOffset.UtcNow.AddMinutes(5);
-        StageAnswers(HttpStatusCode.OK, RateLimited, ("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        StageAnswers(HttpStatusCode.OK, RecordedAnswers.GraphQlLimited, ("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var before = DateTimeOffset.UtcNow;
 
         var ended = await Develop();
@@ -785,6 +841,32 @@ public sealed class JobLimitTests : IDisposable
     }
 
     [Fact]
+    public async Task ARestartAskedUnderAHandsPauseShowsByWhenItRestartsAndThePauseStaysTheHands()
+    {
+        var job = new Ends(Dev());
+        var running = new RunningJob("job-held", job.Item, 1, DateTimeOffset.UtcNow, Path.Combine(_root, "job-held.log"));
+        Running()[running.Id] = running;
+        var sailing = _loop.Sail(job, running);
+        _loop.Pause("a hand");
+        Assert.Null(_loop.RestartsBy);
+
+        _loop.Restart("a deploy");
+
+        Assert.Equal("a hand", _loop.Paused);
+        Assert.Equal(running.Started + TimeSpan.FromMinutes(10), _loop.RestartsBy);
+
+        // A hand's bound before the drain's end is when it restarts.
+        _loop.Restart("a deploy", TimeSpan.FromMinutes(1));
+
+        Assert.Equal("a hand", _loop.Paused);
+        Assert.InRange(_loop.RestartsBy!.Value, running.Started + TimeSpan.FromMinutes(1), running.Started + TimeSpan.FromMinutes(2));
+
+        job.Done.SetResult();
+        await sailing;
+        Environment.ExitCode = 0;
+    }
+
+    [Fact]
     public async Task AResumeDuringARestartsDrainLeavesTheRestartStanding()
     {
         var job = new Ends(Dev());
@@ -847,34 +929,115 @@ public sealed class JobLimitTests : IDisposable
         return (ended, id);
     }
 
+    // No pass runs while the beats go by, as when the code host or a long plan holds one: the running
+    // job's lock is renewed on the loop's own beat, never three beats apart, so it never lapses.
     [Fact]
-    public async Task AHandStopsOneDevJobAndItsStoryGoesBackWithNothingSaidOrCounted()
+    public async Task ARunningJobsLockIsRenewedOnItsOwnBeatWhileNoPassRuns()
+    {
+        var (ended, id) = await Running(new Waits(Dev()));
+        using var keeping = new CancellationTokenSource();
+        var keeper = _loop.KeepLocks(keeping.Token);
+
+        var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
+        while (_locks.RenewedNow.Count < 5 && DateTimeOffset.UtcNow < until) await Task.Delay(20);
+        await keeping.CancelAsync();
+        await keeper;
+
+        var renewed = _locks.RenewedNow;
+        Assert.True(renewed.Count >= 5);
+        Assert.All(renewed, r => Assert.Equal(($"{Story}", "box", id), (r.Lock, r.Holder.Machine, r.Holder.Job)));
+        var gaps = renewed.Zip(renewed.Skip(1), (a, b) => b.Holder.At - a.Holder.At);
+        Assert.All(gaps, g => Assert.True(g < Beat * (Markers.ClaimLapse / Markers.ClaimBeat), $"{g.TotalMilliseconds:F0} ms between renewals"));
+        Assert.Contains(id, Running().Keys);
+        Assert.True(_loop.Stop(id));
+        await ended.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    // A beat that finds the story's lock another harness's stops the job, and the job writes nothing
+    // after: no comment, no label off, no stage, no lock let go. The story is that harness's now.
+    [Fact]
+    public async Task ARenewalThatFindsAnotherHolderStopsTheJobAndNothingOfItReachesTheBoardOrTheLocks()
+    {
+        var (ended, id) = await Running(new Waits(Dev()));
+        _locks.Renews = false;
+        using var keeping = new CancellationTokenSource();
+        var keeper = _loop.KeepLocks(keeping.Token);
+
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+        await keeping.CancelAsync();
+        await keeper;
+
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Equal(HarnessLoop.LostOutcome, record.Outcome);
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.Contains(Labels.Claimed, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.InProgress, _board.Cards[Story].Stage);
+        Assert.Empty(_locks.Released);
+        Assert.DoesNotContain(id, Running().Keys);
+        Assert.False(_context.Lost(Dev()));
+        Assert.Contains(_logs.Written, w => w.Level == LogLevel.Warning && w.Text.Contains("its lock went to another harness — the job stops and writes nothing more", StringComparison.Ordinal));
+    }
+
+    // A job that lost its lock and returned anyway takes none of its ending's actions on the board.
+    [Fact]
+    public async Task AJobThatLostItsLockAndEndedAnywayTakesNoneOfItsEndingsActions()
+    {
+        var job = new Ends(Dev());
+        var running = new RunningJob("job-lost", job.Item, 1, DateTimeOffset.UtcNow, Path.Combine(_root, "job-lost.log"));
+        Running()[running.Id] = running;
+        var sailing = _loop.Sail(job, running);
+        _locks.Renews = false;
+        using var keeping = new CancellationTokenSource();
+        var keeper = _loop.KeepLocks(keeping.Token);
+        var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
+        while (!_context.Lost(job.Item) && DateTimeOffset.UtcNow < until) await Task.Delay(20);
+
+        job.Done.SetResult();
+        await sailing;
+        await keeping.CancelAsync();
+        await keeper;
+
+        var record = _history.Jobs().Last(j => j.Id == running.Id);
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Contains(Labels.Claimed, _board.Cards[Story].Labels);
+        Assert.Equal(Stages.InProgress, _board.Cards[Story].Stage);
+        Assert.Empty(_locks.Released);
+    }
+
+    // A hand's stop of a Dev: released as any stop is, its record and one comment say who, when and why, and the
+    // story keeps `hand` so no harness takes it again. Nothing is counted; every other job runs on.
+    [Fact]
+    public async Task AHandStopsOneDevJobAndItsStoryWaitsForTheHandWithWhoAndWhySaid()
     {
         var other = await Running(new Waits(new WorkItem(WorkKind.Dev, 7, null, "rest", "rest", Worker: "dev")));
         _board.Add(7, stage: Stages.InProgress, labels: [Labels.Claimed]);
         var (ended, id) = await Running(new Waits(Dev()));
 
-        Assert.True(_loop.Stop(id));
+        Assert.True(_loop.Stop(id, "emma", "ya lo terminó una mano"));
         var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(HarnessLoop.StoppedResult, record.Result);
-        Assert.StartsWith("stopped by a hand at ", record.Outcome);
-        Assert.EndsWith(" UTC", record.Outcome);
-        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.Matches(@"^stopped by emma at \d\d:\d\d UTC: ya lo terminó una mano$", record.Outcome);
+        var comment = Assert.Single(_board.Cards[Story].Comments);
+        Assert.Matches(@"^emma stopped the harness's dev job on box at \d\d:\d\d UTC: ya lo terminó una mano\. ", comment.Body);
+        Assert.DoesNotContain(Markers.Broke, comment.Body);
+        Assert.Contains(Labels.Hand, _board.Cards[Story].Labels);
         Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
         Assert.DoesNotContain(Labels.Claimed, _board.Cards[Story].Labels);
         Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
         Assert.Equal(new[] { Story }, _locks.Released);
+        Assert.Contains(Labels.Hand, Planner.Holds);
         Assert.False(_loop.Stop(id));
         Assert.False(_loop.Stop("no-such-job"));
         Assert.Contains(other.Id, Running().Keys);
         Assert.False(other.Ended.IsCompleted);
+        Assert.Empty(_board.Cards[7].Comments);
         Assert.True(_loop.Stop(other.Id));
         await other.Ended.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
-    public async Task AHandStopsAGateJobAndItsLockIsReleased()
+    public async Task AHandStopsAGateJobAndItsStoryWaitsForTheHandWithNoWhySaidAsAHand()
     {
         var (ended, id) = await Running(new Waits(new WorkItem(WorkKind.Gate, Story, 9, "gate", "no gate at this head", Worker: "verify-pr")));
 
@@ -882,7 +1045,40 @@ public sealed class JobLimitTests : IDisposable
         var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Matches(@"^stopped by a hand at \d\d:\d\d UTC$", record.Outcome);
+        var comment = Assert.Single(_board.Cards[Story].Comments);
+        Assert.Matches(@"^a hand stopped the harness's gate job on box at \d\d:\d\d UTC\. ", comment.Body);
+        Assert.Contains(Labels.Hand, _board.Cards[Story].Labels);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
         Assert.Equal(new[] { Story }, _locks.Released);
+    }
+
+    [Fact]
+    public async Task AHandStopsAJobWithNoStoryAndNoBoardIsTouched()
+    {
+        var (ended, id) = await Running(new Waits(new WorkItem(WorkKind.Release, null, null, "manual", "by hand", ProductName: "shop")));
+
+        Assert.True(_loop.Stop(id, "emma"));
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HarnessLoop.StoppedResult, record.Result);
+        Assert.Matches(@"^stopped by emma at \d\d:\d\d UTC$", record.Outcome);
+        Assert.All(_board.Cards.Values, c => Assert.Empty(c.Comments));
+        Assert.All(_board.Cards.Values, c => Assert.DoesNotContain(Labels.Hand, c.Labels));
+    }
+
+    // StopJob's By and Why reach the record; an empty By is "a hand", and an id not running is not found.
+    [Fact]
+    public async Task StopJobsByAndWhyReachTheRecord()
+    {
+        var handler = new HarnessHandler(_loop, new HarnessOptions(), null!, null!, null!, null!, null!, null!, null!, null!, null!);
+        var (ended, id) = await Running(new Waits(Dev()));
+
+        await handler.Handle(new StopJob { Id = id, By = " ", Why = "ya lo terminó una mano" });
+        var record = await ended.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Matches(@"^stopped by a hand at \d\d:\d\d UTC: ya lo terminó una mano$", record.Outcome);
+        await Assert.ThrowsAsync<NSail.Problems.BusinessException>(() => handler.Handle(new StopJob { Id = id, By = "emma" }));
     }
 
     // A QA walk's hold is when the planner walks the story again, a quiet ending's included: not sooner nor
@@ -921,14 +1117,14 @@ public sealed class JobLimitTests : IDisposable
     }
 
     // A pass plans no walk of a story walked, locked, or whose Test worker's conditions do not hold: the clock a
-    // NotLive walk left stays while the board shows it waiting, its lock label included.
+    // doubted walk left stays while the board shows it waiting, its lock label included.
     [Fact]
-    public async Task ANotLiveWalksRecheckStaysWhileTheBoardShowsItsStoryWaiting()
+    public async Task ADoubtedWalksRecheckStaysWhileTheBoardShowsItsStoryWaiting()
     {
         _board.Add(7, stage: Stages.Released);
         var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
 
-        await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "The tenant did not answer.")));
         _loop.Unwalked([Card(7, Stages.Released)]);
         _loop.Unwalked([Card(7, Stages.Qa, Labels.Walking)]);
 
@@ -939,7 +1135,62 @@ public sealed class JobLimitTests : IDisposable
     [Theory]
     [InlineData(Stages.Ready, null)]
     [InlineData(Stages.Released, Labels.Unwalkable)]
-    public async Task ANotLiveWalksRecheckGoesWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold)
+    public async Task ADoubtedWalksRecheckGoesWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold)
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "The tenant did not answer.")));
+        _loop.Unwalked([hold is null ? Card(7, stage) : Card(7, stage, hold)]);
+
+        Assert.False(_loop.WalksLater(walk));
+    }
+
+    // A walk that started and ended NotLive (a worker's own command, which no pass reads for; a tenant the pass
+    // read live and the job behind) is not started again on the next pass. A pass that reads the tenant on a
+    // build that lacks the story holds the walk itself: the clock goes, and the walk is planned the pass the tenant takes the build.
+    [Fact]
+    public async Task ANotLiveWalkWaitsUntilAPassHoldsItOnWhatItsTenantSaid()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest", Worker: "test");
+        var plan = new Plan([walk], [], []);
+        (Issue, string)[] walks = [(Card(7, Stages.Released), "test")];
+
+        await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        Assert.True(_loop.WalksLater(walk));
+
+        Assert.Equal([walk], _loop.HoldWalks(plan, walks, LiveBuilds.Read.None).Items);
+        Assert.True(_loop.WalksLater(walk));
+
+        Assert.Empty(_loop.HoldWalks(plan, walks, new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int>(), [], [])).Items);
+        Assert.True(_loop.WalksLater(walk));
+
+        Assert.Empty(_loop.HoldWalks(plan, walks, new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int> { 7 }, [], [])).Items);
+        Assert.False(_loop.WalksLater(walk));
+    }
+
+    // A pass reads for the seated walk alone: the story's scripted one stays planned, and waits its hour.
+    [Fact]
+    public async Task ANotLiveScriptsClockOutlastsAPassThatHoldsOnlyTheStorysSeatedWalk()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var seated = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest", Worker: "test");
+        var script = seated with { Worker = "script" };
+
+        await Sail(new Answers(script, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
+        var held = _loop.HoldWalks(new Plan([seated, script], [], []), [(Card(7, Stages.Released), "test")], new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int> { 7 }, [], []));
+
+        Assert.Equal([script], held.Items);
+        Assert.True(_loop.WalksLater(script));
+    }
+
+    [Theory]
+    [InlineData(Stages.Released, null, true)]
+    [InlineData(Stages.Qa, Labels.Walking, true)]
+    [InlineData(Stages.Ready, null, false)]
+    [InlineData(Stages.Released, Labels.Unwalkable, false)]
+    public async Task ANotLiveWalksClockGoesOnlyWhenTheBoardShowsItsStoryOutOfTheWalks(string stage, string? hold, bool waits)
     {
         _board.Add(7, stage: Stages.Released);
         var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
@@ -947,7 +1198,82 @@ public sealed class JobLimitTests : IDisposable
         await Sail(new Answers(walk, new JobOutcome("walked: NotLive", Event: "NotLive", Report: "")));
         _loop.Unwalked([hold is null ? Card(7, stage) : Card(7, stage, hold)]);
 
+        Assert.Equal(waits, _loop.WalksLater(walk));
+    }
+
+    // K2: a doubt's hold is the doubt's, whatever a pass reads of the tenant.
+    [Fact]
+    public async Task ADoubtsHoldOutlastsAPassThatReadsItsTenantBehind()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest", Worker: "test");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Doubt", Event: "Doubt", Report: "The tenant did not answer.")));
+        _loop.HoldWalks(new Plan([walk], [], []), [(Card(7, Stages.Released), "test")], new LiveBuilds.Read(new HashSet<int> { 7 }, new HashSet<int> { 7 }, [], []));
+
+        Assert.True(_loop.WalksLater(walk));
+    }
+
+    // A walk the quota wall stopped, or one that found its story moved, walked nothing: the story is not held
+    // as walked until the next cut, and takes no recheck clock either. A verdict still holds it.
+    [Fact]
+    public async Task AWalkThatEndedWithoutWalkingIsNotHeldAsWalked()
+    {
+        _board.Add(7, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walk stopped at the quota wall", DateTimeOffset.UtcNow.AddMinutes(-1))));
+        await Sail(new Answers(walk, new JobOutcome("in Ready now — not walked", Idle: true)));
+
+        Assert.False(_loop.WalkedSinceCut(walk, null));
         Assert.False(_loop.WalksLater(walk));
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Unwalkable", Event: "Unwalkable", Report: "It needs an account.")));
+
+        Assert.True(_loop.WalkedSinceCut(walk, null));
+    }
+
+    // A story walked `unwalkable` is held as walked only while it wears the label: the hand that takes it off has
+    // it walked again by the machine that walked it, before the next cut. A walk that left no label (a dead
+    // walker) still waits for the cut, and so does the story while it wears the label.
+    [Fact]
+    public async Task AHandsLiftOfUnwalkableHasTheStoryWalkedAgainByTheMachineThatWalkedIt()
+    {
+        _board.Add(7, stage: Stages.Released);
+        _board.Add(8, stage: Stages.Released);
+        var walk = new WorkItem(WorkKind.Qa, 7, null, "rest", "rest");
+        var dead = new WorkItem(WorkKind.Qa, 8, null, "rest", "rest");
+
+        await Sail(new Answers(walk, new JobOutcome("walked: Unwalkable", Event: "Unwalkable", Report: "It needs an account.")));
+        await Sail(new Answers(dead, new JobOutcome("walked: NoVerdict", Event: "NoVerdict", Failed: true, Report: "")));
+        _loop.Unwalked([Card(7, Stages.Released), Card(8, Stages.Released)]);
+        _loop.Unwalked([Card(7, Stages.Released, Labels.Unwalkable), Card(8, Stages.Released)]);
+
+        Assert.True(_loop.WalkedSinceCut(walk, null));
+
+        _loop.Unwalked([Card(7, Stages.Released), Card(8, Stages.Released)]);
+
+        Assert.False(_loop.WalkedSinceCut(walk, null));
+        Assert.True(_loop.WalkedSinceCut(dead, null));
+    }
+
+    // One closed story the board refuses to move is said by its number and left for the next pass: the
+    // sweep goes on to the others, and the pass it runs in does not fail.
+    [Fact]
+    public async Task AClosedStoryTheBoardRefusesToMoveDoesNotStopTheSweep()
+    {
+        _board.Add(7, stage: Stages.Review, closedAt: DateTimeOffset.UtcNow);
+        _board.Add(8, stage: Stages.Ready, closedAt: DateTimeOffset.UtcNow);
+        _board.ClosedLately.AddRange([(7, Stages.Review), (8, Stages.Ready)]);
+        _board.NextSetStageThrows = new ProviderException("403 the project refuses the item");
+
+        await _loop.SweepClosed(CancellationToken.None);
+
+        Assert.Equal(Stages.Review, _board.Cards[7].Stage);
+        Assert.Equal(Stages.Closed, _board.Cards[8].Stage);
+        var said = Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning);
+        Assert.Contains("#7", said.Text);
+        Assert.Contains("403 the project refuses the item", said.Text);
     }
 
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob
@@ -1059,12 +1385,17 @@ public sealed class JobLimitTests : IDisposable
 
         public List<(string Lock, LockHolder Holder)> Renewed { get; } = [];
 
+        public IReadOnlyList<(string Lock, LockHolder Holder)> RenewedNow
+        {
+            get { lock (Renewed) return Renewed.ToList(); }
+        }
+
         // Whether a renewal finds the lock still the caller's.
-        public bool Renews { get; init; } = true;
+        public bool Renews { get; set; } = true;
 
         public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
         {
-            Renewed.Add(($"{story}", owner));
+            lock (Renewed) Renewed.Add(($"{story}", owner));
             return Task.FromResult(Renews);
         }
 
@@ -1084,9 +1415,9 @@ public sealed class JobLimitTests : IDisposable
             return Task.FromResult<IReadOnlyDictionary<string, LockHolder>>(new Dictionary<string, LockHolder>());
         }
 
-        public Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default)
+        public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());
+            return Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(new Dictionary<int, LockHolder>());
         }
     }
 

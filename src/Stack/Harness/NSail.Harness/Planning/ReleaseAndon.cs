@@ -7,37 +7,44 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Planning;
 
 // The release andon. A product whose cut failed has an open red story (the one the Release worker
-// files when its suite is red); until that story ships, the release's work (the red story's
-// analysis, build and PR work, a red main's, main's gate and the product's own cut) takes the first
-// turn. It holds no merge: the red is fixed on the release branch the cut failed on (DevJob builds a
-// red story there, its PR's base is that branch), the cut is made from it, and the fix goes back to
-// the default branch by the merge-back PR (MergeBack), so the line never waits on a release. A hand
-// lifts it by closing the story or moving it to Released, or its product published a release after
-// the fix merged (ShippedFixes). A release of another repository (WorkerOptions.Repository) lights
+// files when its suite is red); until that story ships, the release's work (the product's own release
+// job, which takes the red from its analysis to its cut, a red main's work and main's gate) takes the
+// first turn. It holds no merge: the fix lands on main and the release job carries it to the branch the
+// cut failed on (ReleaseJob.Mend), so the line never waits on a release. A hand lifts it by closing the
+// story or moving it to Released; it lifts too when the product published a release after the fix merged
+// (ShippedFixes), or when the fix's green on main closes a red no branch holds. A release of another repository (WorkerOptions.Repository) lights
 // none: its red is no concern of the default branch's line.
 public static class ReleaseAndon
 {
     // The tier above `bug`: the most urgent turn there is.
     public const string Tier = "andon";
 
+    // How long an andon stands before the release job, with no fix on main, reverts the culprit there: one
+    // test of one story holds every story the cut carries. A PR of the red's own that is open and not red
+    // is proved first (SnapshotReader.AwaitedOf).
+    public static readonly TimeSpan Cap = TimeSpan.FromHours(2);
+
     // A story out of these has shipped (or is past it): its red no longer holds the line.
     static readonly string[] Shipped = [Stages.Released, Stages.Qa, Stages.Closed];
 
     // The products lit now, one per product a Release worker names (here or on another machine of
-    // the fleet) that has an open red story that has not shipped.
-    public static IReadOnlyList<Andon> Read(IReadOnlyList<Issue> issues, IReadOnlySet<int> shipped, IReadOnlyList<Worker> workers, PlannerOptions options)
+    // the fleet) that has an open red story that has not shipped. Lit: when each red story's newest red
+    // was reported (BoardSnapshot.RedsLit), which its two hours run from. Awaited: the PR of its own each
+    // waits for past them (BoardSnapshot.RedsAwaited).
+    public static IReadOnlyList<Andon> Read(IReadOnlyList<Issue> issues, IReadOnlySet<int> shipped, IReadOnlyList<Worker> workers, PlannerOptions options, IReadOnlyDictionary<int, DateTimeOffset>? lit = null,
+        IReadOnlyDictionary<int, string>? awaited = null)
     {
-        var lit = new List<Andon>();
+        var andons = new List<Andon>();
         foreach (var product in workers.Where(w => w.Kind == WorkKind.Release && w.Options.Product is not null && w.Options.Repository is null).Select(w => w.Options.Product!)
             .Concat(options.ReleaseProducts).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var title = options.SuiteRedTitleOf(product);
             if (issues.Where(i => i.Title == title && !Shipped.Contains(i.Stage) && !shipped.Contains(i.Number)).OrderBy(i => i.Number).FirstOrDefault() is { } story)
             {
-                lit.Add(Of(product, story));
+                andons.Add(Of(product, story, lit is not null && lit.TryGetValue(story.Number, out var at) ? at : null, awaited?.GetValueOrDefault(story.Number)));
             }
         }
-        return lit;
+        return andons;
     }
 
     // The stories whose work is the release's: each lit product's red story and a red main's, which
@@ -61,14 +68,17 @@ public static class ReleaseAndon
         };
     }
 
-    // The product's andon, its wait read off where its red story stands: a hold label first, then its stage.
-    internal static Andon Of(string product, Issue story)
+    // The product's andon, its wait read off where its red story stands: a hold label first, then its
+    // stage. Its cap counts down from its newest red (lit) while no fix is merged; unread, it says none.
+    internal static Andon Of(string product, Issue story, DateTimeOffset? lit = null, string? awaited = null)
     {
-        var andon = new Andon(product, story.Number, story.CreatedAt, "", story.Title, Stage: story.Stage);
+        var andon = new Andon(product, story.Number, story.CreatedAt, "", story.Title, Stage: story.Stage,
+            RevertsAt: lit is { } at && story.Stage != Stages.Merged ? at + Cap : null, AwaitsPr: story.Stage != Stages.Merged ? awaited : null);
         foreach (var hold in new[] { Labels.Ruling, Labels.Hand, Labels.Blocked, Labels.Stalled, Labels.Unwalkable })
         {
             if (story.Has(hold)) return andon with { Waits = $"a hand: #{story.Number} wears `{hold}`", Wait = Andon.Hand, Hold = hold };
         }
+        if (story.Has(Labels.Halving)) return andon with { Waits = $"the release job: it halves the commits of the tree that went red for #{story.Number}'s culprit", Wait = Andon.Cut };
         return story.Stage switch
         {
             Stages.Merged => andon with { Waits = $"the cut: the fix of #{story.Number} merged", Wait = Andon.Cut },

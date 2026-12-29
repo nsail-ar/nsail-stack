@@ -8,6 +8,7 @@ namespace NSail.Harness;
 public enum PauseKind
 {
     Hand,
+    Ops,
     SharedStep,
     Restart,
 }

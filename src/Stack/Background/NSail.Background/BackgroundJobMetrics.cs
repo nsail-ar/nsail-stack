@@ -25,13 +25,15 @@ public static class BackgroundJobMetrics
     /// job that runs for nobody. Reported from the first tick, never before it.</summary>
     public const string Roster = "nsail.background.job.roster";
 
-    /// <summary>How long since the job last completed a pass, counted in its own declared
+    /// <summary>How long since a sweep of the job last ended current — no pass failed and one
+    /// completed, or every tenant on the roster suspended — counted in its own declared
     /// intervals: one dimensionless number, so a single rule covers every cadence and no rule
-    /// has to know what any job's cadence is. It counts from boot until the first pass
-    /// completes, so a job that runs for nobody is late too.</summary>
+    /// has to know what any job's cadence is. It counts from boot until the first such sweep, so
+    /// a job that runs for nobody is late too, and a pass another runner held does not count.</summary>
     public const string Overdue = "nsail.background.job.overdue";
 
-    /// <summary>The job's type name. Not <c>job</c>: the Prometheus side of an OTLP gateway
+    /// <summary>The job's type name, or its <see cref="System.Type.ToString"/> (the full name, a
+    /// generic's arguments included) where another registered job shares the simple one. Not <c>job</c>: the Prometheus side of an OTLP gateway
     /// spends that label on the service itself, and a second one arriving under the same name
     /// collides with it.</summary>
     public const string JobTag = "nsail.job";

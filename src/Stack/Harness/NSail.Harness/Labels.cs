@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Reflection;
+
 namespace NSail.Harness;
 
 // The labels that hold or lock a story, and the ones that order it.
@@ -22,6 +24,10 @@ public static class Labels
     // what the walk needs, proves it by hand or closes it. Kept apart from `ruling`, which is a
     // question for whoever rules: most of what cannot be walked asks nobody anything.
     public const string Unwalkable = "unwalkable";
+
+    // The harness's own: a release red whose failed tests no culprit was named for, while its release
+    // job halves the commits of the tree that went red to find the one that did it.
+    public const string Halving = "halving";
 
     // The analyst's word that nothing of the story shows on a screen: the gate and its tests are its
     // proof, and no walk is spent on it.
@@ -55,11 +61,23 @@ public static class Labels
             .FirstOrDefault(l => l.StartsWith(AreaPrefix, StringComparison.Ordinal));
     }
 
-    // What a seat's labels.txt never sets: the machine's locks and holds, and a hand's priority.
-    public static readonly string[] SeatForbidden = [Claimed, Review, Analyzing, Walking, Ruling, Stalled, Blocked, Hand, Unwalkable, P1, AllowProtected, Screened];
+    // Every label the harness acts through, whole names only: what a live start creates where the board
+    // lacks it (HarnessLoop.EnsureLabels). The prefix is no label.
+    public static readonly IReadOnlyList<string> All = [.. typeof(Labels).GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).Where(l => !l.EndsWith(':'))];
+
+    // What a seat's labels.txt never sets on any story: the machine's locks and holds, and a hand's priority.
+    public static readonly string[] SeatForbidden = [Claimed, Review, Analyzing, Walking, Ruling, Stalled, Blocked, Hand, Unwalkable, Halving, P1, AllowProtected, Screened];
 
     public static readonly string[] Locks = [Claimed, Review, Analyzing, Walking];
 
-    // What a hand lifts to send a story back to the machine: the counts start again from there.
+    // The holds a person owns, in the order the board, the status page and the standup's mail list them.
+    public static readonly string[] Held = [Ruling, Blocked, Stalled, Hand, Unwalkable];
+
+    // The holds no analysis takes a story past, `stalled` or not, whatever its worker's filter says.
+    public static readonly string[] NotAnalyzed = [Ruling, Blocked, Hand, Unwalkable];
+
+    // What a hand lifts to send a story back to the machine: the counts start again from there. The
+    // harness lifts them by its own rules too, says so (Lifts), and no count starts again.
     public static readonly string[] Lifts = [Stalled, Ruling, Unwalkable];
 }

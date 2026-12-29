@@ -42,17 +42,29 @@ public partial class NsDateTimeField<TValue>
 
     static readonly Dictionary<string, object> Marked = new() { ["aria-invalid"] = "true" };
 
+    static readonly Dictionary<string, object> Locked = new() { ["aria-readonly"] = "true" };
+
+    static readonly Dictionary<string, object> LockedMarked = new() { ["aria-readonly"] = "true", ["aria-invalid"] = "true" };
+
     // How the refused half of a two-box field is marked, and why it is not the vendor's Error
     // parameter: Error draws the mark AND renders the helper container under this box, with an
     // empty line in it (measured, NsDateRefusalSubmitTests) — height spent on words that belong
     // to the date box above. The class is the vendor's own error state, which is what paints the
     // outline, and the splat is the half an eye cannot read: the box announces itself invalid
-    // like the date box already does. Both answers are one of two fixed values rather than built
-    // per render, for the reason NsFieldBase's own InputAttributes carries — a fresh dictionary
-    // reads as a changed parameter and re-renders the vendor input for nothing.
+    // like the date box already does. The splat also carries the lock the date box takes from
+    // InputAttributes, which the at-rest rules for a read-only field hang off (ns-mud.css), so
+    // the hour does not light like a box that takes typing. Each answer is one of fixed values
+    // rather than built per render, for the reason NsFieldBase's own InputAttributes carries — a
+    // fresh dictionary reads as a changed parameter and re-renders the vendor input for nothing.
     string? TimeMark => HasError() ? "mud-input-error" : null;
 
-    Dictionary<string, object> TimeAttributes => HasError() ? Marked : Unmarked;
+    Dictionary<string, object> TimeAttributes => (IsReadOnly, HasError()) switch
+    {
+        (true, true) => LockedMarked,
+        (true, false) => Locked,
+        (false, true) => Marked,
+        (false, false) => Unmarked,
+    };
 
     // Drawn from here for the reasons NsDateField's own Picker carries: DateBox is internal, and
     // Converter is handed before Date.

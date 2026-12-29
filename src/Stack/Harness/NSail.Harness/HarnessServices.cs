@@ -30,12 +30,15 @@ public static class HarnessServices
         // The old list would bind to nothing and start on an empty board.
         if (section.GetSection("Boards").Exists()) throw new InvalidOperationException("Harness:Boards is gone: one harness runs one board, under Harness:Board");
         services.Configure<HarnessOptions>(section);
+        // The settings Ops holds here go over the machine's before anything reads one: every part takes the
+        // options through this registration.
         services.AddSingleton(sp =>
         {
             var o = sp.GetRequiredService<IOptions<HarnessOptions>>().Value;
             o.Validate();
-            return o;
+            return new OpsSettings(o, sp.GetRequiredService<ILoggerFactory>().CreateLogger<OpsSettings>(), () => OpsSettings.TakesNow(configuration));
         });
+        services.AddSingleton(sp => sp.GetRequiredService<OpsSettings>().Options);
         services.AddTransient(sp =>
         {
             var o = sp.GetRequiredService<HarnessOptions>();
@@ -59,7 +62,7 @@ public static class HarnessServices
         services.AddSingleton(sp => new JobHistory(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<JobHistory>(sp)));
         services.AddSingleton(sp => new JobStats(sp.GetRequiredService<HarnessOptions>().WorkRoot, log: Log<JobStats>(sp)));
         services.AddSingleton(sp => new OpsLedger(sp.GetRequiredService<HarnessOptions>().WorkRoot, sp.GetRequiredService<JobHistory>(), Log<OpsLedger>(sp)));
-        services.AddSingleton(sp => new HarnessState(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<HarnessState>(sp)));
+        services.AddSingleton(sp => new HarnessState(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<HarnessState>(sp), sp.GetRequiredService<HarnessOptions>().Ops.Url));
         services.AddSingleton(sp => new BuildLeases(sp.GetRequiredService<HarnessOptions>().Builds));
         services.AddSingleton(sp =>
         {
@@ -68,6 +71,7 @@ public static class HarnessServices
             // The default repository's slots keep their old name: what a build left there stays warm.
             var workspaces = repos.All.ToDictionary(r => r.Name, r => Slots(
                 Path.Combine(o.WorkRoot, repos.IsDefault(r.Name) ? "slots" : $"slots-{r.Name.Split('/').Last()}"), r, o));
+            Shell.Log = sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(Shell).FullName!);
             return new JobContext(
                 sp.GetRequiredService<IBoard>(),
                 repos,
@@ -84,6 +88,7 @@ public static class HarnessServices
                 Configured = key => configuration[key],
                 Pressure = sp.GetRequiredService<IPressure>(),
                 Locks = sp.GetRequiredService<IStoryLock>(),
+                Doors = sp.GetRequiredService<ReadDoors>(),
             };
         });
         services.AddSingleton(sp => new Watching.WatchState(sp.GetRequiredService<HarnessOptions>().WorkRoot, Log<Watching.WatchState>(sp)));
@@ -91,12 +96,17 @@ public static class HarnessServices
         services.AddSingleton<HarnessMetrics>();
         services.TryAddSingleton<Mailing.IMailSender>(sp => new Mailing.SmtpMailSender(sp.GetRequiredService<HarnessOptions>()));
         // The load a worker may ask about over the longest window it may ask for.
-        services.AddSingleton(sp => new LoadSamples(TimeSpan.FromMinutes(Math.Max(15, LoadWindows(sp.GetRequiredService<HarnessOptions>()).DefaultIfEmpty(0).Max()))));
+        services.AddSingleton(sp => new LoadSamples(sp.GetRequiredService<HarnessOptions>().LoadWindow));
         services.AddHostedService<MachineLoad>();
         services.AddSingleton<IPressure>(_ => new ProcPressure());
         services.AddSingleton<HarnessLoop>();
         services.AddHostedService(sp => sp.GetRequiredService<HarnessLoop>());
         services.AddHttpClient(nameof(OpsReporter));
+        // The read door an Analyze seat asks through (ReadHandler): the harness's credentials, never the seat's.
+        services.AddSingleton<ReadDoors>();
+        services.AddHttpContextAccessor();
+        services.AddHttpClient(Reading.CloudflareReader.Client, http => http.Timeout = TimeSpan.FromSeconds(60));
+        services.AddSingleton<Reading.CloudflareReader>();
         services.AddHostedService<OpsReporter>();
 
         // The API (NSail.Harness.Sdk's messages) over the Stack's messaging.
@@ -115,11 +125,6 @@ public static class HarnessServices
         app.MapEndpoints();
     }
 
-    static IEnumerable<int> LoadWindows(HarnessOptions o)
-    {
-        return o.Workers.Values.Select(w => w.When).Concat(o.Conditions.Values).SelectMany(c => new[] { c.Cpu?.Minutes ?? 0, c.Memory?.Minutes ?? 0 });
-    }
-
     static ILogger Log<T>(IServiceProvider sp)
     {
         return sp.GetRequiredService<ILoggerFactory>().CreateLogger<T>();
@@ -133,6 +138,6 @@ public static class HarnessServices
 
     static Workspace Slots(string root, IRepository repo, HarnessOptions o)
     {
-        return new Workspace(root, repo.CloneUrl, repo.CredentialHelper, o.MostLanes, o.CommitName, o.CommitEmail, repo.DefaultBranch);
+        return new Workspace(root, repo.CloneUrl, repo.CredentialHelper, o.MostLanes, o.CommitName, o.CommitEmail, repo.DefaultBranch) { RunsAs = o.RunCodeAs };
     }
 }

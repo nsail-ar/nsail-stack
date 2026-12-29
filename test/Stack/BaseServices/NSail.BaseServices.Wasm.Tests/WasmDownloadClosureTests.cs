@@ -28,7 +28,7 @@ public sealed class WasmDownloadClosureTests
         ["NSail.Telemetry.Sdk"] = "AddHttpClients reports the errors every client meets (ReportBrowserErrors), so no client ships without telemetry",
         ["NSail.Messaging.Annotations"] = "the [Http] and [Throttled] declarations every Sdk's messages, this one's included, are written with",
         ["NSail.SourceGeneration.Annotations"] = "the [Generated] holder of the Sdk's client, which the source generator fills",
-        ["NSail.BclExtensions"] = "the BCL helpers the Runtime and the HTTP sender are written on",
+        ["NSail.BclExtensions"] = "DelegateDisposable, which the Runtime's Mediator.Subscribe returns",
     };
 
     static readonly Dictionary<string, string> Packages = new(StringComparer.Ordinal)

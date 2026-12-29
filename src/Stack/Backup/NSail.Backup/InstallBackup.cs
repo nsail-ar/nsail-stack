@@ -19,7 +19,7 @@ public static class InstallBackup
 
     const string ContextSuffix = "DbContext";
 
-    public static async Task<InstallDescriptor> Describe<TDbContext>(TDbContext dbContext, IHostEnvironment environment, IConfiguration? configuration = null, CancellationToken cancelToken = default)
+    public static async Task<InstallDescriptor> Describe<TDbContext>(TDbContext dbContext, IHostEnvironment environment, IConfiguration configuration, CancellationToken cancelToken = default)
         where TDbContext : DbContext
     {
         var applied = await dbContext.Database.GetAppliedMigrationsAsync(cancelToken);
@@ -32,6 +32,7 @@ public static class InstallBackup
             ConnectionString = connectionString,
             SchemaVersion = applied.LastOrDefault() ?? "",
             KeyRingPath = KeyRing.Home(environment.ContentRootPath).FullName,
+            KeyRingCertificatePath = KeyRing.CertificatePath(environment.ContentRootPath, configuration[KeyRing.CertificateKey]),
             DumpConnectionString = DumpConnection(configuration)
         };
     }

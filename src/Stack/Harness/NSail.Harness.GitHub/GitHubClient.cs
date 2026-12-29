@@ -20,7 +20,17 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     static readonly TimeSpan RefusedWait = TimeSpan.FromSeconds(1);
 
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = (span, ct) => Task.Delay(span, ct);
-    internal GitHubToken? Token => token;
+    internal GitHubToken? Token => _token;
+
+    // A file takes longer than a call's own timeout allows: the uploads go through a client of their
+    // own, configured as this one with UploadTimeout. With none, through this one.
+    internal HttpClient? Uploads { get; init; }
+    public static readonly TimeSpan UploadTimeout = TimeSpan.FromMinutes(10);
+
+    // Reads the token again from the setting it came from; null when that holds none now.
+    internal Func<GitHubToken?>? Reread { get; init; }
+
+    volatile GitHubToken? _token = token;
 
     public static void Configure(HttpClient http, string token)
     {
@@ -54,7 +64,7 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         var text = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} GET {path}: {Truncate(text)}{Refused(response, resent: true)}", RateLimitRemaining(response), Limit(response, text));
+            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} GET {path}: {Truncate(text)}{Refused(response)}", RateLimitRemaining(response), Limit(response, text));
         }
         return text;
     }
@@ -177,25 +187,32 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         return await Read(response, ct);
     }
 
-    // A file's bytes to an absolute upload address (uploads.github.com), its JSON answer back.
+    // A file's bytes to an absolute upload address (uploads.github.com), its JSON answer back. A write:
+    // the file is held whole, as a send that is refused takes the stream with it.
     public async Task<JsonElement> Upload(string address, Stream content, string contentType, CancellationToken ct = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = new StreamContent(content) };
-        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
-        using var response = await SendOnce(request, ct);
-        return await Read(response, ct, resent: false);
+        using var held = new MemoryStream();
+        await content.CopyToAsync(held, ct);
+        using var response = await Dispatch(() =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = new ByteArrayContent(held.GetBuffer(), 0, (int)held.Length) };
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+            return request;
+        }, reads: false, ct, via: Uploads);
+        return await Read(response, ct);
     }
 
     // A rate-limited answer (403/429 with a wait) is waited out once and sent again: the limit is shared
     // with every job and lane on the token, so a second refusal is thrown. A 401 is sent again once, a
     // write too: GitHub answers "Bad credentials" now and then to the token every call before and after
-    // it is served with, and refuses an unauthenticated request before acting on it. A 5xx is sent again,
+    // it is served with, and refuses an unauthenticated request before acting on it. The resend carries the
+    // token read again from its setting, which a rotation may have changed. A 5xx is sent again,
     // a few times, only when the call reads (a GET, a GraphQL query), and so is a 2xx whose body
     // `malformed` refuses and a connection lost before the answer arrived whole. A read nothing answered
     // within the client's timeout, or whose connection did not open, is sent once more, at once: each costs
     // the whole timeout, or the handler's connect timeout, and the resend opens a connection of its own. What still
     // fails is returned for its caller to throw.
-    async Task<HttpResponseMessage> Dispatch(Func<HttpRequestMessage> build, bool reads, CancellationToken ct, Func<string, bool>? malformed = null)
+    async Task<HttpResponseMessage> Dispatch(Func<HttpRequestMessage> build, bool reads, CancellationToken ct, Func<string, bool>? malformed = null, HttpClient? via = null)
     {
         var waitedLimit = false;
         var resentRefused = false;
@@ -206,7 +223,7 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
             HttpResponseMessage response;
             try
             {
-                response = await SendOnce(request, ct);
+                response = await SendOnce(request, ct, via);
             }
             catch (ProviderTransportException) when (reads && attempt < Attempts)
             {
@@ -235,18 +252,34 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
                 wait = TimeSpan.FromSeconds(attempt);
             }
             if (wait is not { } span || span > MaxWait) return response;
+            var refused = response.StatusCode == HttpStatusCode.Unauthorized;
             response.Dispose();
             await Delay(span, ct);
+            if (refused && ReadAgain() is { } read) _token = read;
+        }
+    }
+
+    // A setting that cannot be read (a file being replaced) leaves the token as it was, for GitHub to refuse.
+    GitHubToken? ReadAgain()
+    {
+        try
+        {
+            return Reread?.Invoke();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return null;
         }
     }
 
     // The client's timeout cancels the call as the caller's stop does; only the caller's is a stop. The
     // answer's body is read here, buffered by SendAsync, so a connection cut mid-body fails here too.
-    async Task<HttpResponseMessage> SendOnce(HttpRequestMessage request, CancellationToken ct)
+    async Task<HttpResponseMessage> SendOnce(HttpRequestMessage request, CancellationToken ct, HttpClient? via = null)
     {
+        if (_token is { } current) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.Value);
         try
         {
-            return await http.SendAsync(request, ct);
+            return await (via ?? http).SendAsync(request, ct);
         }
         catch (TaskCanceledException e) when (!ct.IsCancellationRequested)
         {
@@ -293,12 +326,15 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
         return span < TimeSpan.Zero ? TimeSpan.Zero : span;
     }
 
-    async Task<JsonElement> Read(HttpResponseMessage response, CancellationToken ct, bool resent = true)
+    async Task<JsonElement> Read(HttpResponseMessage response, CancellationToken ct)
     {
         var text = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.PathAndQuery}: {Truncate(text)}{Refused(response, resent)}", RateLimitRemaining(response), Limit(response, text));
+            throw new GitHubException(response.StatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.PathAndQuery}: {Truncate(text)}{Refused(response)}", RateLimitRemaining(response), Limit(response, text))
+            {
+                BaseMoved = response.StatusCode == HttpStatusCode.MethodNotAllowed && text.Contains("Base branch was modified", StringComparison.OrdinalIgnoreCase),
+            };
         }
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -309,11 +345,11 @@ public sealed partial class GitHubClient(HttpClient http, GitHubToken? token = n
     }
 
     // What a 401 adds to its message: the setting the token came from, never the token.
-    string Refused(HttpResponseMessage response, bool resent)
+    string Refused(HttpResponseMessage response)
     {
         if (response.StatusCode != HttpStatusCode.Unauthorized) return "";
-        var source = token is null ? "" : $" ({token.Source})";
-        return $" — the harness's GitHub token{source} was refused{(resent ? " twice" : "")}";
+        var source = _token is { } current ? $" ({current.Source})" : "";
+        return $" — the harness's GitHub token{source} was refused twice";
     }
 
     static long? RateLimitRemaining(HttpResponseMessage response)

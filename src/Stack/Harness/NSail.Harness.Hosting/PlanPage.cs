@@ -18,21 +18,63 @@ static partial class PlanPage
     [GeneratedRegex(@"^#(\d+): stalled in (\w+), not Analyze")]
     private static partial Regex HeldNote();
 
-    // The release andon, above the plan: which product, since when, what it waits for.
-    internal static void Banner(StringBuilder html, HarnessOptions o, IReadOnlyList<Andon> lit, DateTimeOffset? stillSince, DateTimeOffset now)
+    // The release andon, above the plan: which product, since when, what it waits for; under one that
+    // stands still, since when it does, and under one whose red story a job has locked, whose job.
+    internal static void Banner(StringBuilder html, HarnessOptions o, IReadOnlyList<Andon> lit, IReadOnlyList<StandingAndon>? stands, DateTimeOffset now, IReadOnlyDictionary<int, HeldLock>? hands = null)
     {
-        var still = stillSince is { } idle && now - idle >= HarnessLoop.AndonStill
-            ? $"<br><b>Standing still since {StatusPage.Local(idle):HH:mm} ({StatusPage.Time((now - idle).TotalSeconds)}): nothing of it to start, nothing running.</b>"
-            : "";
         foreach (var a in lit)
         {
+            var still = stands?.FirstOrDefault(s => s.Story == a.Story) is { Since: var idle } && now - idle >= HarnessLoop.AndonStill
+                ? $"<br><b>Standing still since {StatusPage.Local(idle):HH:mm} ({StatusPage.Time((now - idle).TotalSeconds)}): nothing of it to start, nothing running.</b>"
+                : hands is not null && hands.TryGetValue(a.Story, out var l)
+                    ? $"<br>{StatusPage.Linked(o, $"#{a.Story}: locked by {l.Machine}'s {l.Job}, renewed {StatusPage.Local(l.Renewed):HH:mm}")}"
+                    : "";
             var since = a.Since is { } at ? $" since {StatusPage.Local(at):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - at).TotalSeconds)})" : "";
-            html.Append($"<div style=\"background:var(--badbg);color:var(--bad);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>Release andon — {StatusPage.Esc(a.Product)}</b>{StatusPage.Esc(since)}<br>Only its fix and its cut start; everything else waits behind them.<br>Waits for: {StatusPage.Linked(o, a.Waits)}{still}</div>");
+            html.Append($"<div style=\"background:var(--badbg);color:var(--bad);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>Release andon — {StatusPage.Esc(a.Product)}</b>{StatusPage.Esc(since)}<br>Only its fix and its cut start; everything else waits behind them.<br>Waits for: {StatusPage.Linked(o, a.Waits)}{Cap(o, a, now)}{still}</div>");
         }
     }
 
-    // The status page's plan: the first rows, what is left counted by tier, and the way to the rest.
-    internal static void Summary(StringBuilder html, HarnessOptions o, Plan plan)
+    // The andon's countdown to its cap (ReleaseAndon.Cap): past it, the harness reverts the culprit
+    // and cuts, once a PR of the red's own is proved.
+    internal static string Cap(HarnessOptions o, Andon a, DateTimeOffset now)
+    {
+        if (a.RevertsAt is not { } at) return "";
+        if (at <= now && a.AwaitsPr is { } pr) return $"<br><b>Past its two hours since {StatusPage.Local(at):HH:mm}: it waits for {StatusPage.Linked(o, pr)}.</b>";
+        return at > now
+            ? $"<br>With no fix merged, the harness reverts the culprit and cuts in {StatusPage.Time((at - now).TotalSeconds)} ({StatusPage.Local(at):HH:mm})."
+            : $"<br><b>Past its two hours since {StatusPage.Local(at):HH:mm}: the harness reverts the culprit and cuts.</b>";
+    }
+
+    // A pin PR red at its tests for longer than a day: what it waits on, while every product stays on
+    // the older pin. A younger one is a note of the plan.
+    internal static void HeldPins(StringBuilder html, HarnessOptions o, IReadOnlyList<HeldPin> held, DateTimeOffset now)
+    {
+        foreach (var p in held.Where(p => now - p.Since > HeldPinAge))
+        {
+            var since = $" since {StatusPage.Local(p.Since):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - p.Since).TotalSeconds)})";
+            var waits = string.Join(", ", p.Stories.Select(s => $"#{s}"));
+            html.Append($"<div style=\"background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>Pin to {StatusPage.Esc(p.Version)} red</b>{StatusPage.Esc(since)}<br>{StatusPage.Linked(o, $"PR #{p.Pr} waits open on a red of its tests; it waits for {waits}.")}</div>");
+        }
+    }
+
+    // A test tenant that has not taken, for longer than a day, a published build its waiting walks need.
+    // A younger one is a line of the plan's notes.
+    internal static void AwaitedBuilds(StringBuilder html, IReadOnlyList<AwaitedBuild> awaited, DateTimeOffset now)
+    {
+        foreach (var b in awaited.Where(b => b.IsLate(now)))
+        {
+            var since = $" since {StatusPage.Local(b.Since!.Value):yyyy-MM-dd HH:mm} ({StatusPage.Time((now - b.Since.Value).TotalSeconds)})";
+            var runs = b.Runs is { } tag ? $"runs {tag}" : $"says no build ({b.Why})";
+            html.Append($"<div style=\"background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0\"><b>{StatusPage.Esc(b.Tenant)} has not taken {StatusPage.Esc(b.Needs ?? "")}</b>{StatusPage.Esc(since)}<br>{StatusPage.Esc($"It {runs}; {b.Stories} {(b.Stories == 1 ? "story waits" : "stories wait")} for its walk. A person updates the tenant.")}</div>");
+        }
+    }
+
+    // How long a pin PR waits open on a red before the status page says so.
+    internal static readonly TimeSpan HeldPinAge = TimeSpan.FromDays(1);
+
+    // The status page's plan: the first rows, what is left counted by tier, and the way to the rest; under
+    // Held, the locked held stories first, then one line per hold a person owns, then the plan's notes.
+    internal static void Summary(StringBuilder html, HarnessOptions o, Plan plan, BoardView? board = null)
     {
         html.Append($"<div class=logbar><h2>Plan ({plan.Items.Count})</h2><a href=\"/plan\" style=\"font-size:13px\">All {plan.Items.Count}, with search ›</a></div>");
         if (plan.Items.Count > 0)
@@ -45,13 +87,16 @@ static partial class PlanPage
             }
         }
 
-        var held = Held(plan.Notes);
+        var locked = Locked(o, board);
+        var notes = Held(plan.Notes);
+        var holds = Holds(o, board, [.. locked, .. plan.Notes]);
+        var held = locked.Concat(holds).Concat(notes).ToList();
         if (held.Count == 0)
         {
             return;
         }
 
-        html.Append($"<div class=logbar><h2>Held ({plan.Notes.Count})</h2><a href=\"/plan\" style=\"font-size:13px\">All, with search ›</a></div>");
+        html.Append($"<div class=logbar><h2>Held ({locked.Count + holds.Count + plan.Notes.Count})</h2><a href=\"/plan\" style=\"font-size:13px\">All, with search ›</a></div>");
         foreach (var line in held.Take(Glance))
         {
             html.Append($"<p class=muted style=\"font-size:12px\">{line}</p>");
@@ -61,6 +106,42 @@ static partial class PlanPage
         {
             html.Append($"<p class=muted style=\"font-size:12px\">and {held.Count - Glance} more lines</p>");
         }
+    }
+
+    // A held story some harness's job has locked: the lock first (machine, job, last renewal), then the
+    // holds it wears, which wait for the job to end.
+    internal static List<string> Locked(HarnessOptions o, BoardView? board)
+    {
+        var lines = new List<string>();
+        foreach (var story in (board?.Held ?? []).GroupBy(h => h.Story))
+        {
+            if (story.FirstOrDefault(h => h.Lock is not null)?.Lock is not { } l) continue;
+            var holds = story.Where(h => h.Lock is null).Select(h => $"`{h.Hold}`");
+            lines.Add(StatusPage.Linked(o, $"#{story.Key}: locked by {l.Machine}'s {l.Job}, renewed {StatusPage.Local(l.Renewed):HH:mm} — then {string.Join(", ", holds)}"));
+        }
+        return lines;
+    }
+
+    // One line per hold a person owns (Labels.Held), naming its stories: a story another line of the
+    // section already names for that hold (its lock's line, a stalled note's, a PR's) is left out of it.
+    internal static List<string> Holds(HarnessOptions o, BoardView? board, IReadOnlyList<string> others)
+    {
+        var lines = new List<string>();
+        foreach (var hold in Labels.Held)
+        {
+            var stories = (board?.Held ?? []).Where(h => h.Hold == hold).Select(h => h.Story).Distinct()
+                .Where(story => !others.Any(line => Names(line, story, hold))).ToList();
+            if (stories.Count == 0) continue;
+            var more = stories.Count > Glance ? $" and {stories.Count - Glance} more" : "";
+            lines.Add(StatusPage.Linked(o, $"`{hold}` ({stories.Count}): {string.Join(" ", stories.Take(Glance).Select(n => $"#{n}"))}{more}"));
+        }
+        return lines;
+    }
+
+    static bool Names(string line, int story, string hold)
+    {
+        var said = line.Contains($"`{hold}`", StringComparison.Ordinal) || hold == Labels.Stalled && line.Contains(" stalled in ", StringComparison.Ordinal);
+        return said && Regex.IsMatch(line, $@"(?<!PR )#{story}(?!\d)");
     }
 
     // A stalled story is one note each; they read as one line per stage, the first few named. Any other

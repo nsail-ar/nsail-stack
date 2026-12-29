@@ -6,7 +6,7 @@ using NSail.Harness.Claude;
 
 namespace NSail.Harness.Tests;
 
-// A seat without its doctrine never starts.
+// A seat without its doctrine never starts; one that ran ends as its stream and its exit say.
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public class ClaudePluginTests : IDisposable
 {
@@ -60,6 +60,52 @@ public class ClaudePluginTests : IDisposable
         Assert.Single(File.ReadAllLines(calls));
     }
 
+    // A stand-in `claude` whose run prints this stream and exits so.
+    ClaudeAgent Ending(string stream, int exit)
+    {
+        Directory.CreateDirectory(_root);
+        var script = Path.Combine(_root, "claude");
+        Executable.Write(script, $"#!/bin/sh\ncat >/dev/null\ncat <<'STREAM'\n{stream}\nSTREAM\nexit {exit}\n");
+        return new ClaudeAgent(new ClaudeOptions { Command = script }, Path.Combine(_root, "config"));
+    }
+
+    [FactOn("linux")]
+    public async Task ASeatKilledBeforeItsResultLineEndsAsItsAgentNeverAnswering()
+    {
+        var agent = Ending("""{"type":"assistant","message":{"content":[{"type":"text","text":"reading the story"}]}}""", 137);
+
+        var result = await agent.Run(Run(), CancellationToken.None);
+
+        Assert.Equal(137, result.ExitCode);
+        Assert.Equal(new AgentApiFailure(null, 137), result.ApiFailure);
+    }
+
+    [FactOn("linux")]
+    public async Task ASeatThatFailedWithItsResultWrittenIsNoProvidersFailure()
+    {
+        var agent = Ending("""{"type":"result","is_error":true,"terminal_reason":"max_turns","api_error_status":null}""", 1);
+
+        var result = await agent.Run(Run(), CancellationToken.None);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Null(result.ApiFailure);
+    }
+
+    // A request the API refuses is an answer: the run is the seat's own from the first, never the provider's to send again.
+    [FactOn("linux")]
+    public async Task ASeatWhoseRequestTheApiRefusedIsNoProvidersFailure()
+    {
+        foreach (var status in new[] { 400, 413, 422 })
+        {
+            var agent = Ending($$"""{"type":"result","is_error":true,"terminal_reason":"api_error","api_error_status":{{status}}}""", 1);
+
+            var result = await agent.Run(Run(), CancellationToken.None);
+
+            Assert.Equal(1, result.ExitCode);
+            Assert.Null(result.ApiFailure);
+        }
+    }
+
     [FactOn("linux")]
     public async Task WhenEveryInstallSucceedsTheAgentStarts()
     {
@@ -69,5 +115,43 @@ public class ClaudePluginTests : IDisposable
 
         Assert.Equal(0, result.ExitCode);
         Assert.Contains(File.ReadAllLines(calls), l => l.StartsWith("-p"));
+    }
+
+    [FactOn("linux")]
+    public async Task ARunSaysTheSessionItWasAndTheTurnsItTook()
+    {
+        var agent = Ending("""{"type":"result","subtype":"success","is_error":false,"num_turns":41,"result":"done","session_id":"88ca84f4-6250-4ae2-a3c1-a828f2ce2036"}""", 0);
+
+        var result = await agent.Run(Run(), CancellationToken.None);
+
+        Assert.Equal("88ca84f4-6250-4ae2-a3c1-a828f2ce2036", result.Session);
+        Assert.Equal(41, result.Turns);
+    }
+
+    [Theory]
+    [InlineData("3000000000")]
+    [InlineData("41.5")]
+    public void ATurnCountThatIsNoWholeNumberIsNotReadAndTheRestOfTheResultIs(string turns)
+    {
+        var signals = StreamSignals.Read($$"""{"type":"result","subtype":"success","is_error":false,"num_turns":{{turns}},"result":"done","session_id":"88ca84f4"}""");
+
+        Assert.Null(signals.Turns);
+        Assert.Equal("88ca84f4", signals.Session);
+        Assert.Equal("done", signals.Result);
+        Assert.True(signals.Ended);
+    }
+
+    [FactOn("linux")]
+    public async Task ARunThatContinuesASessionResumesItByItsIdAndAnyOtherNamesNone()
+    {
+        var agent = Agent("never-matches", out var calls);
+
+        await agent.Run(Run(), CancellationToken.None);
+        await agent.Run(Run() with { Continues = "88ca84f4-6250-4ae2-a3c1-a828f2ce2036" }, CancellationToken.None);
+
+        var runs = File.ReadAllLines(calls).Where(l => l.StartsWith("-p")).ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.DoesNotContain("--resume", runs[0]);
+        Assert.EndsWith("--resume 88ca84f4-6250-4ae2-a3c1-a828f2ce2036", runs[1]);
     }
 }

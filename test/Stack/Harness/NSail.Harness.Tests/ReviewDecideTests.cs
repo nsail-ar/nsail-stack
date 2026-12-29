@@ -32,6 +32,14 @@ public class ReviewDecideTests : IDisposable
 
         public string Base { get; set; } = "";
 
+        // What the code host's CI says of the head.
+        public CiState State { get; set; } = CiState.Pending;
+
+        public override Task<CiState> Ci(string branch, string sha, CancellationToken ct = default)
+        {
+            return Task.FromResult(State);
+        }
+
         public override Task<string> Login(CancellationToken ct = default)
         {
             return Task.FromResult("bot");
@@ -47,10 +55,12 @@ public class ReviewDecideTests : IDisposable
             return Task.FromResult(new PullRequest(number, "a story", true, "story/app-1", HeadSha ?? Sha, false, Base: Base));
         }
 
+        public ProviderException? Refusal { get; set; }
+
         public override Task Merge(int pr, string sha, CancellationToken ct = default)
         {
             Merges.Add(pr);
-            return Task.CompletedTask;
+            return Refusal is { } refusal ? Task.FromException(refusal) : Task.CompletedTask;
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
@@ -60,14 +70,14 @@ public class ReviewDecideTests : IDisposable
         }
     }
 
-    (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(string title = "a story", WorkerOptions? worker = null, bool gate = false)
+    (ReviewJob Job, Repo Repo, MemoryBoard Board) Arrange(string title = "a story", WorkerOptions? worker = null, bool gate = false, IAgent? seat = null, AgentOptions? reviewer = null)
     {
         Directory.CreateDirectory(_root);
         var options = new HarnessOptions
         {
             WorkRoot = Path.Combine(_root, "work"),
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
-            Seats = { ["vigia"] = new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "review" } },
+            Seats = { ["vigia"] = reviewer ?? new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "review" } },
             Workers =
             {
                 ["review"] = worker ?? new WorkerOptions { Type = "Review", Seat = "vigia" },
@@ -80,7 +90,7 @@ public class ReviewDecideTests : IDisposable
         board.Add(1, title: title, stage: Stages.InProgress, labels: [Labels.Review, Labels.Claimed]);
         var workspace = new Workspace(Path.Combine(_root, "ws"), repo.CloneUrl, null, 1, "Gru", "gru@example.com");
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
-            new DevJobRunTests.NoSeat(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
+            seat ?? new DevJobRunTests.NoSeat(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
         var job = new ReviewJob(new WorkItem(WorkKind.Review, 1, 7, "rest", "rest", Worker: "review"), ctx, new JobHistory(Path.Combine(_root, "history")));
         return (job, repo, board);
     }
@@ -142,6 +152,24 @@ public class ReviewDecideTests : IDisposable
         Assert.DoesNotContain("died without a verdict", thread);
     }
 
+    // The reviewer's process ended with no result line (killed, crashed): a read with no verdict, stalled as any other.
+    [Fact]
+    public async Task NoVerdictBecauseTheReviewersProcessLeftNoResultStallsTheStory()
+    {
+        var (job, repo, board) = Arrange();
+
+        var ending = await Decide(job, null, new AgentResult(137, false, null, false, null, new AgentApiFailure(null, 137)));
+
+        Assert.True(ending.Failed);
+        Assert.Equal("no verdict — stalled", ending.Summary);
+        Assert.Empty(repo.Merges);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
+        var thread = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("died without a verdict", thread);
+        Assert.DoesNotContain("ended on the provider", thread);
+    }
+
     [Fact]
     public async Task CleanMergesTheReadHeadAndEndsClean()
     {
@@ -155,6 +183,20 @@ public class ReviewDecideTests : IDisposable
         Assert.Contains($"harness:review:clean:{Sha}", repo.Said[0].Body);
         Assert.DoesNotContain("VERDICT", repo.Said[0].Body);
         Assert.DoesNotContain(Labels.Review, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task ACleanStorysPrRefusedBecauseMainMovedIsSentOnce()
+    {
+        var (job, repo, board) = Arrange();
+        repo.Refusal = new ProviderException("405 PUT /merge: Base branch was modified.", 405) { BaseMoved = true };
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal([7], repo.Merges);
+        Assert.True(ending.Failed);
+        Assert.Equal("clean, merge refused — back to Ready", ending.Summary);
+        Assert.Equal(Stages.Ready, board.Cards[1].Stage);
     }
 
     [Fact]
@@ -193,6 +235,24 @@ public class ReviewDecideTests : IDisposable
         Assert.True(ending.Failed);
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
         Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
+    }
+
+    // A story the analysis sent back after its fourth read gets no rounds anew: its next findings stall it
+    // again. One a hand sent back does.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FindingsAfterAFourthReadStallAgainUnlessAHandLiftedTheHold(bool own)
+    {
+        var (job, repo, board) = Arrange();
+        board.Actor = "bot";
+        foreach (var sha in new[] { "a1", "b2", "c3", "d4" }) repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-1), $"x\n\n<!-- harness:review:findings:{sha} -->", "bot"));
+        await board.Lift(1, Labels.Stalled, DateTimeOffset.UtcNow.AddMinutes(-30), own ? "bot" : "ana", own);
+
+        var ending = await Decide(job, "VERDICT: findings\n1. still a bug");
+
+        Assert.Equal(own, ending.Failed);
+        Assert.Equal(own, board.Cards[1].Labels.Contains(Labels.Stalled));
     }
 
     // A builder's words answering findings at an unchanged head send it back for a read, and that read
@@ -282,22 +342,6 @@ public class ReviewDecideTests : IDisposable
         Assert.Equal([7], repo.Merges);
     }
 
-    // A red release's fix lands on its release branch, and the branch gets its way back to main.
-    [Fact]
-    public async Task AFixLandedOnAReleaseBranchOpensTheBranchsMergeBack()
-    {
-        var (job, repo, board) = Arrange(ShopRed);
-        repo.Base = "release/shop/20261203";
-
-        var ending = await Decide(job, "VERDICT: clean\nAll good.");
-
-        Assert.Equal("Clean", ending.Event);
-        Assert.Equal([7], repo.Merges);
-        var back = Assert.Single(repo.Opened);
-        Assert.Equal("release/shop/20261203", back.Branch);
-        Assert.Equal("Merge back release/shop/20261203", back.Title);
-    }
-
     [Fact]
     public async Task AFixLandedOnTheDefaultBranchOpensNothing()
     {
@@ -354,5 +398,151 @@ public class ReviewDecideTests : IDisposable
 
         Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
         Assert.Equal(Stages.InProgress, board.Cards[1].Stage);
+    }
+
+    // A reviewer that keeps the prompt it was given, reads its checkout as it is told to, and reports findings.
+    sealed class Reader(Func<AgentRun, Task<string>>? reads = null) : IAgent
+    {
+        public string Prompt { get; private set; } = "";
+
+        public string Read { get; private set; } = "";
+
+        public string Driver => "test";
+
+        public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
+        {
+            Prompt = run.Prompt;
+            if (reads is not null) Read = await reads(run);
+            await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".review.md"), "VERDICT: findings\nOne.", ct);
+            return new AgentResult(0, false, null, false, null);
+        }
+
+        public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
+        {
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+        }
+
+        public (bool Refused, DateTimeOffset? Until) Quota(string output)
+        {
+            return (false, null);
+        }
+    }
+
+    const string Release = "release/shop/1.4";
+
+    // The remote: main, a release branch holding a commit main does not, and the story's branch one commit
+    // past the release's. The story's head.
+    async Task<string> Remote(Repo repo)
+    {
+        var origin = repo.CloneUrl;
+        Directory.CreateDirectory(origin);
+        await Shell.Git(origin, "init", "-q", "-b", "main");
+        await Commit(origin, "base.txt");
+        await Shell.Git(origin, "checkout", "-q", "-b", Release);
+        await Commit(origin, "cut.txt");
+        await Shell.Git(origin, "checkout", "-q", "-b", "story/app-1");
+        await Commit(origin, "fix.txt");
+        var sha = (await Shell.Git(origin, "rev-parse", "HEAD")).Trim();
+        await Shell.Git(origin, "checkout", "-q", "main");
+        repo.HeadSha = sha;
+        repo.State = CiState.Green;
+        return sha;
+    }
+
+    static async Task Commit(string dir, string file)
+    {
+        await File.WriteAllTextAsync(Path.Combine(dir, file), file);
+        await Shell.Git(dir, "add", file);
+        await Shell.Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", file);
+    }
+
+    // What the PR changes, read the way the prompt's last word says: from where the head left that ref.
+    static async Task<string> Changed(AgentRun run)
+    {
+        var from = (await Shell.Git(run.WorkDir, "merge-base", run.Prompt.Split(' ')[^1], "HEAD")).Trim();
+        return (await Shell.Git(run.WorkDir, "diff", "--name-only", from, "HEAD")).Trim();
+    }
+
+    // A release red's fix merges into the release's branch: read from main, the release's own commits
+    // would pass for the PR's.
+    [Fact]
+    public async Task TheReviewerIsToldTheBranchThePrMergesIntoAndItsCheckoutHoldsIt()
+    {
+        var seat = new Reader(Changed);
+        var (job, repo, _) = Arrange(seat: seat, reviewer: new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "PR #__PR__ against origin/__BASE__" });
+        await Remote(repo);
+        repo.Base = Release;
+
+        await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        Assert.Equal($"PR #7 against origin/{Release}", seat.Prompt);
+        Assert.Equal("fix.txt", seat.Read);
+    }
+
+    [Fact]
+    public async Task APrThatNamesNoBaseIsReadAgainstTheDefaultBranch()
+    {
+        var seat = new Reader(Changed);
+        var (job, repo, _) = Arrange(seat: seat, reviewer: new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = "PR #__PR__ against origin/__BASE__" });
+        await Remote(repo);
+
+        await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        Assert.Equal("PR #7 against origin/main", seat.Prompt);
+        Assert.Equal("cut.txt\nfix.txt", seat.Read);
+    }
+
+    // The prompt a reviewer gets on a PR already read with findings at each of its head's last commits before it.
+    async Task<(string Prompt, string Last)> PromptAfter(int reads, string prompt, string narrow = "Narrow: read __READS__, since __LAST__.\n", string onto = "")
+    {
+        var seat = new Reader();
+        var (job, repo, _) = Arrange(seat: seat, reviewer: new AgentOptions { Signature = "— Vigía", Model = "m", Prompt = prompt, NarrowPrompt = narrow });
+        await Remote(repo);
+        repo.Base = onto;
+        var last = "";
+        for (var back = reads; back > 0; back--)
+        {
+            last = (await Shell.Git(repo.CloneUrl, "rev-parse", $"story/app-1~{back}")).Trim();
+            repo.Before.Add(new PrNote(DateTimeOffset.UtcNow.AddHours(-back), $"One.\n\n<!-- harness:review:findings:{last} -->", "bot"));
+        }
+
+        await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None);
+
+        return (seat.Prompt, last);
+    }
+
+    // The scope a narrow read carries comes before what the prompt says of the report.
+    [Fact]
+    public async Task ANarrowReadsWordsGoWhereThePromptPlacesThem()
+    {
+        var (prompt, last) = await PromptAfter(2, "Review.\n\n__NARROW__\n\nReport.");
+
+        Assert.Equal($"Review.\n\nNarrow: read 2, since {last}.\n\nReport.", prompt);
+    }
+
+    [Fact]
+    public async Task APromptThatPlacesNoNarrowWordsGetsThemLast()
+    {
+        var (prompt, last) = await PromptAfter(2, "Review.\n\nReport.");
+
+        Assert.Equal($"Review.\n\nReport.\n\nNarrow: read 2, since {last}.\n", prompt);
+    }
+
+    [Fact]
+    public async Task AReadThatIsNotNarrowLeavesThePlaceOfTheNarrowWordsEmpty()
+    {
+        var (prompt, _) = await PromptAfter(1, "Review.\n\n__NARROW__\n\nReport.");
+
+        Assert.Equal("Review.\n\n\n\nReport.", prompt);
+    }
+
+    [Theory]
+    [InlineData("Review.\n\n__NARROW__\n\nReport.")]
+    [InlineData("Review.\n\nReport.")]
+    public async Task ANarrowReadsWordsNameTheBranchThePrMergesIntoWhereverTheyLand(string prompt)
+    {
+        var (said, _) = await PromptAfter(2, prompt, narrow: "Narrow: what origin/__BASE__ brought is context.", onto: Release);
+
+        Assert.Contains($"Narrow: what origin/{Release} brought is context.", said);
     }
 }

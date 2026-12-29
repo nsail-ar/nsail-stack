@@ -4,8 +4,9 @@ A local dispatcher for an AI crew: it reads a board (stories, PRs, CI, what is i
 the next work in one fixed order — finishing before starting — and starts what fits on this
 machine: an analyst shapes a story, a developer builds it to a PR, the harness's own gate builds
 and tests the PR, a reviewer reads it cold and lands it, a release cuts what landed — on a
-release branch: a red suite files a story the crew fixes on that branch, where only what failed
-runs again before the cut, and the fix goes back to main by a merge-back PR; once the cut is published, its
+release branch: the job whose suite goes red files the red and takes it to the end in the same turn, sorted, fixed,
+proved, read and merged on main, then carried to that branch, where only what failed
+runs again before the cut; once the cut is published, its
 stories go to Released — and a QA walker checks it live. The seats hold no board or code-host token: the harness hands each one its story on disk and acts on
 the files it leaves.
 
@@ -15,7 +16,7 @@ the files it leaves.
 | `NSail.Harness` | the core: planner, loop, jobs, the API's handlers, and the seams every outside system plugs into — `IBoard`, `IRepository`, `IStoryLock`, `IAgent`, `ILaneEnvironment`, `ILogSource` |
 | `NSail.Harness.GitHub` | the `GitHub` provider: a board (issues, each in a column of a project), the code host and the story lock (`AddGitHub`) |
 | `NSail.Harness.Claude` | Claude Code as the seats' agent (`AddClaude`) |
-| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`; each search takes its client from the client factory, so its pooled connections are recycled with the factory's handler; a search unanswered within its client's timeout or cut off is sent once more, and a second such failure throws `ProviderTimeoutException` or `ProviderTransportException`; an answer, any status, is not sent again) |
+| `NSail.Harness.OpenObserve` | OpenObserve as the `OpenObserve` log source a Watch worker reads (`AddOpenObserve`; `OpenObserve:Endpoint`, `Organization`, `Stream`, and a reader's `Username`/`Password`, each also as a `...File`; also the read door's telemetry, over the streams `Readable` (whole) and `Production` (error lines' fingerprint) list; each search takes its client from the client factory, so its pooled connections are recycled with the factory's handler; a search unanswered within its client's timeout or cut off is sent once more, and a second such failure throws `ProviderTimeoutException` or `ProviderTransportException`; an answer, any status, is not sent again) |
 | `NSail.Harness.Hosting` | what every host is, added to a plain `WebApplication`: `builder.AddHarness()` and `app.MapHarness()` (service or daemon, machine-local settings, the log file, the API and its reference, the status page) and the build-turn shim |
 
 - **The order** is the workers' (`Workers/WorkerPlanner.cs`, one pure function) with its tests over
@@ -32,11 +33,14 @@ the files it leaves.
     `Authors` lists the logins whose PRs are the crew's there (none: any author; when listed, it
     includes the login of the token that opens the harness's own PRs). A PR whose head lives in
     another repository (a fork) is never matched, gated, reviewed or merged.
-    The default repository's story PRs are gated, read and landed by the harness (under a Verify worker);
+    The default repository's story PRs are gated, read and landed by the harness once the settings name a
+    Verify worker over PRs, enabled on this machine or not: a machine with it off (`Enabled: false`) runs no PR
+    gate and works by the verdicts the other machines write, so a head with none waits for one of them; the same
+    of main's gate and its `Target: main` worker. The start line says both: `gate: runs off, judges acme/app on`;
     another's are when it is `Gated` (it then names a `Build`, which the start checks): the gate builds them
     with that `Build` in that repository's slots, never the worker's `Command`, which is the default
     repository's; the reviewer reads them there, and they queue and lapse and land as the default's,
-    each repository its own queue. A pin's PR and a merge-back stay the default repository's. Any other
+    each repository its own queue. A pin's PR stays the default repository's. Any other
     repository keeps its own CI and its own review, and a green head of it unread past
     `UnreadElsewhere` is a plan's note. A `Gated` repository's main has no gate of its own (main's gate and
     its red-main story are the default repository's): a red its heads share with its main is each one's
@@ -44,12 +48,25 @@ the files it leaves.
     not the default (`gate nsail-stack#618`), and `harness.jobs` carries a `repository` tag: the one
     the job's PR is in, else the default.
     `Board:RetryDelay` (default one second) spaces the three attempts at a column write, which together end within a fixed ceiling (a wait the provider asks inside it counts): when they
-    all fail, the project item that call added is removed, so no story reads as columnless.
+    all fail, the project item that call added is removed, so no story reads as columnless. The project's and its columns' ids are read
+    on every write, since a column recreated on the board takes a new id; a board with no column by the stage's name fails
+    `SetStage`, and `TrySetStage` answers it `false` with a warning, as it does a provider's failure.
+    `Board:ReleaseLabel` names the label that makes an issue a release, whose version is the title of the milestone
+    it wears (below, the release issue); with no label nothing reads an issue as a release, nor a milestone as a version.
+    With one, the open milestones are listed at most every `Board:MilestonesMinutes` (default 5) on each machine.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
+    The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`
+    it lacks, through the label mapping below and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
+    holds is never written, two harnesses creating the same one at once is no error, and the prefixes (`area:`) and the
+    labels a configuration names (`RedLabels`, `HarnessLabels`, a seat's `RuledLabel`) are not its to create. A token
+    that may not create one (on GitHub it needs to write issues), or a board that does not answer, stops nothing: the
+    log says it, and `/status` (`LabelsFailing`) and the status page name each label left uncreated until the next start.
+    A board that holds one of them in another case maps it in `Labels`, since the harness reads a story's labels by their exact name.
+    `GitHubLiveTests` proves the creation on the real GitHub (*The live tests*, below).
     A board that names its columns or labels otherwise maps them (`Stages`, `Labels`); a repository
     says its `DefaultBranch`, and its `Build` (`Kind` DotNet: the solution, the `Roots` whose changes
-    seed projects (a non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, `GateSuiteMinutes`: past its own tests the gate runs the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a class whose file changed, every class when a file of the suite that declares no test class changed, Markdown aside), the suite's last reds left out, in its release worker's environment, while the cut took no more than these minutes for them and the gate's clock has them left (zero, the default: none; past them, or with the whole solution affected, the cut runs them; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing), and `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run): the
+    seed projects (a file no project sits above, inside them or not, seeds the projects that compile it by link, `CompileLinks`, unless a `.props` or `.targets` links it, which is every project's; any other non-Markdown change outside them builds it all), the `Everything` that builds it all (file names or patterns, matched anywhere, by default solutions, `global.json`, props, targets, `nuget.config`, `.editorconfig`, `Directory.Build.rsp`, `*.globalconfig`; paths, folders or globs, such as `.claude-plugin` or `src/Web/client/**`), the `Owners` (a folder to the project that builds it, so a file under it seeds that project, as a front end built by a host project), `Unbuilt` (folders or globs, such as `.github/**`, whose changes build nothing, as Markdown does; `Everything` wins over these, `Owners` and Markdown), the `Tests` and their `TestFilter`, `Integration`: the packages or projects whose reference, direct or through a referenced project, makes a test project an integration one, which the gate builds and does not run unless `GateIntegration` (then a PR's gate runs, a project its filter leaves no test in failing nothing, — main's leaves them, as it leaves the browser suites, to the cut, which is its net — the affected ones, the integration suite's last reds left out, and none when the whole solution is affected), `Parts`: folder patterns, as `src/Kits/*`, each naming a part by the folder it matches — with them, the integration projects and browser classes a gate runs are those of the parts the change's own projects sit in (a test project of a touched part, a class that opened a page of one), not of everything built on them, while a project in no part (an app's tests, which compose what they reference) runs whenever the change affects it, so a kit's change runs the tests of each app over it, `GateMinutes`: the one budget of a PR's selected run — the integration projects above and the classes of each browser suite a change can reach (`SuiteRecords.Select`: a class that opened a page of a project the change reaches, a page of a project the change newly composes into the suite's product counting as reached, a class whose file changed, every class when a file of the suite, or one it links, that declares no test class changed, Markdown aside, and the classes its map marks `always` whenever its project is affected), the suite's last reds left out, in its release worker's environment — together, each at the minutes its last cut took (an integration project's off its integration suite's record, `SuiteRecord.Projects`, one new to it at the record's average; a class its map marks `"narrows": "pages"` at the share of its pages the change reaches, and it runs with those pages' projects in `HARNESS_SUITE_REACHED`, names separated by `;`), class by class: the `always` ones first, which run whatever they take, then the tests the story's analysis listed (`StoryTests`, the newest list the fleet said on the story's thread: a class of a browser suite by the suite's folder and its name, an integration project, under `GateIntegration`, by its folder — whenever the gate builds anything, they run whether the change reaches them or not, the whole solution affected included, built beside what it affects, and are left to the cut as any other piece is; a browser suite's folder alone selects every class of it too, built as they are, but among the rest and not ahead of them, so the whole solution affected leaves them to the cut; a listed test project that is neither runs with the unit tests; a PR of no story and a pin's gate have none), then those whose own file changed, then the rest and the integration projects, the cheapest first, while they fit and the gate's clock has them left; what does not fit, has no record of its suite's last whole run (the fleet's or the machine's: a browser suite the change affects that none records is named too), comes with the whole solution affected (the `always` classes still run), or is what this machine cannot run (an endpoint its release worker names as `Reachable`, itself or through a condition it uses, does not answer here; a browser suite whose Chromium, brought by its Playwright's installer, does not launch here as the gate's tests would launch it — checked only for a suite with a class that fits, its minutes then going to the next), the cut runs, the verdict names it, and the PR is not red for it; a browser or Postgres test that hangs is cut (`DotNetBuilder.SuiteHangMinutes` with no test ending, a suite's cold start included) and is a red by its name, a pin's whole run included; a selected piece starts only while the clock holds its time and that hang cut; otherwise the release's cut runs it (zero, the default: no browser class, and the integration projects with no budget; a filter that matches no test left, the map being older than the tree, runs nothing and fails nothing). A story's PR with a selected run makes it beside the review (*A PR's selected run*, below); a pin's gate and a PR of no story say one verdict, after everything, `Npm`: the root npm scripts each suite runs, and each gate that built the whole solution, after `npm ci` and the build, before the tests, because they judge what the whole build writes; so what a script judges — the workspaces' sources, its manifests — goes in `Everything`, or a change to it alone builds narrower and the script does not run, and `Guards` with their `GuardMinutes`: the test projects, by file name, the harness itself runs on a builder's commits before it pushes them, a red going back to that builder instead of to the gate (`Guards`, below)): the
     gate builds and tests what a change affects through the solution's ProjectReference graph (the
     `Solution` itself, when its change only adds projects — their entries, configurations, nesting and new solution
     folders, `DotNetBuilder.AddedOnly` — seeds those projects instead of building it all, so a new kit builds itself and
@@ -61,28 +78,32 @@ the files it leaves.
     marked as waiting is gated again, so its red verdict names what failed for the round (`WorkerPlanner.StateOf`); a head carries one verdict, whichever
     harness gates it: a gate re-reads the PR's thread when it starts and again before it writes, and when another harness
     judged the head meanwhile (green or red; waiting on main is none) it stands down with no comment, no status and no
-    event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a green is of the
+    event, a line in its log alone, and a green at a head outlasts any later red there (`Markers.GateAt`); a verdict of any color, one that waits for main and a selected run's included, names the machine and the Harness version that gave it, in its words (`Texts:GateBy`) and as `harness:gate:by:<sha>:<machine>:<version>`, which no Harness reads as a verdict; a green is of the
     main its gate merged, which its marker names: before a merge, when main has since changed a project the head changes or
     builds on, or the head a project that change builds on (`IBuilder.Meets`; two changes that only share a dependent do not
     meet, and one that cannot be proven narrower than everything does), the green has lapsed — the PR says so
     (`harness:gate:lapsed:<sha>:<main>`), the clean read stands as an approval, and the head is gated again on today's main
-    and lands with no second read. The heads for the default branch that can still land as they stand (gated green, or not judged yet at
-    their head, and not sent back by their read, their story in a column a gate takes and held by no hand) are the merge queue, in PR order (`MergeQueue`), approved or not: a
-    head is gated on top of the queued heads before it, its first gate too, (`WorkItem.Ahead`: each that merges, in
+    and lands with no second read. The heads for the default branch their reviewer read clean and that can still land as they stand (gated green, or not judged yet at
+    their head, their story in a column a gate takes and held by no hand) are the merge queue, in PR order (`MergeQueue`): only a clean read holds a place, so an approved head never waits for an unread one. A
+    head is gated on top of the approved heads before it, its first gate too, never on an unread one (`WorkItem.Ahead`: each that merges, in
     order, leaving out one that does not, then the head; the affected set is what the head changes over that stack), and
-    its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). It lands
-    after them: while one it stacked is still open at that head and not red, it waits (`ReviewJob.Behind`), and the planner
-    lands no approved head with a queued one before it. A head before it that changes, goes red or is sent back leaves
-    the stack it was tested in, and the heads behind are gated again. A green stands whenever landing it makes the tree its gate tested,
+    its green names the tree it tested and the heads it stacked (`harness:gate:stack:<sha>:<tree>:<pr-sha,...>`). An approved head lands
+    after them: while an older head is open, read clean at its head and not red, it waits, whether its gate stacked that head or the read came since (`ReviewJob.Behind`), and the planner
+    lands no approved head with an approved one before it. The fix of a red — main's or a release suite's — queues behind nothing: the red holds the line behind it. A head before it that changes, goes red or is held leaves
+    the stack it was tested in, and the heads behind are gated again; so is, once, a green stacked on a head nobody read clean. A head not yet read clean holds no place: what is approved lands
+    before it, and its green stands while that leaves the tree its gate tested, or, when it stacked on no head, touches nothing it changes or builds on, and is gated again
+    otherwise, when its clean read comes — a slow read pays one more gate, the approved pay no wait. A green stands whenever landing it makes the tree its gate tested,
     whatever moved on main; a stacked one that does not make that tree has lapsed; a gate that broke on infrastructure — git, the provider, the disk — writes
     no verdict and no status, only an unmarked comment, and the head is gated again after the backoff,
     and so does the first gate at a head that runs out its clock while the machine is saturated (its
     comment carries `harness:gate:saturated:<sha>`, which is no verdict); a unit test that runs past the hang cut (`DotNetBuilder.HangMinutes`, under the Verify `Minutes`) fails
     the run naming it (blame, no dump), so a hung or starved test is a red, not the clock spent; any other run that passed its `Minutes` with
     nothing failed is red by time alone: its verdict names what was green (the build, each test project that passed)
-    and fires the Verify event `OutOfTime`, whose default adds `hand` instead of sending a round no builder can do; a malformed project or a
+    and fires the Verify event `OutOfTime`, whose default labels the story `stalled` and moves it to Analyze instead of sending a round no builder
+    can do, its wake said on the story (`HarnessTexts.GateOutOfTimeWakes`, `harness:wake:gate-out-of-time`), so the analyst reads it and may
+    have the head gated again (`VERDICT: acted`, below); a malformed project or a
     missing solution in the PR is its red), and a
-    Release's `Suite` (a test project, `{Product}` its name) runs there — no script; so does a Release with `Integration`, whose suite is every integration test project and takes a build turn and no browser's. A whole run of either leaves the gates its record (`SuiteRecord`, `suites/<repository>/<worker>.json` under the work root): its red tests, and for a suite that writes one, its map — the suite is given a file in `HARNESS_SUITE_MAP` and writes `{ "classes": { "<class>": { "seconds": n, "projects": ["<project file name>"] } } }`, each test class, the seconds it took and the projects whose pages it opened; a run that wrote none keeps the last map. Another repository
+    Release's `Suite` (a test project, `{Product}` its name) runs there — no script; so does a Release with `Integration`, whose suite is every integration test project and takes a build turn and no browser's. A whole run of either, green or red, leaves the gates its record (`SuiteRecord`) on its machine's disk (`suites/<repository>/<worker>.json` under the work root) and on the fleet's (`FleetRecords`: the one commit of `refs/harness/suites/<worker>` on the repository's remote, a ref per suite so machines publishing different suites never race, reached by address; a record the remote refuses leaves the cut as it was, and its log says so). A PR's gate on any machine selects by each suite's newest record (`SuiteRecord.At`), the fleet's or its own disk's (its disk's alone when the fleet's do not read), whether its worker is enabled there or not; a pin's gate runs by its machine's own (below). A record holds its red tests, the seconds each test project took (read off the summary line `dotnet test` writes for it; a run that wrote none carries the newest the fleet or the disk knows), and for a suite that writes one, its map — the suite is given a file in `HARNESS_SUITE_MAP` and writes `{ "classes": { "<class>": { "seconds": n, "projects": ["<project file name>"], "pages": [{ "page": "<route>", "project": "<project file name>" }], "always": true, "narrows": "pages" } } }`, each test class, the seconds it took and the projects whose pages it opened, and where it has them the pages (an object of page to project reads too) and the two marks a gate's selection reads (`GateMinutes`); a run that wrote none carries the newest map known, whichever machine wrote it. A run that ended before its tests, or one narrowed to some tests, leaves the last record standing. Another repository
     says its `Pin` when the default one builds against a version of it (a file, a pattern, the ref):
     a release holds that repository's merges when the version its tag pins does, and a story merged
     there has landed on the default branch at the oldest commit whose pin names a version holding
@@ -92,17 +113,67 @@ the files it leaves.
     not until the pin does: the dependent is often the adaptation the pin cannot move without, so its
     PR moves the pin. A pin's `Branch` (`stack/v{version}`) is the head of the PR that repository's release
     opens to move the pin (`PinBumps`): the first Verify worker gates it like a story's, with no story
-    behind it, and its job lands a green one with no read, closes a red one and sends what failed to the
-    story that owns the adaptation — the open stories the released story (`{key}#{n}` in the PR's body)
-    blocks, else the ones an earlier red pin went to (`Texts:BumpOwns` in a comment, still being built),
-    else a new p1 in Ready (`Texts:BumpRedTitle`). One main has caught up with, or that no longer merges
-    with it, is closed. Main never takes a pin its gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
+    behind it, and past its own tests it runs every browser suite of the fleet whole — the `Suite` of each
+    Release worker of the shared configuration for the default repository, whether this machine enables
+    it or not (`PinSuites`) — each in its worker's environment from the record its cut left on that
+    machine (never another machine's), the cut's last reds left out (a suite whose record holds more of them than `DotNetBuilder.WholeLeavesOutMost` is not run whole without them:
+    the machine lacks it, below; one whose record a cut wrote during the gate is not run, the run is short of it, and its green says so (`Texts:GatePinShort`) and lands nothing), under a suite's build turn and with the minutes those cuts took
+    and one hang cut (`DotNetBuilder.SuiteHangMinutes`) added to the Verify `Minutes`, whatever the change reaches and whatever `GateMinutes` says (the
+    repository's builder runs them; a Verify `Command` runs none). Only a machine that runs them all plans
+    a pin's gate while its head has no verdict to land on, a green that ran less counting as none whichever machine
+    gave it (`PinBumps.Standing`; a fleet that names no suite lands its pin on any green): on any other (a suite's worker off in its Local, no record of its cut on the
+    machine, a record there with more reds than a whole run leaves out, or a Verify `Command`) the pin is not planned and the plan's notes name the suites it lacks, and with no such machine up the pin waits.
+    A gate that would still skip one, its record missing on the machine or over that count, never says green: it ends idle
+    with no verdict, its log and outcome naming the suite. One machine runs it at a time: it holds the
+    fleet-wide lock `pin-<pr>` (`HarnessLoop.CutOf`), renewed, released and swept as a cut's is. A record
+    naming a project the tree no longer has is older than the tree: its suite is said gone, not red.
+    Its log ends naming each suite and its result, and a green names each
+    suite it ran, with how many tests red at its cut it left out when any (`Texts:GateSuitesRun`, `Texts:GateSuiteLeftOut`, beside `harness:gate:whole:<sha>`), or says none was in the tree to run.
+    A red one's failed tests run once more, by name, on the main it merged, without the pin (`FailedAgain`), in the
+    same slot, under the same turn and on what is left of the clock. One red there too, a theory's case by its arguments, is
+    main's: it goes to the board as a red after the merge does (below, `Texts:PinRedOnMain`) and the pin does not carry it.
+    One that run cannot judge (main or the suite does not build, the run breaks, the test is not there, no time is left), or does not try
+    (the test did not end in the pin's run: hung again, it would spend the clock), is
+    the pin's, and the verdict says what the check could not say. With every failed test main's the verdict is a whole
+    green that names them — unless a suite did not run to its end (the run ended before it, it does not build, it died, the
+    clock cut it): then it is a red with no failed test. A red main's own gate reported at that main still waits for main to move.
+    A whole run's verdict over a green that ran less at the same head — a red by its
+    tests, its build or its clock, a saturated machine's included — is never dropped: with the PR open it takes that
+    green's place (`harness:gate:lapsed:<sha>:<main>` beside it), and the pin is judged on it as below; with it merged, a red's browser tests go to the board as a red suite's do, one red-suite story per
+    product (`Texts:PinRedAfter` says where it went red) quoting what each of its tests said, each test an
+    open story already names left out (that product's red story, or a comment the board's search finds)
+    and a test of no browser suite (its name does not open with a suite project's) left to main's gate, so a
+    red by its clock alone files nothing; with it closed unmerged (a newer pin superseded it), the log alone. A red over a whole
+    green is dropped, as any second word at a head is.
+    A whole run asks its PR's state every `PinWatch` (a minute), and once more before its verdict. With
+    the PR closed unmerged it ends: its processes are killed, its suite build turn released, its outcome says
+    so and nothing is commented, set or filed. A merged PR's run goes on whole, and a read that fails changes
+    nothing.
+    Its job lands a whole run's green with no read. A merge GitHub refuses because main moved during the call
+    (405, "Base branch was modified") is sent again for the same head, three sends in all, seconds apart; refused each time,
+    the outcome says so and the green stands, so the next pass its `Lands` allows merges it with no suite run. Any
+    other refusal ends the job after one send. A red that failed tests of its own waits open: the tests go, once per head,
+    to the one story built on the pin's branch (`Texts:BumpTestsRedTitle`, a p1 in Ready when none is
+    being built; its builder's base is the newest open pin PR's head), which sorts each one — a test the
+    release made stale is fixed there, test files only, and the pin is gated again; a rule the release
+    breaks goes to the pinned repository as its own story, and the pin waits for the next release, whose
+    PR supersedes it. The PR carries `harness:pin:held:<sha>:<story>:<since>`, and one held past a day says
+    so on the status page with the stories it waits on: that story, then the open ones it waits on. Any
+    other red (a build's) is closed and sends what failed to the story that owns the adaptation — the open
+    stories the released story (`{key}#{n}` in the PR's body) blocks, else the ones an earlier red pin went
+    to (`Texts:BumpOwns` in a comment, still being built), else a new p1 in Ready (`Texts:BumpRedTitle`).
+    One main has caught up with, or that no longer merges with it, is closed. Main never takes a pin its
+    gate found red. A pin's `Lands` (a Start and an End, read like a worker's `Schedule`) is the window its PR is gated
     and lands in: every pin moves every project, so each landing lapses every green of the default
     repository. Outside it the PR waits, and with it the stories that wait for the pin; one whose released
     story is a lit andon's fix goes at once.
     A story's merged PRs are read off the repository's own list of merged PRs, whole once and then
     only what changed since (never the search index, whose budget every job on the token shares).
-    A PR no gate judges (an ungated repository's, or any with no Verify worker) whose red CI failed only
+    The story's merge (`IRepository.MergeOf`) is the newest of them that went into the repository's default
+    branch, and so is the landing built on it (`RepositorySet.LandingOf`, `StoryLanding`): to those a PR
+    merged into any other (a release branch) put nothing there. The list read whole
+    (`PrsOf(story, "merged")`) still counts every base.
+    A PR no gate judges (an ungated repository's, or any where the settings name no Verify worker over PRs) whose red CI failed only
     tests or build errors that main's newest completed CI run failed too waits for main the same way,
     read again each pass; nothing re-runs it. The red-main story's own PR never waits so: its red is its round.
   - `ProtectedPaths` (default `.github/workflows/**`): a builder whose commits touch one is not pushed,
@@ -125,11 +196,95 @@ the files it leaves.
     story's branch it found absent now on the remote, or the branch moved while the story's lock is no longer its
     machine's — is said as one, naming that PR, or the story's PR the other build pushed to, or the branch
     (`ParallelBuild`, `ParallelBuildKept`); a branch that moved under a lock still its machine's is a hand's, and keeps
-    `PushRefused`.
+    `PushRefused`. A refusal is the remote's own word on the ref (a lease that did not hold, a protected branch, a hook),
+    read from the output of a git run under the C locale, so it reads as one whatever the machine's language.
+    A push that did not reach the remote (a name that did not resolve, a lost connection, a time-out, a 5xx, a credential
+    not taken) is none: it is sent again a few times, a short wait apart, and if it still does not go through the job ends
+    on the provider, as a call GitHub did not answer does, with no voyage counted (`PushNotDelivered`). Nothing holds
+    those commits: they stay on the machine's local branch until its next voyage of the story starts from the remote's.
+    The second such push in a row on a story, with no branch of it moved between them, is the story's: it ends as a
+    refused push does, rescue and all, a dead voyage (`PushNotDeliveredTwice`, `PushNotDeliveredTwiceKept`).
+    The push names the remote by its address (`IRepository.CloneUrl`), never by `origin`: the clone's config, which
+    resolves that name, is the seats' to write.
+  - `Guards` (a repository's `Build`; none by default): the test projects the harness itself runs on a builder's
+    commits before it pushes them — tests that read the tree and need nothing running, which a builder that skipped
+    them would otherwise meet as a red gate a round later. They run when a seat ended offering its commits as a PR (a
+    `pr.md` and no ending read before it, with commits to push that the protected-paths screen lets through), in the
+    seat's checkout as it left it (what it left uncommitted is judged too, though the push carries the commits alone:
+    a red's order names those files, `HarnessTexts.GuardsUncommitted`, and a green's log line says they were there),
+    its environment and its account, with the repository's `Configuration` and
+    `RestoreArgs` (`IBuilder.Guards`), under a build turn of the job's own, as a build its seat starts takes one
+    (a builder run as a step of a release, which holds the turn through its steps, runs them under that one), and
+    within `GuardMinutes`, which is also the most they wait for that turn, and never past the voyage's own time; their
+    output is in the job's log. Green:
+    the push goes up, and the log alone says they ran. A run that names no failed test (out of its time, no turn, a
+    restore or a build that broke, a test host that died) judges nothing: the push goes up, the log says why, and the
+    gate stays the judge, so the guards are never a way for a round to fail. A failed test is read off the test
+    step's own output, never off the restore's or the build's. A run cut by its time that had named failed tests is
+    red by them, as a gate's is, unless the machine was saturated (`Pressure`), which judges nothing. A red whose every failed test main's
+    gate found red at the commit of the base branch the voyage's branch stands on is main's, as a PR's gate reads it
+    (`red only where main is red`): the push goes up and no seat is sent back; the red-main story's own red is its
+    work, and so is one whose main no gate is known to have found red, or whose reds could not be read. Any other
+    red, with failed tests named: the push
+    waits, and the same seat is sent back in the same voyage with what failed (`HarnessTexts.GuardsRed`, the names and
+    what each said as a red verdict carries them, a name cut as a line of what it said is): its session goes on
+    where the driver keeps one
+    (`AgentResult.Session`, which Claude Code resumes by its id), else it is seated again in the same checkout on the
+    same dossier with the order after its prompt. A session that could not be resumed (the run ended in an error
+    before any turn, or its process ended with no result) is said in the log, and the seat is seated again that
+    same way, once, with no return counted for it. The order leaves a red the seat judges is not the story's to its
+    `pr.md`, left in place, never to another ending. Either way the voyage's time and turns keep counting, the story and
+    the PR hear nothing of it, no voyage is counted, and the seat's first ending stays where it left it, so a return
+    that dies delivers what that ending offered. A seat is sent back `DevJob.GuardReturns` times at most: guards
+    still red after the last, a return that committed nothing, and a red the voyage has no time or turns left to
+    answer deliver the push as it is, the log saying the guards were still red; a seat that ended with none left, or
+    that the usage wall or its agent's API ended, is not judged at all. A return the usage wall ended delivers the
+    ending left before it, and the job's outcome still carries the wall, so no agent starts into it.
+    A return that ends on anything but a PR's words (a hand-off, a
+    wall, a question) ends the job as that ending does, with no further run. A stop of the job while the guards wait
+    for their turn or run cuts no seat: the voyage had ended, and what its seat left is delivered as with no guards,
+    in the time a stopped job has to end (`DevJob.StopGrace`); a stop that cuts a seat sent back is a cut voyage's,
+    rescue and all, and a job that lost its lock delivers nothing. The guards are the branch's code run as
+    the seat's account, so the clones are rewritten after them as after a seat's run, before the push; the filter
+    the harness writes for them (`guards.slnf`, beside the solution) replaces whatever stands at its path, and a link
+    there is refused: that run judges nothing.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
-    board's `area:` and driver labels and `no-walk`. A `ready`'s `labels.txt` is the story's whole routing: a routing
+    board's `area:` and driver labels, `no-walk` and the labels under a prefix `AnalysisLabelPrefixes` names (none by
+    default; `size:` where a deployment sizes its stories), each only when the board knows it and never a lock, a hold
+    or `p1` (`Labels.SeatForbidden`); `labels-known.txt` lists what that story's may
+    set. A product's red routed by its labels to another repository than its worker's own is refused (`RedRouted`): that fix is a part
+    the verdict `elsewhere` files there. A `ready`'s `labels.txt` is the story's whole routing: a routing
     label (a repository's `Label`) the story wears and the file does not carry comes off, so `RepositorySet.RoutedBy`
     stops sending its voyages there; a `labels.txt` with no label the board knows removes nothing.
+  - A `ready`'s `tests.txt` names the tests the story's change must run, a line each: a test project's folder
+    from the repository's root and, after a space, a class of it; a bare folder is the whole project (`StoryTests`).
+    The harness takes each one the analyst's checkout holds — the folder with a project file in it and, where a
+    class is named, a source file under it that declares the class — and says the list on the analysis's comment
+    (`harness:tests:<project>[ <class>]|…`) for a gate of the story's PR; the lines it does not take, those that
+    do not read among them, are named in the same comment (`TestsRefused`), each quoted without its backticks; a
+    line that then holds an edge of an HTML comment (`<!--`, `-->`) is counted and never quoted (`TestsUnquoted`), so
+    no line of a seat lays a marker in the harness's own comment. The checkout is the default
+    repository's: a story built in another one (`RepositorySet.RoutedBy`, by the labels the ready leaves on it) has no
+    tree here to be checked against, and every line of its list that reads is taken as written. The newest list stands: an analysis with no
+    `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
+  - A `ready` may ask for a story of its own for the root cause of the failure it shaped: its `root/` holds a
+    `title.txt` (one line), a `body.md` and, where it has them, a `labels.txt`. The harness files it as it files a
+    part — beside the story, with the labels an analyst may set and `p1`, in Analyze unless its body names a
+    blocker —, closes its body with a line naming the failure (`RootOf`) and says which story it opened on the
+    failure's thread (`RootOpened`, `harness:root:<n>`). One story opens its root once: a thread that carries that
+    marker, written by the harness or one of the fleet, opens no second, and a `root/` with no title of one line or
+    no body is ignored; the job's log says either. The root is beside the ready: one the provider
+    refuses before any story is created is said in the job's log and the ready stands, a later analysis opening it;
+    one created and then cut short holds the failure for a hand as a part cut short does (`SplitHalfMade`), with the
+    marker on the thread all the same, so the root that exists is the only one; and a marker the provider refuses is said
+    in the job's log, the ready standing.
+  - An analysis lays `family.md` in the seat's out folder, beside `original.md` and `thread.md`, when the board hangs
+    the story under another: the parent with its stage, then the other stories under the same parent, each with its
+    stage and whether it is open (a story with sub-issues of its own is an epic, which no analysis takes).
+    Their titles follow, a line each under its reference, fenced as untrusted text (`Untrusted.Fence`): a title is the
+    board's text, whoever wrote it, and none reads as an instruction to the seat or breaks its line. The board answers
+    both (`IBoard.Parent`, `IBoard.SubIssues`; on GitHub the issue's `parent`, a 404 meaning none, and its
+    `sub_issues`, one of another repository left out as no story of this board). A story with no parent is laid none.
   - An analyst ends a story whose work the default branch already holds with `VERDICT: done`. When no PR of
     the story did that work (another story's merge fixed it), its `fix.txt` names the commits that did, one sha
     per line: the harness checks the default branch holds each and writes them on the story, and from there they
@@ -140,11 +295,13 @@ the files it leaves.
   - An analyst ends a story that is several which must land apart (a change in one repository and its use in
     another) with `VERDICT: split`: its `comment.md` says why, and `parts/<n>/` (numbered from 1, between
     `StoryParts.Fewest` and `StoryParts.Most`) each hold a `title.txt`, a `body.md` and, where the part has them, `labels.txt`,
-    `comment.md` (its refinery comment) and `protected.txt`. A part names an earlier one as `__PART_<n>__`, which
+    `comment.md` (its refinery comment), `protected.txt` and `tests.txt`. A part names an earlier one as `__PART_<n>__`, which
     becomes that story's reference: the seat never knows a number the board has not given. The harness files the
     parts in order as sub-issues of the story, with its area and priority: a part that waits on another story goes to Backlog
     wearing `blocked` and is analyzed once its blocker has landed, one with its refinery comment goes to Ready (under the
-    protected-paths hold, if it lists one), any other to Analyze. The story itself takes the `Split` event (Backlog by
+    protected-paths hold, if it lists one), any other to Analyze. A part with its refinery comment and a `tests.txt` has its list
+    said on its own story, read and refused as a `ready`'s (taken as written when the part's labels route it to another
+    repository), in a comment of the harness's (`PartTests`); any other part's list is its own analysis's to write. The story itself takes the `Split` event (Backlog by
     default) and is never analyzed or built again: it is an epic. A release red and a `stalled` story are never split,
     and a split the harness cannot file whole (a part missing its title or body, one naming itself or a later part)
     counts as an analysis with no verdict. One the board cut short after its first part waits `stalled` and
@@ -154,12 +311,16 @@ the files it leaves.
     only the analyst, reading the code, knows a part belongs there. `body.md` is the story's own half, its
     `labels.txt` the story's, `comment.md` says why, and `parts/<n>/` (from 1, as a split's) are the other
     repositories' halves, each wearing exactly one of those labels in its `labels.txt` — any other is no
-    verdict. The parts are filed beside the story, not under it, with its priority and not its areas, each
+    verdict. A part's `tests.txt` is taken as written, as that of any part built in another repository. The parts are filed beside the story, not under it, with its priority and not its areas, each
     where a split's part goes; the story drops every routing label (its half is the default repository's),
     waits `blocked` on the parts and takes the `Elsewhere` event (Backlog by default), so the keeper that
     lifts `blocked` (`unblock-backlog` in NSail's configuration) sends it back to Analyze once they land —
-    a pinned repository's once the pin holds them — and it is analyzed against that tree. A story sends its
-    parts once: a second `elsewhere` since a hand last lifted a hold counts as a death. Never on a release
+    a pinned repository's once a release holds the merge (`WrittenBlockers.Landed`) — and it is analyzed
+    against that tree. A part is never filed twice: the comment that names the parts carries them
+    (`harness:elsewhere-parts:<n,…>`; one said before it, every reference it makes), and an `elsewhere`
+    while any part the story sent has not landed is refused (`ElsewhereTwice`) and counts as a death — a part
+    whose read the provider failed ends the job on the provider, filing nothing;
+    once every one has landed, the next `elsewhere` files the new parts the same way. Never on a release
     red; a `stalled` story's analysis may end it, and the `Elsewhere` event takes `stalled` off.
   - An analyst whose `telemetry` story is causeless (a one-off error that did not recur since) ends it with
     `VERDICT: closed`: its `comment.md` says what it read — the error's occurrences and that nothing recurred since —
@@ -170,14 +331,56 @@ the files it leaves.
     walkable, ends it with `VERDICT: unwalkable` and says in `comment.md` what is missing: the story takes
     `unwalkable` where it stands (the `Unwalkable` event) and waits for a hand, as a walk that found the same
     does. Never on a release red.
+  - A verdict the harness refuses (`TriageRefused`, `ElsewhereTwice`, `RedRulingRefused`, `ClosedNotTelemetry`,
+    `DoneNamesNoFix`, `DoneFixNotThere`) is an analysis with no verdict: one comment says why, what follows
+    (`AnalysisRefused`, or `AnalysisRefusedTwice`) and carries `harness:analysis-died`, so the second in a row, refused
+    or silent, takes `stalled` and `ruling`.
+  - What counts "since a hand last lifted a hold" (the daily cap, dead voyages, dead analyses, broken jobs, review
+    findings, QA's bugs and doubts, a stall's mark) reads it off the board's label events (`IBoard.LabelEvents`, `Lifts`).
+    The harness's login lifts `stalled`, `ruling` and `unwalkable` for people too (an answer in Ops, `allow-protected`,
+    a seat on the crew's account), so it says its own lifts: the comment a job's ending already writes carries
+    `harness:lifting:<label>`, or, where none does, one of its own (`HarnessTexts.Lifting`) before the removal. The
+    announcement takes the label's next event when that is a removal by the harness's or a fleet login within
+    `Lifts.Window`; any other lift, one with nothing said included, is a hand's. One that took nothing off is withdrawn
+    (`harness:lift-withdrawn:<label>`, `LiftWithdrawn`). A comment that says only that (`harness:lift-only`) is no word
+    between two breaks or deaths, nor is the one a voyage leaves only to say it ended (`harness:sailed-only`). A custom `IBoard` answers `LabelEvents` with who made each change.
+  - An analyst of a `stalled` story unsticks it by verbs the harness runs (`Jobs/Verbs.cs`), with `VERDICT: acted`
+    and, one per line under it, verbs of a closed list: `regate` (the red at the head of the story's open PR, in any
+    repository the harness gates (`RepositorySet.Gates`), is taken back, `harness:gate:lapsed:<sha>` with a pending status, and the story goes to Review to be gated again),
+    `rerun gate|review|dev|qa` (the story's job of that kind, a gate or review on that PR, started on the passes after the analysis lets go of the
+    story, for at most `HarnessLoop.AskedFor`), `unlock <lock>` (a named lock of this machine no job of it holds; another
+    machine's is its own sweep's) and `cut <product>` (that product's cut, on this machine's Release worker of it);
+    `comment.md` says what it read. A line off the list is left out, said in the log; an `acted` with none of the list,
+    on a story not stalled, or with every verb refused counts as an analysis with no verdict. Each verb run is said on
+    the story with `harness:verb:<verb>:<cause>`, the cause being the newest wake since anyone last lifted a hold, the harness included
+    (`harness:wake:<cause>`, also in the seat's `cause.txt`), else `stalled`; a refused one is said with no marker, so it
+    counts for nothing. A cause takes a verb once in `Verb.Window` (a week): asked again, the harness runs none of the
+    verdict's verbs and files a story about itself in Analyze, born with `HarnessLabels` (`area:stack` in NSail's configuration),
+    naming both asks (`harness:verb-filed:<verb>:<cause>`, once in the window); the story waits `blocked` on it (the
+    `Repeated` event) and the analysis ends `Acted` otherwise, which lifts `stalled`. Anything else the line needs —
+    code, infrastructure, a provider's write — is a story or a PR through the gate, never the seat's.
+  - An analyst whose story needs what only a hand can do (a label the seat never sets; an
+    act outside the harness's verbs) ends it with `VERDICT: hand`: its `comment.md` is posted as written, its first
+    line the hand's act, with `harness:hand-held`; the story takes `stalled` where it stands (the `Held` event,
+    which moves nothing by default) and neither `ruling` nor `hand`, and no analysis takes it — nor a voyage,
+    which `stalled` holds — until a hand lifts `stalled`: a hold said before the label was last put on, or before
+    a hand last lifted a hold, holds nothing. The plan starts nothing for it and its notes say so, once; nor does it
+    plan an analysis of a story that wears `ruling`, `blocked`, `hand` or `unwalkable`, whatever the worker's
+    `Filter` leaves in. The job checks both again as it starts. Open to a release red; a `hand` with no comment counts as a death.
+  - A stall round's `ready` carries the stall it read (`harness:stall-read:<epoch>:<landed blockers>`). A later
+    stall whose `ready` finds nothing moved since that one — no commit on a branch of the story
+    (`JobContext.PushTimes`, read in the repository the story is routed to), no blocker of it landed that had not — is not sent to Ready: the analyst's comment
+    goes up, the harness says so (`StallStill`) and holds it as `hand` does. The mark is spent once a hand
+    lifts a hold; the lift of `stalled` that the `Ready` event makes, announced as the harness's own, spends nothing. The stall of a job that broke twice (`harness:broke-stalled`) is the machine's: its `ready` goes to
+    Ready and carries no mark; quota and the agent's API put no `stalled` on.
   - `Workers` (by name, ordered by `Priority`): everything the harness takes.
     Each has a `Type` (Analyze, Develop, Review, Verify, Test, Release, Watch, Standup, Packages, UpdateBoard) whose defaults
     (`Workers/WorkerTypes.cs`: filter, events, what each event does on the board, minutes) it changes only
     where it says: `Filter` (status, labels `x`/`!x`/`a|b`, PR and its checks, sub-issues,
     blockers, title, an epic started or with every child closed), `When` (schedule, CPU, memory, quota, reachable endpoints, named
     `Conditions`), `Max`, `Seat` (from `Seats`), a prompt layered after the seat's, `Command`,
-    `Minutes`, `DailyCap`, `Setup`, `Variables` (a Release also its `Product`, `Workflow` and `Paths`, and a
-    `When.Schedule` with no End: its day's cut fires there; one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red fix's cut that green does not hold, or whose suite already went red there, asks for the check on main's head and the check runs at once; a check that names `Publish` (`Branch` and `Path`, both required, and only on a check: the start refuses one beside a `Workflow`, `Image` or `Packages`) puts what its command left under `Path` on `Branch` of the repository it checks (its `Repository`) once its suite is green, as that branch's one commit, forced over the last), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
+    `Minutes`, `DailyCap`, `Setup`, `Variables` (a Release also its `Product`, `Workflow`, `Paths` and `PublishMinutes`, and a
+    `When.Schedule` with no End: its day's cut fires there — or none, where `Board:ReleaseLabel` is set and it cuts only what a release issue asks —, and a `Rehearse` schedule read the same way: its rehearsals fire there (below, the rehearsal); one with a suite and no `Workflow` is a check, which cuts nothing and needs no `Paths`, and a Release that `Needs` a check's `Product` cuts only where that check stands green; a red's carry asks no check, since its branch was opened where the check stood green; a check that names `Publish` (`Branch` and `Path`, both required, and only on a check: the start refuses one beside a `Workflow`, `Image` or `Packages`) puts what its command left under `Path` on `Branch` of the repository it checks (its `Repository`) once its suite is green, as that branch's one commit, forced over the last), and `On` — per event, a list of actions (`MoveTo`, `AddLabel`,
     `RemoveLabel`, `Comment` — `{report}` quotes what the job wrote —, `Close`) that replaces the type's; a
     comment signs as the worker's `Seat`. A story worker's job moves the board only through its
     events, at its end or while it runs (a Develop's `Started` to In-Progress, `Opened`, `Pushed` and `Answered` to Review — in progress with its PR open, which the code reads as In-Progress (`Stages.Building`) —, `Unfinished`, `Stalled`, `Landed`; a
@@ -190,12 +393,18 @@ the files it leaves.
     the head `harness/review` success (a check a branch rule can require), its word on the PR is
     `approved` — the `Checks` state no reviewer and no round takes — and it ends `Approved`; the story's
     move once a hand merges is a keeper's (`Pr: none`, `PrMerged: true`). A Release also walks each release of its product once
-    published: every story its commits name ships in its version (a milestone), every Merged story
+    published: every story its commits name ships in its version (a milestone titled as its tag; where an issue may be a release the stamp spares every plan — *The stamp*, below), every Merged story
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — but for another
     product's red-suite story, which ships with its own product's cut, and for this product's, which moves when the tag holds
-    its newest fix (`StoryLanding`): the one story carries every red of its product while open, and an earlier fix merged on
-    an earlier release branch reached main inside that branch's squashed merge-back, so no later tag holds its merge — and
-    the closed version says it was walked. A tag never
+    its newest fix (`StoryLanding`): the one story carries every red of its product while open — and
+    the closed version says it was walked (for a release issue's cut, the walk's word on the issue). A Merged story it would take with no merged PR it can link (no `{key}#N:`
+    title, no branch with a repository's `BranchPrefix`) and no named commits is said in the walk's log, and once on its
+    thread (`HarnessTexts.Unlinked`, `harness:unlinked`): what links a PR, and that a hand can move it. An open PR
+    of the crew that names no story and is no pin's is in the plan's notes with its age
+    and what would link it (`HarnessTexts.Links`), and told so once in its life by whichever harness of the fleet
+    gets there first (`HarnessTexts.UnlinkedPr`, `harness:unlinked-pr`, under a named lock); a Debug machine
+    only lists it. An open PR whose story stands in a column no gate or review takes, is closed or off the
+    board, or wears a hold a person owns, is a note too, unless another note already names the story. A tag never
     published is no release, so a cut that died never reads as the last one. A Release that names its `Image` cuts by itself
     where the machine's `Registry` (`Host`, `User`, `TokenFile`: a file holding the token that may push) is set and the file
     is there and not empty; anywhere else its `Workflow` is pressed as with no `Image`, and the job's log says why. The
@@ -241,11 +450,21 @@ the files it leaves.
     `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
     rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick). A tenant
-    that names a header and says no build (a failed sign-in, no answer) is not live, and the walk's log says why
-    — a story its tenant does not run yet is not walked, and is asked again
-    after `QaJob.NotLiveRecheck` rather than at the next cut, because a deploy lands after its cut; a walker
-    that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that
-    story until one of the builds changes — and attaches
+    that names a header and says no build (a failed sign-in, no answer) is not live, and says why. Whether a story
+    is live is read by the pass, not by a job (`LiveBuilds`): a pass that plans walks reads each tenant once, side
+    by side, on a machine whose Test worker may run (the sign-in's variables are resolved there at most hourly), and
+    plans a walk only for a story every product it names runs; one waiting for a build starts no job, takes no lock
+    and says nothing, and is planned the pass its tenant takes the build, with no clock. The plan's notes say it
+    in one line per product — how many stories wait, the tenant, the build it runs (or why it says none), and the
+    newest among the first release of the product that holds each of them, or that no release holds them yet (a
+    pinned merge waiting for its pin) — and past `AwaitedBuild.Late` since the oldest of those releases was published,
+    since when, which the status page shows among what waits for a person; the harness updates no tenant. A walker
+    that found the tenant it was sent to behind (the thread's, not the board's) is not seated again on that story
+    until one of the builds changes. A walk whose worker names a `Command` is not read for: its command says by its
+    verdict whether the story is live, and a `not-live` is tried again after `QaJob.DoubtRecheck`, as is a walk whose
+    job found behind a tenant the pass had read live, unless a later pass reads that tenant on a build that lacks
+    the story and holds the walk itself. A walk a hand sends goes round the plan, so the job checks its tenants again
+    before a walker sits down. A walk attaches
     the walk's shots to the board (on GitHub, the attachments a pasted file becomes). A walk that could
     not be made for a reason outside the story (a doubt: the tenant is down, the tools failed) puts its
     report on the story, moves nothing and is tried once more after `QaJob.DoubtRecheck`; a second doubt
@@ -260,23 +479,29 @@ the files it leaves.
     wait that outlived its horizon is a wall. A doubt holds its story on every harness that shares the
     board, one that never walked it or restarted since included: the newest doubt since a hand lifted
     a hold is read off the story's comments before a walk (its hold, or `QaJob.DoubtRecheck` from when
-    it was said). Both clocks — walked, wait for the next cut; left to be tried again, and until when —
-    are read back from the machine's own job record when the harness starts (`QaJob.Remembered`), so a
-    restart walks nothing twice. They hold the walk alone, never the story's other work, and the
-    second goes once the board shows the story out of the walks: another column, or a hold that is no
-    job's lock (a hand's, lifted to have it walked). What a pass plans says nothing of it.
+    it was said). A walk leaves one of three clocks: walked, wait for the next cut; in doubt, tried again
+    and when; not live, tried again and when. An ending that walked nothing (the story left the walks before its
+    walk started, the quota wall) leaves none, and the story is walked at its next turn. All three are read back from the machine's own job record
+    when the harness starts (`QaJob.Remembered`), so a restart walks nothing twice, and they hold the walk
+    alone, never the story's other work. The doubt's and the not-live's go once the board shows the story
+    out of the walks: another column, or a hold that is no job's lock (a hand's, lifted to have it
+    walked). A story missing from a pass's plan lifts neither; the not-live's goes too once a pass holds
+    every walk planned of the story on a build its tenant said, as above. The walked clock of a story that wore
+    `unwalkable` goes with the label: back among the walks without it, the story is walked again before the next
+    cut, by the machine that walked it too (one that was down when the label went waits for the cut).
     A story wearing `no-walk` (the analyst's word that nothing of it shows on a screen; a hand takes
     it off to have it walked) closes as `n/a` with no walker and no browser: its gate and tests are its proof.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
-    the event, and the board is the harness's. An `unwalkable` is a story that cannot be walked as it
+    the event, and the board is the harness's. The verdict line is the first that is not blank, and the verdict its
+    first word after `VERDICT:`, whatever its case and the punctuation around it (`VERDICT: OK`, `VERDICT: ok — it
+    printed`); what follows the word on the line opens the report, and any other word is no verdict. An `unwalkable` is a story that cannot be walked as it
     stands (it needs an account, an environment, a person, a payment nobody provided): it stays
     Released wearing `unwalkable` with the report, a hold every worker leaves alone, and it is walked again once a
     hand takes the label off. It is not `ruling`: that is a question for whoever rules, and a story that cannot be
     walked asks nobody one — a hand provides what is missing, proves it by hand or closes it. The QA column is what is being walked: a story enters it when its walk
     starts (after the check that every product it names runs it) and leaves it by its verdict; a walk that gave none (a
     doubt, an unwalkable, a dead walker, a tenant the walker found behind, the quota wall) puts it back in Released, where what waits its
-    turn or its cut stands. A story a dead harness left in QA is walked again. A walker that found its tenant behind spent
-    a walk, so it is tried again on the doubt's clock, not the check's. A Watch reads its `Source` (a log source by name) every `Every` minutes, from where it
+    turn or its cut stands. A story a dead harness left in QA is walked again. A Watch reads its `Source` (a log source by name) every `Every` minutes, from where it
     last read (`Lookback` hours the first time) up to `IngestLag` minutes (default five) short of now, for a
     line the source ingests late. A pass reads at most 5000 lines, oldest first, and the next takes up after the
     last one read. A Watch groups the error lines by service, logger, message
@@ -290,6 +515,19 @@ the files it leaves.
     takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head), in the
     order it is read: the board (each open column's stories and those closed since its last mail, then each
     hold's: `ruling`, `blocked`, `stalled`, `hand`, `unwalkable`) and the release andon of the loop's last plan;
+    where `Board:ReleaseLabel` is set, the open milestones as that plan read them — per product, lowest
+    version first, each version with how many of its issues are closed of those and the open stories it
+    still places (a story's own milestone, else its nearest ancestor's), its date and the days to it or
+    past it, its release issue and stage, where that release stands — on course while its cut waits only
+    for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
+    wait for, still to arm in Backlog, or held, by its
+    own hold and who can lift it, by what its cut waits for beyond its scope, by the plan's other notes about it, or by a story still to land that is itself held
+    (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
+    hold; a version
+    already published that places nothing open is left out; an open release issue that is no version's (a
+    preview, or one whose milestone reads as none) has one line under its product, and a milestone whose
+    title is no version one line with its count and its date — and a release issue is counted in neither
+    In-Progress nor Review;
     who owes what, the held stories grouped by who can free them (the people they are assigned to, named by
     `People`, login to name; the crew for one that waits only on open blockers; nobody); each product's newest
     release, said as out since the last mail or not, and held by its andon where one holds it; the stories each
@@ -300,7 +538,8 @@ the files it leaves.
     before the harness's services keeps it. A Packages worker prunes the default repository owner's container
     packages (on GitHub, ghcr.io; never its NuGet or npm ones) once per firing of its `When` schedule, which it
     needs, by whichever harness takes it first (the lock `packages-{name}`, then the mark `harness/packages/{name}`
-    on main's head, set whatever the run found: what failed waits for the next firing). Per package
+    on main's head, set whatever the run found: what failed waits for the next firing, and a run with a package
+    that failed, or with no token to prune with, ends failed). Per package
     (`Pruning/PackagePrune.cs`): one with no tagged version is not touched; the `Keep` (default 5) newest tagged
     versions stay, and every version wearing a tag `Pinned` lists for that package (package name to tags,
     `"ops": ["0.36.0"]`); each kept tagged version keeps the untagged versions created in the 15 minutes before it,
@@ -310,11 +549,11 @@ the files it leaves.
     deletes nothing and says what it would. Each version kept and deleted goes to the job's log; the log store
     gets one line per run with its counts (packages, versions kept, deleted or that would be, packages failed).
     Its token is `Harness:Packages` (`Token` or `TokenFile`, a token that may read and delete the organization's
-    packages, apart from the harness's own); without one the run warns and prunes nothing. A
+    packages, apart from the harness's own); without one the run warns, prunes nothing and ends failed. A
     seat's `PromptFile` beside the harness's configuration (`prompts/`) is the harness's, for every
     repository; any other is the repository's. A pass: the UpdateBoard keepers, every story worker over
     the `bug` stories (broken where a customer runs: before a release too, and past the WIP limit), the
-    workers on their own, then every story worker over the p1 stories and a red main's or suite's
+    workers on their own, then every story worker over the p1 stories and a red main's
     (the red first, and past the WIP limit too), then over the rest; at the limit (`WipLimit`, none
     unless a machine sets one: it counts the whole board, not that machine's stories), its note names
     the first story it holds; one job per story per pass. A keeper's (`On.Executed`) `MoveTo` is written
@@ -329,8 +568,13 @@ the files it leaves.
     and the pass logs it, read again right before: one another machine already took off is neither removed nor logged.
     A story In-Progress or in Review whose open PR stands red or in conflict, with no hold, no lock and no job on any
     harness, that no configured worker takes and nothing touched past `PlannerOptions.StaleLock`, waits for nobody:
-    every pass's plan notes name it and its PR as stuck (`Plan.Stuck`), and the log says it once per story and head.
-    One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A head red only where
+    every pass's plan notes name it and its PR as stuck (`Plan.Stuck`), and the log says it once per story and head;
+    a live harness then labels it `stalled` for the analyst, said on the story with its wake (`HarnessTexts.StuckWakes`,
+    `harness:wake:stuck`), so the analyst's verbs are counted by it. The wake is said before the label and not twice
+    since the story's last lift, a hand's or the harness's own; one the board refuses is tried again on a later pass.
+    One a worker whose `When` does not hold this pass would take waits for it, and is not stuck. A machine that runs
+    none of the round workers the configuration names says no story stuck: the PR waits for a machine that runs one,
+    which judges it (`PlannerOptions.RoundsElsewhere`). A head red only where
     main's own CI is red, and a red main's story whose merged fix waits for main's gate, keep their own notes instead.
     A round of a PR starts only while the PR's head is still the one the pass planned it on, read once the
     story's lock is taken: one that moved since waits for the gate on the new head, its lock released,
@@ -349,7 +593,9 @@ the files it leaves.
     no wait or a farther one, throws. A 429, or a 403 whose body names GitHub's secondary rate limit, that names no
     wait is thrown at once as a limit with none named. A call answered 401, a write or a mutation too, is sent once more after a
     second: GitHub answers "Bad credentials", now and then, to the token it serves the calls around it with,
-    and refuses an unauthenticated request before acting on it. A second 401 throws, its message naming
+    and refuses an unauthenticated request before acting on it. That resend, and every call after it, carries the token read again
+    from the setting it came from, so a rotated `GitHub:TokenFile` needs no restart for the harness's own calls; git and the lanes
+    keep the start's token until one. A second 401 throws, its message naming
     where the token was resolved from (`GitHub:Token`, `GitHub:TokenFile` and its path, `GH_TOKEN`, the `gh`
     login), never the token. A read that gets a 5xx is sent again up to twice, and so is a GraphQL
     query answered 2xx with a body that is not a GraphQL answer (empty, not a JSON object, or `errors` that
@@ -361,7 +607,7 @@ the files it leaves.
     nothing answers within the client's timeout is sent once more, at once, as each send costs the whole
     timeout. A connection attempt that does not open within the handler's connect timeout (`GitHubClient.Handler`,
     well inside the client's) fails its call as such a timeout and is abandoned, so the resend opens a
-    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once, and an upload is sent once whatever it is answered. A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
+    connection of its own instead of queueing behind the stalled one (`GitHubConnectTests`). A write or a mutation is never sent again on any of those. Any other refusal throws at once (a merge refused because its base moved says so, `ProviderException.BaseMoved`, and a pin's job alone sends it again). An upload is a write like any other, held whole in memory so the resend after a limit or a refused credential carries the same file, and it goes through a client of its own whose timeout is a file's, not a call's (`GitHubClient.UploadTimeout`). A limit, on a pass or at a job's end, holds every pass after it for the wait it asked,
     at least `MinLimitBackoff` and up to `MaxLimitBackoff`, and a wake (a job's end, the API) does not end the
     hold; outside one, a wake runs the next pass at once. Every GitHub REST read is sent with the ETag of its last answer: one that has not
     moved comes back 304, which GitHub does not count against the token's rate limit, so a pass over an
@@ -394,14 +640,24 @@ the files it leaves.
     as a failed pass's record does, `ProviderStatus`, `RateLimitRemaining` and a failed 2xx's `GraphQlFailure`,
     `GraphQlErrorType` and `GraphQlMessage`, never the provider's text. A review or an analysis whose seat left no verdict, or a builder's round whose seat left
     no ending file, because its agent's API
-    failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status) ends on the
-    provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>` or
-    `did not answer`): it is the one provider end said on its story (`HarnessTexts.ReviewProviderEnded`,
-    `AnalysisProviderEnded`, `VoyageProviderEnded`), with no marker, so the review does not stall, the analysis is no death
-    toward `stalled` and `ruling`, and the round is no dead voyage. What the round committed goes up first,
-    through the protected-path screen, as every round's does. A seat that dies on its own, its API answering, counts as before. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
-    (`harness.jobs{outcome=stopped}`), nothing is said on its story, and the story goes back as a
-    break's does. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
+    failed it (a 5xx) or never answered it (the stream's result ended on `api_error` with no status, or, for a builder's
+    or an analyst's seat, the agent's process ended by itself with no result line and a failing exit: killed or crashed) ends on the
+    provider too (`AgentApiException`, outcome `provider failed — the agent's API answered <status>`,
+    `did not answer` or `gave no result`): it is the one provider end said on its story (`HarnessTexts.ReviewProviderEnded`,
+    `AnalysisProviderEnded`, `VoyageProviderEnded`), with no death marker, so the review does not stall, the analysis is no death
+    toward `stalled` and `ruling`, and the round is no dead voyage. A builder's and an analyst's say it, as an undelivered
+    push is said, with what ended it (`harness:provider-ended:push`, `seat` for a process that left no result, `api`),
+    and the story's next job that ends on the provider reads the harness's newest comment there, on whichever machine
+    it runs (`JobContext.ProviderEnded`): the same failure of the API is not said again while it repeats, and a second
+    `push` or `seat` in a row, with no branch of the story moved since the first, is not the provider's but the
+    story's, a dead voyage or an analysis's death counted as any other and said with what failed both times
+    (`SeatSilentTwice`). Any other word of the harness on the story between them (a seat's, a voyage's end) starts over. A reviewer's
+    process that ended with no result line has no such bound, so it is a read with no verdict, stalled as any other (`ReviewNoVerdict`). What the round committed goes up first,
+    through the protected-path screen, as every round's does. A seat that dies with its result written, its API answering, counts as any death, and so does one the job's time-out killed: a request the API refuses (a 400, a 413, a 422) is an answer, the seat's own from the first one. A job the host's stop cancels, or a hand's stop of it (`POST runs/{id}/stop`), is not a break either: its result is `stopped`
+    (`harness.jobs{outcome=stopped}`), nothing is counted against its story, and the story goes back as a
+    break's does. The host's stop and a lost lock say nothing on it; a hand's stop puts `hand` on the story before
+    its lock is released and says who, when and why once (`HarnessTexts.HandStopped`), so no harness takes it
+    again until a hand lifts the label. Nor is a job whose workspace this machine cannot prepare (`Workspace.Prepare`: the
     shared clone's branch sweep or `worktree add`, the slot's checkout, reset or clean, and the reset of
     a job's dossier, out folder or run folder, `reset <folder>`; a `Harness:Prepare` command, which runs without `GH_TOKEN`, as `RunCodeAs`, and for a story's branch from main's copy of its script when `Run` is a relative `.sh`/`.ps1` (any other program runs as it is, and reads the branch), that exits
     non-zero or times out, `prepare <command>`, before any seat or plugin install; the mirror's
@@ -428,11 +684,14 @@ the files it leaves.
     blocker merged in a pinned repository holds until the pin holds its merge. A
     machine's Local changes or disables (`Enabled: false`) one by name.
     A worker's `DailyCap` is how many jobs that ran an agent one story takes from this machine in a
-    day, counted by kind of work since a hand last lifted a hold (`Labels.Lifts`; `HarnessLoop.Capped`):
+    day, counted by kind of work since a hand last lifted a hold (`Lifts.LastLift`; `HarnessLoop.Capped`):
     the next is not started, and the story takes `ruling` and one comment (Texts `DailyCap`). A story
     sent back that many times is not converging, and each lap costs an agent; a job that ended before
-    its seat (a quiet ask, a tenant not live) counts for nothing. A red's story and a job sent by hand
-    are never capped.
+    its seat (a quiet ask, a tenant not live, a seat that could not be equipped) counts for nothing, and neither does one
+    the provider, the quota wall, the host's stop, a lost lock, the harness's pause or the machine ended (`JobRecord.Result`):
+    none of those is the story's try. A red's story and a job sent by hand
+    are never capped. The builder and the analyst read that count in their dossier (`StoryCounts`), against
+    the cap where it applies and alone where it does not.
     A worker's `Setup` is a command run once at start, before the first pass, in the work root: what
     its jobs need on the machine and no checkout carries (a Test's browser, which the machine's own
     cache cleaning may collect). Workers naming the same command share one run. One that fails or
@@ -440,12 +699,15 @@ the files it leaves.
     `When` does not hold, until the next start; every other worker goes on. One the host's stop ends
     (its signal reaches the command too, which may die of it first: exit 143) is cancelled, not failed.
     A reading not taken yet (no CPU samples, no quota read since its reset) stops no worker.
-  - `Seats` (signature, model, `Prompt` or `PromptFile`) and `Conditions` (named Whens: a crew's
+  - `Seats` (signature, model, `Prompt` or `PromptFile`; a reviewer's prompt names the branch its PR merges into by its
+    `__BASE__` slot, which its checkout holds as `origin/__BASE__`; from its third read of a PR on, its `NarrowPrompt` or
+    `NarrowPromptFile` goes where the prompt has a `__NARROW__` slot, empty on the reads before, or after a prompt
+    that has none) and `Conditions` (named Whens: a crew's
     `db-up` the test database answering, `quota-5h`/`quota-week` the agent's quota walls).
   - `Variables` for every lane, and a worker's own: literal, or `${vars:NAME}`, `${env:NAME}`, `${file:PATH}`.
   - What a process the harness starts sees: the machine's own names (PATH, home, temp, locale, the docker daemon a rootless install names in `DOCKER_HOST`; `Shell.Inherited`) plus
     the lane's `Variables` (a proxy or CA name — `HTTPS_PROXY`, `SSL_CERT_FILE` — is declared there too) and the node
-    Playwright drives through (`PLAYWRIGHT_NODEJS_PATH`, under the browser check below) — never the harness's credentials. A Gate (PR or main) or Release step, which runs a PR's or a branch's
+    Playwright drives through (`PLAYWRIGHT_NODEJS_PATH`, under the browser check below) — never the harness's credentials. Off Windows the program is found on the harness's PATH, never in its process's current directory (a directory removed under a running service fails every start .NET would make by a bare name); a name on no PATH entry is left bare and fails to start like any missing program. A Gate (PR or main) or Release step, which runs a PR's or a branch's
     code, gets `GH_TOKEN` only where its `Variables` list it; any other lane step keeps it. With `RunCodeAs` set (a Linux
     account), that step — its `Command` or the builder's own `dotnet` — starts as the account through `sudo -n -H -u`,
     so the code reads neither the harness user's files nor the harness process's environment; it needs what `RunAs` below
@@ -455,7 +717,8 @@ the files it leaves.
     owns it (MSBuild's `Touch`, error MSB3374), which no ACL grants, so two accounts there fail the start. What the account
     wrote in a slot (`.voyage`, a job's out folder, a walk's run folder, a suite's `bin` and `obj`) the harness removes
     through the account (`Shell.Remove`): a temp folder it made for itself is 0700 and lists for nobody else, and an
-    entry it left read-only is made writable to its owner and removed. A seat gets no token. The
+    entry it left read-only is made writable to its owner and removed. `.voyage`, which git ignores, goes whenever
+    a slot is prepared (`Workspace.PrepareAt`): no job, of whatever kind, starts on the last seat's dossier and ending. A seat gets no token. The
     harness's own git authenticates through `Shell.GitEnvironment`, not the process environment. It reads no global git
     configuration and no global attributes file (a seat sharing the harness user writes both) and removes the shared
     repository's `info/attributes` before it checks a slot out: a `safe.directory` the host needs goes in the system
@@ -479,32 +742,59 @@ the files it leaves.
     goes where both accounts read it. Windows ignores `RunAs`. A seat's run loads only the built-in tools its access and
     its worker's `Tools` name (`ClaudeAgent.Loaded`): every other one is context paid on each turn and never called.
     An MCP server's tools come with the server.)
+- **A PR's selected run** (`GateJob.Owed`, `GateJob.SelectedVerdict`, `ReviewJob.Selecting`). A story's PR with
+  a selected run to make (`GateMinutes`, above) says its green once the build and unit tests are, naming what the
+  run will run and owing its word (`harness:gate:selected:owed:<sha>:<until>`), and lets its story's lock go so the
+  review reads beside the run, in the same job, slot and build. The run's own verdict comes after
+  (`Selected run (harness)`): each piece it ran and its minutes, and each left to the cut, why, and the minutes its record gives it (none where no record times it) — past the budget,
+  the whole solution affected, no record, past the clock, this machine cannot run it (and what it lacks). A gate with nothing selected says so and adds
+  no minute; one red at its build or unit tests selected nothing yet and says nothing of it.
+- **A clean read lands only once that run is green**, read off the thread when the read ends: one that ends after the
+  run took the green back lands nothing. While the run goes on the head is approved and waits; one that said nothing
+  by its clock lost its job, so the review takes the green back, says so on the story, and the head is gated again.
+  A landing with no read (a red release's obvious fix, the harness's own revert) waits for the run the same way.
+  A red in it takes the green back (`harness:gate:lapsed`) and is the head's red, its failed tests and their messages
+  its round's work order, whatever the read said; one all main's own waits for main to move, and one out of its clock
+  on a saturated machine is the machine's once per head, as a gate's is: the green is taken back with the broke
+  comment, and the head is gated again after the backoff.
 - **Capacity is per resource, per machine**: agents, builds, browsers (`Agents`, `Builds`,
   `Browsers`). The plan is walked in order and every item whose resources are free is taken; a
-  worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop.
-  A release's suite (a cut, a red fix's re-run) holds its build turn alone against the gates
+  worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop. A seat that left its ending before it met the wall (an analyst's verdict, a builder's ending file) ends its job as that ending, with every act and its event; the wall is the outcome only of a run that left none, and nothing of that run is applied.
+  A suite (a release's: a cut, or a red the job takes to its cut; or a pin's gate running every browser suite)
+  holds its build turn (a red's job one turn through all its steps, whose builds ask for none of their own) alone against the gates
   (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
   no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
-  already hold, and a lane's turn is never held back for either. So a machine whose release suite
-  runs (a cut with a `Suite`, a `Command` or the `Integration` check) starts no gate, a PR's or
+  already hold, and a lane's turn is never held back for either. So a machine whose suite
+  runs (a cut with a `Suite`, a `Command` or the `Integration` check, or a pin's gate with no verdict
+  at its head, `WorkItem.Suites`) starts no other gate, a PR's or
   main's: one started there would wait the whole suite out holding its story's lock and a slot. The
   gate stays in the plan for a machine with no suite running, and the plan's notes say why
-  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back.
+  (`HarnessLoop.HeldBySuite`). A cut that only presses its workflow holds nothing back, and one with no `Suite`
+  and no `Command` takes no browser, as the `Integration` check takes none (`WorkerOptions.Browserless`). A pin's gate
+  that runs the suites takes a browser as a cut does, so one machine runs no cut's suite beside it;
+  of the suites one pass takes, a cut's starts before a pin gate's, else the first pin gate, and the
+  one that starts holds the gates beside it (`HarnessLoop.StartEach`), so two pins' gates never hold
+  each other. One refused at its start (its lock held elsewhere, no free slot, a daily cap, a failed
+  start) holds nothing: the pass's gates start, the next pin's gate among them.
   A freed turn goes to the most urgent waiter (the planner's rank, then arrival), except that one in line
   longer than `BuildLeases.Aged` goes before every waiter that has not, oldest first, so a lane of the
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
   `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
   reorders who is next, never what the suite's rule lets be granted beside what.
   A build turn whose holder died returns to the line once older than the longest step the machine's
-  enabled workers run (a main gate counts twice its minutes) plus ten. A lane's turn sooner: the
+  enabled workers run (a main gate counts twice its minutes) plus ten, and a pin's gate's turn the
+  browser suites' time later still (the time its clock adds, `GateJob.SuitesTime`), which a restart's
+  drain counts too. A lane's turn sooner: the
   shim names its process when it asks, and on Linux a turn whose process is gone (a build its seat's
   tool killed outright, which no trap outlives) goes back to the line at the next pass.
   A lane waits for a build turn at every `dotnet` that compiles (`build`, `test`, `publish`,
   `restore`, `pack`, `msbuild`, `ef`, `run`, `watch`): the `dotnet` shim first on its PATH asks for
   it at its round's rank (`HARNESS_RANK`, `Planner.Ranks`, every one a rank `POST leases` accepts), so the build turns alone bound the builds on a machine. A `run` or a `watch` builds under the turn and
   gives it back before its app starts; a `dotnet` that compiles nothing goes straight through, and
-  one started under a held turn (an E2E fixture publishing its host) rides it. `BuildNodes` (default
+  one started under a held turn (an E2E fixture publishing its host) rides it. A turn not granted in
+  `HARNESS_QUEUE_FIRST` seconds (default 5) is said on stderr as queued, not hung, with how many wait for a turn
+  (from the open jobs read), and again every `HARNESS_QUEUE_EVERY` (default 180); a turn granted at once prints nothing. `BuildNodes` (default
   4) is how wide each build runs.
   The turns are `Builds`, no more than the machine's memory holds: `/proc/meminfo`'s `MemTotal` less
   `Pressure:MemoryFloorMb` (default 4096), over `Pressure:NodeMb` (default 3072, what one node takes at
@@ -517,12 +807,16 @@ the files it leaves.
   harness (`POST affected`, the lease token), which finds the checkout from the holder alone: the
   slot of the running job `HARNESS_HOLDER` names, in the repository the checkout's remote names, and
   never a path the caller sends. The answer is solution filters written into that slot
-  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, hidden from commits by the
+  (`affected.slnf`, `affected-tests.slnf`, `affected-integration.slnf`, and `affected-suites.txt` beside them, hidden from commits by the
   clone's exclude list). Line 1 is the path to build, the solution itself when nothing narrower can
   be proven; line 2 the path to test as the gate does, without the integration projects; line 3,
   when any is affected, the integration test projects, which the builder runs before it pushes
-  (the gate runs them only under `GateIntegration`; the integration suite runs them all after). Line 2 is empty when only line 3
-  has anything. With nothing a project builds changed, it prints nothing and exits zero. A
+  (the gate runs them only under `GateIntegration`; the integration suite runs them all after); line 4, when the repository sets
+  `GateMinutes` and a suite's record selects a class for the work, `affected-suites.txt`: a line per browser suite the gate's
+  selected run would run classes of — the suite's project, relative to the checkout, a tab, and the test filter the gate would
+  pass for them, the classes that fit the budget by each suite's newest record, the cut's reds left out. It runs nothing, asks no
+  machine whether it can run a browser, knows no gate's clock and reads no story's listed tests. A line before the last one
+  printed is empty when it has nothing, so a caller that reads three lines reads the same three. With nothing a project builds changed, it prints nothing and exits zero. A
   repository whose `Build` is unset has no answer.
   While the kernel reports the machine saturated (`/proc/pressure` over the last minute: memory
   `full` at or over `Pressure:MemoryFull`, default 10, or CPU `some` at or over `Pressure:CpuSome`,
@@ -568,45 +862,115 @@ the files it leaves.
 - **The release andon** (`Planning/ReleaseAndon.cs`). A product's failed cut leaves its one open red
   story (`Regression red on main ({product})`, Texts `SuiteRedTitle`), born with `RedLabels` and the
   `area:` label of the `Products` entry of that name, which a later red adds when it lacks it, so QA
-  reads the red's product from it (a check no product names wears none). While that story is out of
-  Released, QA and Closed, the release's work goes first and holds no merge: the red is fixed on the
-  release branch, so the default branch never waits for a release. A red story's voyage in the
-  default repository checks its branch out from the product's newest `release/{product}/*` and opens
-  its PR onto it (the seat reads its base as `HARNESS_BASE_BRANCH` and the prompt's `__BASE__`, the
-  default branch for any other story); the gate merges the head with that branch, the reviewer's
-  lapse check reads that branch's head, and the merge moves the story to Merged and gives the branch
-  its merge-back PR onto the default branch (`Jobs/MergeBack.cs`, Texts `MergeBack*`): one per
-  branch, which later fixes ride. The red fix's cut runs the failed tests again on the branch's tip
-  and cuts it on green; a fix that landed on main instead (a pin's, or commits the analysis named) is
-  cherry-picked onto the branch first. The merge-back is the gate's, like a pin's PR: green lands
-  with no read, and main's gate judges main after it; red, or a conflict, is closed and becomes a p1
-  story in Ready (`MergeBackRedTitle`) that carries the fixes by hand, said on the red story. A
-  release branch is never deleted by its merge-back's merge: a repository that deletes head branches
-  on merge by itself keeps its merge-backs unmerged until that setting is off, said once on the PR
-  and on the red story (`MergeBackHeld`). The andon is the fleet's: it is read
+  reads the red's product from it (a check no product names wears none). It is born in Analyze, and
+  a later red sends a landed one back there: the analyst sorts each failed test (`Jobs/RedTriage.cs`)
+  in its `triage.txt`, one line per test — `<test> obvious <the quoted sentence of the change that
+  states the new value>` (the test is stale), `<test> complex <the culprit's sha>` (the test holds a
+  rule the change never dropped) or `<test> none` (no culprit named). A `ready` with a triage that
+  names a test the red did not fail, leaves one out, or names a culprit that is no commit of
+  main, or that moves a pin (`CulpritMovesPin`: a pin is never put back), is refused and counted as a death (`TriageRefused`); one with no
+  `triage.txt` sorts nothing. The sort goes on the analysis's comment as
+  `<!-- harness:triage <test>=obvious:<sentence>|<test>=complex:<sha>|<test>=none -->`, culprits
+  written whole and each sentence URI-escaped.
+  The red is obvious when every test is, complex when any is. An obvious red's PR
+  lands on its proof's green with no read when its diff touches only test projects (paths under
+  `test/` or `tests/`, or inside a folder ending `.Tests` or `.E2E`), the merge naming each quoted
+  sentence (`ObviousMerged`), and its cold read is filed after it as a story in Ready
+  (`ObviousReviewTitle`), whose finding reopens the red; one whose diff touches anything else is no
+  obvious fix, said once on the red story (`ObviousRefused`), and is read as any other. A sort older
+  than the red's newest failed tests sorts nothing. A complex red's culprits are reverted, newest
+  first, on main by the red story's own PR (`Jobs/CulpritRevert.cs`, `RevertTitle`,
+  `RevertBody`), which lands on its proof's green with no read while its head is the one the harness
+  pushed (`<!-- harness:revert:<sha> -->`), and
+  each culprit's story — read off its commit's subject — is reopened in Ready with the tests it turned
+  red (`CulpritReverted`).
+  The job that finds the red, a cut or a rehearsal, goes on with it (`Jobs/ReleaseJob.Red.cs`): it takes the
+  red story's lock and, in its own slot and under its one build turn, runs each step as the worker of that
+  type would (Analyze, Develop, Review; the first enabled one by `Priority`), each in a log of its own beside
+  the job's. The planner sends that story to no other job, and holds no cut or merge for it; a machine that
+  runs no worker a step needs leaves the red to one that does. The steps:
+  - the analysis, then the builder, on a branch off main's head whoever found the red;
+  - the proof, which is the PR's gate verdict: on main with the fix, the tests the red names, then what a gate
+    runs for the diff. A theory's failed cases run alone where the suite is the repository's builder's
+    (`Suite`, `Integration`), else the whole theory, which the log says. A named test no longer there by that
+    name is said in the verdict (`harness:named-gone:<sha>`), and the fix is then read whatever its sort;
+  - the read, whose findings go back to the builder; a clean one lands at once, with no merge queue;
+  - the carry: when the product's newest `release/{product}/*` holds the commit the red was found at
+    (`harness:red-at`), the fix — or, when it was made in a pinned repository, the commit that moved the
+    pin — is cherry-picked there alone, so the cut takes nothing else of main, the failed tests run on the
+    branch, and their green cuts it as any cut. Several products' reds one fix closes are each carried by
+    their own product's job. Nothing goes back from a release branch to main;
+  - with no branch that holds that commit, nothing is carried or cut, and the red closes on main's green.
+    So it does when the fix does not apply on the branch: that release is skipped, its branch as it was, and
+    the red says so once with the files in conflict (`CarryRefused`).
+  A fix that belongs in a pinned repository is that repository's: the analysis files it there (`VERDICT:
+  elsewhere`, `ElsewhereRed`), nothing is built or reverted here, the job ends, and the product's next release job proves and
+  carries once main holds the pin. A builder's `elsewhere.md` says so with or without a PR
+  (`harness:elsewhere-asked`), and past the two hours it goes to that analysis, not to a revert. A red still
+  red after its fix goes round again, three times at most; red on main, it keeps the commit it was found at,
+  so its next fix is still carried. A job that can go no further says what it tried and where it stopped, once, and puts `hand` on the red
+  (`RedStopped`); no release job takes it until a hand lifts it.
+  A PR of the red's merged since its newest failure into another branch than the default one (a release
+  branch), with no fix on the default branch and no PR of the red open in any repository, is a merge nothing
+  carries from there: the job puts `hand` on the red and says so once for that PR (`RedAstray`,
+  `<!-- harness:red-astray:<pr> -->`), the label first, so a job cut short between the two leaves the red held;
+  in whatever stage it stands — a Merged one is planned for that alone. With a PR of
+  the red open the job goes on with it, and nothing is said. Lifted, a merged PR into the default branch that names the
+  story is proved, carried and cut; with none, the red goes on as one with no fix. A job that still ends idle
+  half an hour after the fix merged (`ReleaseJob.IdleMost`), whatever its reason, says that reason once
+  (`RedIdle`, `<!-- harness:red-idle:<reason> -->`) and puts `hand` on the red too, each time it ends so: a
+  wait that cannot end is a hand's, never planned again every pass. A red with no fix merged is neither.
+  Every step reads where the red stands off the board and the repository, so the next release job of the
+  product takes the red of one that died from there (its `Why`: `the red #N goes on`), its lock lapsed or released.
+  A red sorted with no culprit wears `halving` (the event `Halve`), and the job runs the failed tests on the
+  first-parent commits of the tree that went red — the release branch's past the last release when it holds
+  the red's commit, else main's since the suite's last green — tip first, then halving, and the first red one is the
+  culprit, reverted as a complex red's (`HalvedTo`); one that moves a pin goes back to the analysis, which
+  files its fix there (`PinCulprit`). A tip green twice is a race: each failed test is
+  filed as a `bug` in Ready (`RaceTitle`, `RaceBody`: it must pass under load, no retry and no longer
+  timeout), the red story closes, and the branch, when there is one, is cut. A tip that runs none of the failed tests, or no
+  culprit found, stops the job. A fix merged, or a PR of the red's own opened, while the commits are halved
+  ends the search before its next probe, and the red goes on from there. The andon carries its cap, two hours
+  after its newest red — the red story's newest comment carrying `<!-- harness:failed … -->`, which
+  every red writes, else its filing (`ReleaseAndon.Cap`, `RevertsAt` on `/status`) — and the status
+  page counts down to it while no fix is merged. At the cap with no fix on main the same job reverts the
+  culprits — the triage's when it is complex and sorted this red, else the halving's — whatever PR of a
+  builder's is red (`CapReverted`, once per red: `<!-- harness:capped -->`), and that revert is proved,
+  landed and carried as any fix. A PR of the red's own that is not red is proved first, and lands if it is
+  green: the plan's note and the status page name it (`AwaitsPr` on `/status`). A culprit that does not
+  revert is said by its commit and the files in conflict, or by
+  git's first line when it names none. While that story is out of Released, QA and Closed, the release's work
+  goes first and holds no merge: main never waits for a release. A push never writes over a release branch that holds
+  a commit main lacks: a cut retried the same day opens the day's next (`release/{product}/{day}-2`). The andon is the fleet's: it is read
   off the board against every product a Release worker of the default repository names, enabled on the
   machine or not (`PlannerOptions.ReleaseProducts`); a Release worker of another repository lights none.
   The line runs on (analysis, builds, gates, reads, merges, walks, other products' cuts) and the
-  release's own work takes the first turn: that story's analysis, build, PR rounds, gate, review and
-  merge (and a red main's story, which may be what keeps the suite red); main's gate; the product's
-  own cut (the day's, or the red fix's on its release branch) and the walk of its published release.
+  release's own work takes the first turn: that story's release job (and a red main's story, which may be what keeps the suite red); main's gate; the product's
+  own cut and the walk of its published release.
   The WIP limit does not hold the release's stories; it holds the line as ever.
   A check (a Release with a suite and no `Workflow`) lights it the same way under its own `Product`; it ships
-  nothing, so its story is closed by its own first green run on a head that holds the fix's merge, and its
-  run goes again when that fix merges. While its newest verdict is red or older than the day's firing, no cut
-  that `Needs` it is due.
+  nothing, so its red is taken the same way and closes on main's green. While its newest verdict is red or older than the day's firing, no cut
+  that `Needs` it is due, and the plan's notes say so: red at which commit, or no verdict since the firing
+  (its time in the schedule's `TimeZone`). A red's cut green on its tests whose publication then fails says
+  the failed step on the red (`HarnessTexts.CutUnpublished`) and puts `hand` on it: no cut of that red is
+  planned until a hand lifts `hand`. The day's cut goes on by its schedule meanwhile.
   Its items carry the `andon` tier, above `bug`: a customer's bug still waits behind the release
   because the release is the line's one way back to a shipped day. `take-new` off still holds the
   start of a story the andon would take — it is the operator's switch. The status page shows the
   product, since when and what it waits for (`/status` carries it as `Last.Plan.Andon`). Beside that
   English sentence (`Waits`) the andon carries the same as data a reader translates: the red story's
   `Title`, its `Wait` (`hand`, `cut`, `fix`, `builder`, `analysis`: the `Andon` constants), the
-  `Hold` label it wears when the wait is a hand, and its `Stage`; a report without them reads them
+  `Hold` label it wears when the wait is a hand, its `Stage`, and `AwaitsPr`, the PR proved before its cap reverts; a report without them reads them
   null. A lit andon
-  with none of the release's work planned or running waits on something outside the harness (a hand,
+  with none of the release's work planned or running, and its red in nobody's hands, waits on something outside the harness (a hand,
   a publication): past `HarnessLoop.AndonStill` it says so once: a warning in the log (it is a call to a person, and nothing of the harness fails), the status page (`AndonStillSince` on
   `/status`) and a comment on the red story (`HarnessTexts.AndonStill`), which is left unsaid while that
-  product's cut runs on the code host. Main's gate, the release's while an andon is lit, is no sign that the
+  product's cut runs on the code host. A red is in someone's hands (`HarnessLoop.Standing`) while any machine holds its story's
+  lock, which the release job holds from the red's first step to its cut, or while a release job of its product runs, here or on
+  the fleet (its cut's claim): the job that finds a red works it to its cut as the day's cut or the rehearsal it started as. Each
+  andon stands still on its own: one in hands says nothing while another's is said, and `AndonStillSince` is since when the one
+  standing longest does (`AndonsStill` on `/status` has each, with its own). The status page says it under the andon that stands
+  still alone, and under one whose red story a job has locked it says whose job (machine, job, last renewal). Main's gate, the release's while an andon is lit, is no sign that the
   release moves: every merge of the line moves main. The andon stays lit; nothing unsticks it but what it waits for. It lifts when
   the red story ships (its walk moves it to Released, or its product published a release after the fix merged, read on every
   machine whether it cuts that product or not) or a hand closes it; a story a hand holds
@@ -615,16 +979,249 @@ the files it leaves.
   `ruling` (event `Reanalyze`; with a PR open, the next round decides it), a reviewer's crack goes
   back to its builder as `Findings`, and an analysis that ends `ruling` is refused and counted as a
   death (`RedQuestion`, `RedRulingRefused`), as is one that ends `done` naming no fix the release can carry
-  (`DoneNamesNoFix`, `DoneFixNotThere`). A voyage in another repository than the default also gets this slot's checkout of the default one, at its main, as `HARNESS_HOME_CHECKOUT`, and an empty folder for packages packed from its own tree as `HARNESS_LOCAL_FEED`: a change there is proved against the default repository's own tests before it is offered; the next voyage resets that checkout, and nothing in it is delivered. A builder's `wall.md` (something outside the story must change first) ends the round as `Walled`, an event configurable under `On` like the others: the story goes to Backlog wearing `blocked`, and a blocker the wall names (`blocked by #N`) is linked so the rule that lifts `blocked` on its blockers lifts it; a wall that names none waits for a hand. A red story's wall goes the way of its question, with no hold. An `elsewhere.md` (the change has to land in another repository first) ends as `Reanalyze`: the story goes to the analyst, which splits it into that repository's half and blocks the rest, so no hand rules it. An `elsewhere.md` never counts as a voyage; with a PR of the story open it also marks the story `stalled` (the only label through which the analysis reads a story with a PR open) and says `harness:elsewhere-asked`, so the analysis reads it as a first analysis (it may answer `split`, and one death is not two) until a voyage or an analysis dies after it or `stalled` is labeled again after it (the reviewer's fourth reading, QA's second bug or doubt, a job broken twice: each a real stall); the `elsewhere` verdict lifts the label before it says its own marker, so the once-per-story window stays whole. A `done.md` (another story's merge already put this one's work on main) is the builder's claim, not a landing: its words go up and it ends as `Reanalyze` with no hold, where the analyst's `done` checks main holds the commits it names; it never counts as a voyage, open PR or not, and a `close-pr.md` beside it closes the PR it names. A `handoff.md` with work pushed ends as `HandedOff` and the next voyage takes it. One with nothing pushed moved nothing: if it names a blocker it ends as `Walled`, and otherwise it counts as a voyage, so a second in a row goes to the analyst instead of a third builder reading the same note. A `pr.md` with nothing pushed on an open PR counts as one too (`HarnessTexts.NothingPushed`), unless the round's order was its reviewer's findings at the PR's head and that head is not red at its gate: then the words are its answer, which needs no commit. They go on the PR signed by the seat with `<review marker>:answered:<sha>`, which takes the reviewer's `findings` off that head, so the same head is read again with them on the thread; the story is told so with no voyage marker (`HarnessTexts.AnsweredInWords`), and the round ends as `Answered`, which moves the story to Review as `Pushed` does. The review's cap counts that read like any other, a head once for each answer before it, so answers that keep drawing findings stall on the fourth read. A `pr.md`, a `handoff.md` or a death with nothing pushed does not count on an open PR whose head is red at its gate only with failures main's gate found at the main that gate merged (its red verdict names them, `harness:gate:failed:<sha>:<main>:<set>`), unless the story is the red-main story's own: main's red was not yet known when the gate judged, so the harness takes the red back (`harness:gate:lapsed:<sha>:<main>`), marks the head waiting with a pending status, and says so on the PR and the story with no voyage marker (`HarnessTexts.RoundOnMainsRed`); the head is gated again once main moves. A `pr.md` with nothing pushed on an open PR whose head is red at its gate with failures of its own (any red of the red-main story's own PR) buys that head one more gate, once: the round's words go on the PR, the harness takes the red back (`harness:gate:lapsed:<sha>:<main>` beside `harness:gate:rerun:<sha>`), the status reads pending, and the story is told with no voyage marker (`HarnessTexts.GatedOnceMore`); the next pass gates that same head on today's main. That gate's verdict (`Markers.RerunDue`: the first green or red after the take-back) is said on the story too: a green goes on to review and names each test red at the first gate (`RerunGreen`, on the PR and the story); a red labels the story `stalled` with both reds named (`RerunRed`, no voyage and no `harness:dead-stalled` marker) and fires `Stalled` (Verify's default moves it to Analyze), so no round is planned on it. A head already gated again so buys nothing more: a later round that pushes nothing on its red counts as a dead voyage, as a hand-off or a death with nothing pushed on an own red always does. In a repository the harness does not gate (any, with no PR `Verify` worker), a `pr.md` or a `handoff.md` with nothing pushed on an open PR whose head is red at the repository's own CI buys that head's failed jobs one more run, once (`IRepository.RerunFailed`, which sends none once any red run at the head was run again or never started; a head that conflicts, or a run the code host refuses, buys none): the round's words go on the PR and the story with no voyage marker (`HarnessTexts.CiOnceMore`), and the CI's next verdict is the head's; a round that pushes nothing on a second red there counts as a voyage. None of these, nor a voyage that died, counts when it pushed nothing on an open PR whose head on the code host is neither the one the round was planned on nor the one it checked out: another hand moved it, so the round says so with no voyage marker (`HarnessTexts.HeadMoved`, after a hand-off's own words) and the gate judges the new head.
-  A round whose seat its agent's API ended, with no ending file, is no dead voyage: it ends on the provider (`VoyageProviderEnded`, above). Dead voyages count in a row since a hand last lifted a hold, or since the story was last stalled: the later of `stalled`'s label and the comment that stalled it for its dead voyages (`harness:dead-stalled`, beside its voyage marker), because the lift's events lag the clear that follows the stall. A stall said before that marker is known by its notice, the voyage comment at or after the label that does not say when its voyage started, and is no voyage. A job that finds such a stall since the last lift, or two deaths, reads the labels again after the thread, and on a story wearing `stalled` it only lets go of its claim: the story is not stamped, told or sailed again. Each one's comment carries the voyage marker and, beside it, when the voyage started (`harness:voyage-from:<epoch seconds>`); a branch of the story that moved while a voyage ran (`PushTimes`) is its progress, and the count starts over, while one that moved before it started, after the last dead voyage's comment, ends the run before it, so that voyage is the first of a new one. A push before that forgives nothing. A comment that does not say when its voyage started spans from the last one. The comment says what the count will do: a second dead voyage in a row goes to `stalled` (`HarnessTexts.NextDeadStalls`), or this one is that second (`ThisDeadStalls`), filled into `NothingPushed` and `DeadVoyage` as `{next}`.
+  (`DoneNamesNoFix`, `DoneFixNotThere`). A voyage in another repository than the default also gets this slot's checkout of the default one, at its main, as `HARNESS_HOME_CHECKOUT`, and an empty folder for packages packed from its own tree as `HARNESS_LOCAL_FEED`: a change there is proved against the default repository's own tests before it is offered; the next voyage resets that checkout, and nothing in it is delivered. A builder's `wall.md` (something outside the story must change first) ends the round as `Walled`, an event configurable under `On` like the others: the story goes to Backlog wearing `blocked`, and a blocker the wall names (`blocked by #N`) is linked so the rule that lifts `blocked` on its blockers lifts it; a wall that names none waits for a hand. A red story's wall goes the way of its question, with no hold. An `elsewhere.md` (the change has to land in another repository first) ends as `Reanalyze`: the story goes to the analyst, which splits it into that repository's half and blocks the rest, so no hand rules it. An `elsewhere.md` never counts as a dead voyage; with a PR of the story open it also marks the story `stalled` (the only label through which the analysis reads a story with a PR open) and says `harness:elsewhere-asked` (a product's red says it with no PR too, so its two hours revert nothing before the analysis answers), so the analysis reads it as a first analysis (it may answer `split`, and one death is not two) until a voyage or an analysis dies after it or `stalled` is labeled again after it (the reviewer's fourth reading, QA's second bug or doubt, a job broken twice: each a real stall); the `elsewhere` verdict lifts the label before it says its own marker, so the once-per-story window stays whole. A `done.md` (another story's merge already put this one's work on main) is the builder's claim, not a landing: its words go up and it ends as `Reanalyze` with no hold, where the analyst's `done` checks main holds the commits it names; it never counts as a dead voyage, open PR or not, and a `close-pr.md` beside it closes the PR it names. A `handoff.md` with work pushed ends as `HandedOff` and the next voyage takes it. One with nothing pushed moved nothing: if it names a blocker it ends as `Walled`, and otherwise it counts as a voyage, so a second in a row goes to the analyst instead of a third builder reading the same note. A `pr.md` with commits to push is judged first by its repository's `Guards`, where it names any (above), and a red there goes back to the same seat before anything is pushed. A `pr.md` with nothing pushed on an open PR counts as one too (`HarnessTexts.NothingPushed`), unless the round's order was its reviewer's findings at the PR's head and that head is not red at its gate: then the words are its answer, which needs no commit. They go on the PR signed by the seat with `<review marker>:answered:<sha>`, which takes the reviewer's `findings` off that head, so the same head is read again with them on the thread; the story is told so with no voyage marker (`HarnessTexts.AnsweredInWords`), and the round ends as `Answered`, which moves the story to Review as `Pushed` does. The review's cap counts that read like any other, a head once for each answer before it, so answers that keep drawing findings stall on the fourth read. A `pr.md`, a `handoff.md` or a death with nothing pushed does not count on an open PR whose head is red at its gate only with failures main's gate found at the main that gate merged (its red verdict names them, `harness:gate:failed:<sha>:<main>:<set>`), unless the story is the red-main story's own: main's red was not yet known when the gate judged, so the harness takes the red back (`harness:gate:lapsed:<sha>:<main>`), marks the head waiting with a pending status, and says so on the PR and the story with no voyage marker (`HarnessTexts.RoundOnMainsRed`); the head is gated again once main moves. A `pr.md` with nothing pushed on an open PR whose head is red at its gate with failures of its own (any red of the red-main story's own PR) buys that head one more gate, once: the round's words go on the PR, the harness takes the red back (`harness:gate:lapsed:<sha>:<main>` beside `harness:gate:rerun:<sha>`), the status reads pending, and the story is told with no voyage marker (`HarnessTexts.GatedOnceMore`); the next pass gates that same head on today's main. That gate's verdict (`Markers.RerunDue`: the first green or red after the take-back) is said on the story too: a green goes on to review and names each test red at the first gate (`RerunGreen`, on the PR and the story); a red labels the story `stalled` with both reds named (`RerunRed`, no voyage and no `harness:dead-stalled` marker) and fires `Stalled` (Verify's default moves it to Analyze), so no round is planned on it. A head already gated again so buys nothing more: a later round that pushes nothing on its red counts as a dead voyage, as a hand-off or a death with nothing pushed on an own red always does. In a repository the harness does not gate (any, with no PR `Verify` worker), a `pr.md` or a `handoff.md` with nothing pushed on an open PR whose head is red at the repository's own CI buys that head's failed jobs one more run, once (`IRepository.RerunFailed`, which sends none once any red run at the head was run again or never started; a head that conflicts, or a run the code host refuses, buys none): the round's words go on the PR and the story with no voyage marker (`HarnessTexts.CiOnceMore`), and the CI's next verdict is the head's; a round that pushes nothing on a second red there counts as a voyage. None of these, nor a voyage that died, counts when it pushed nothing on an open PR whose head on the code host is neither the one the round was planned on nor the one it checked out: another hand moved it, so the round says so with no voyage marker (`HarnessTexts.HeadMoved`, after a hand-off's own words) and the gate judges the new head.
+  A round whose seat its agent's API ended, with no ending file, is no dead voyage: it ends on the provider (`VoyageProviderEnded`, above). Dead voyages count in a row since a hand last lifted a hold, or since the story was last stalled: the later of `stalled`'s label and the comment that stalled it for its dead voyages (`harness:dead-stalled`, beside its voyage marker), because the lift's events lag the clear that follows the stall. A stall said before that marker is known by its notice, the voyage comment at or after the label that does not say when its voyage started, and is no voyage. A job that finds such a stall since the last lift, the harness's own included, or two deaths, reads the labels again after the thread, and on a story wearing `stalled` it only lets go of its claim: the story is not stamped, told or sailed again. Each one's comment carries the voyage marker and, beside it, when the voyage started (`harness:voyage-from:<epoch seconds>`); a branch of the story that moved while a voyage ran (`PushTimes`, read in the repository the story is routed to) is its progress, and the count starts over, while one that moved before it started, after the last dead voyage's comment, ends the run before it, so that voyage is the first of a new one. A push before that forgives nothing. A comment that does not say when its voyage started spans from the last one. The comment says what the count will do: a second dead voyage in a row goes to `stalled` (`HarnessTexts.NextDeadStalls`), or this one is that second (`ThisDeadStalls`), filled into `NothingPushed` and `DeadVoyage` as `{next}`.
+  A voyage that ended on its own, however it ended (any ending file, a death, a PR opened, a round pushed, a landing), says so on the story once: its first comment there carries `harness:sailed`, or, where it says nothing else there, one short comment does (`HarnessTexts.VoyageEnded`, beside `harness:sailed-only`, so it is no word between two breaks: a voyage that said nothing on the story never was). One the quota wall, the agent's API or the machine cut short leaves none; one whose seat wrote its ending before it met the wall ended on its own. It is never the voyage marker, which decides the stall.
+- **The story's counts** (`StoryCounts`). A builder's `story.md`, under its stage line, and an analyst's `thread.md`, as its first line, say how many tries the story used: `Voyages so far: 11 · dead in a row: 1 · stalls since a person last moved it: 2 · builds today on dev1: 3 of 6`. Voyages are the thread's `harness:sailed` comments, and the dead ones' that say when they started (`harness:voyage-from`); a PR closed unmerged takes none back. Dead in a row is the builder's own count (above); an analyst of a story wearing `stalled` reads the run that ran up to that stall instead of the nothing after it. Stalls are each time the board saw `stalled` put on since a hand last lifted a hold (`Lifts.LastLift`), whatever caused it; the harness's own lifts start nothing over, and the `stalled` that only routes a builder's `elsewhere` is none: the last put on within minutes before its `harness:elsewhere-asked` (`StoryCounts.RoutedWithin`), since the builder labels just before it says, and an older one is a stall the story already wore. These three read the same on every machine. The last is this machine's jobs of the seat's kind on the story, as `DailyCap` counts them, `of` the cap where it applies (none set, a job sent by hand or a red's story: the number alone). The reviewer's and the walker's dossiers carry none. The line decides nothing; stalls and the cap keep their own reads.
+- **The rehearsal** (`ReleaseJob.Rehearse`). A Release worker whose `Rehearse` names a schedule (its
+  `Start`, `TimeZone`, no End) also runs its suite on main's head at each firing, exactly as its cut would,
+  and stops at the verdict: it writes the suite's status on the head (`harness/suite/{product}`) and its own
+  mark (`harness/rehearsal/{product}`), and opens no branch, computes no version, builds and pushes no
+  image, writes no tag or page, presses no workflow and leaves no cut mark, so the day's cut stays due. The
+  start refuses a malformed one, one on a check (it judges main at each firing already), on a `Packages`
+  worker (it cuts main's head with no branch), on a release of another repository, on one with no `Suite`,
+  `Command` or `Integration` (it cuts its head as it is), or on any other type. A
+  rehearsal is due from its schedule's newest firing until one is tried after it, on any harness: a missed
+  firing is not made up. It is skipped, and the plan's notes say so, while a run of the product's suite (a
+  cut, a rehearsal or a red under way) holds its claim anywhere in the fleet, when the suite already judged
+  the head, and when nothing under the product's `Paths` changed since the suite's newest verdict. It takes its turn after the release cuts
+  and before main's gate; a due cut of the product goes in its place. It takes the cut's lock (`HarnessLoop.CutOf`),
+  so any harness may run one and two never run on one product. The job list reads `rehearsal {product}`
+  beside a cut's `release {product} (the day's cut)`.
+  Its red is the product's one red story, born and taken as a cut's is (above), and commented when open. Its
+  fix ships by a carry only when a release branch holds the commit it was found at; else it closes on main's green.
+  A cut on a head a rehearsal found green runs no suite again and ships it.
+- **The release issue** (`ReleaseIssues`, `ReleasePairs`, `ReleaseJob.Asked.cs`). Beside the day's cut, a release is asked
+  for by an issue: an open issue wearing `Board:ReleaseLabel` and the label of exactly one product
+  (`Products[*].Labels`). The milestone is the plan and the membership, the release issue is the act and its
+  state, and the harness keeps the pair in step. With the option unset no issue is one, no milestone is read
+  into anything and nothing here applies. A deployment may
+  run by release issues alone: its Release workers, and the check they `Need`, then name no `When.Schedule`,
+  nothing is ever due on its own, and the start refuses a schedule-less Release only where the label is unset too.
+  - **Its life.** It is no story: no builder, walk, keeper or chore takes it, it counts in
+    no WIP, and nothing that closes or moves an epic touches it until it has published. Its life: Backlog,
+    Analyze, Ready (armed), In-Progress (its cut runs), QA once it published — open while its version is
+    walked, no worker's, never cut again — and Closed once the version is walked: the walk of its tag stamped
+    it (*The stamp*) — until then what shipped is not in its milestone yet —, every other issue that wears its
+    milestone is closed, the stories the default branch carried into the cut with no milestone among them
+    since the stamp gave them this one, and nothing open hangs from it. A preview wears no milestone: it is
+    walked once the walk of its tag stamped it and every story that wears that tag's milestone is closed, with
+    whatever hangs from it. A story that shipped wearing another open milestone holds neither. The keeper
+    that closes an epic whose children are all closed (`Filter.EpicDone`) closes it and says the version is
+    walked, and its milestone closes with it. What says a release published is the job's
+    comment on it, not its state: published and still open, it holds no release it blocks and no later version.
+    What hangs from it is the reds its own cut files, and whatever a walk hangs there: never its scope.
+  - **Version.** The title of the milestone it wears, under the product's tag prefix: `shop/v1.3.0`, or
+    `shop/v1.3` for its `.0` (`ReleaseVersion.Titled`) — the tag it publishes. With no milestone the release
+    is a preview: it cuts the default branch as it is, numbered as the day's cut is, and its only scope is its
+    blockers. Among a product's open release issues the lower version publishes first, wherever it stands
+    (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order, and so is an issue whose
+    version is at or under the product's newest published one, which will never publish. While an open
+    milestone of a product names a version past its newest tag — its release issue filed or not — no automatic
+    number — the day's cut's, a preview's, a
+    red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is
+    told as `version` where the code host publishes; where that patch is the version asked, the cut is not
+    numbered until that release publishes. The job says once on the
+    issue, puts `hand` on it and cuts nothing when: the pair is one a person must fix (*The pair*, below); its
+    tag exists; the version is
+    under the product's newest; an older open issue of the product asks for the same version; it names a
+    version and no issue wears its milestone nor blocks it — a milestone whose other issues are all closed is
+    a scope resolved, and is cut —; or it is a fix (third number above 0) and the default branch already
+    carries, since the product's last release, a story of a later version's release — a fix is cut
+    from its line's branch, which the harness does not do.
+  - **Scope and arming.** It waits in Backlog; Ready arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
+    `unwalkable`) disarms it. Its scope is the open issues that wear its milestone — never itself, another
+    release issue or a red — and every story linked as its blocker. A story keeps its epic and wears its
+    milestone: what hangs from the release issue is no scope by hanging there, and a child of it that is no
+    red and wears another milestone, or none, holds nothing and is said in the plan's notes
+    (`release #N (title): #a hangs from it and wears another milestone or none — no scope of the release ...`).
+    A story is resolved once it is closed or has landed (`Stages.Landed`; one merged in a pinned
+    repository, once a release of it holds the merge), one with stories of its own when each of them is — but those placed in another open version's milestone,
+    which are that version's: an epic that spans two versions holds each release by its own stories, and
+    such a story neither keeps the epic in the cut's milestone nor takes it off —, and
+    a release that blocks it when that one publishes. A closed issue hides nothing: the milestone a closed
+    epic wears places the open stories left under it, which the plan reads with the issues (each comes with
+    its parent's milestone) and the job by listing the milestone's issues, open and closed. The plan's notes
+    name what an armed one waits for: `release #N (title) waits for #a, #b`.
+  - **The release of a story** (`ReleaseIssues.ReleaseOf`) is the release issue of the milestone the story
+    wears and, when it wears none, of its nearest ancestor that wears one. Every question of what belongs to
+    a release asks it: the `epic` tier, the hold of a release another release blocks, the order of versions, a
+    fix's refusal. Only a title that reads `{a product's tag prefix}v{version}` is a version: any other
+    milestone — a sprint's, a draft titled `1.0`, whatever product is the default one — gets no release issue,
+    holds and tiers nothing, is no earlier line of anything, and a story that wears it is placed as one that
+    wears none, by its nearest ancestor that wears a version's.
+  - **The pair** (`ReleasePairs`). Once a pass, by whichever harness of the fleet gets there first — a lock
+    named for the milestone, the board asked again under it — an open milestone whose title reads as a
+    version of a product a Release worker cuts from the default repository, and that no release issue wears,
+    open or closed, gets its release issue: titled `Release {milestone}` (`HarnessTexts.ReleaseFiledTitle`,
+    `ReleaseFiled`), wearing the release label, the product's first label and the milestone, in Backlog. It
+    is filed once, however many machines and passes read the milestone bare: under the milestone's lock,
+    kept until the milestone's list of issues shows the new one (asked a few times, seconds apart); one left in no column — its
+    column write failed — is put in Backlog by the next pass. A milestone of a version the
+    product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
+    not, it gets no issue, holds no later line and keeps no number — a pass lists the milestones before it
+    reads the releases, and asks the code host for the product's newest release again under the lock before
+    it files. A pair no job can cut — two open release
+    issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title
+    reads as no version of the issue's product — is said in the plan's notes (`release #N (title): ... — no
+    release job takes it until a person fixes it`) and planned by no pass; once its issue is armed the pass
+    says it once on the issue (`HarnessTexts.ReleaseRefused`) and puts `hand` on it — a person fixes the
+    pair and lifts the label. A milestone that reads as a version of a product `Harness:Products` names
+    with no label is said in the plan's notes and owed no issue. The harness opens no milestone a person plans with and removes
+    none. It closes a milestone when its release issue closes — in the pass whose keeper closes the issue,
+    or the next one for an issue a hand closed — and never before.
+  - **Its analysis** takes it in Analyze, whatever
+    hangs from it, with the same seat and prompt: the seat reads `release.md` (the product, the version its
+    milestone names and whether its tag is free — or that it is a preview —, the milestone with its due date and
+    how many issues wear it, the last published version, the milestone's issues with each one's stage, whether
+    it merged and what hangs from it, what hangs from the release, its blockers, what the default branch
+    carries beyond both — which ships in the cut too, and is walked too —, and the epics the cut would ship
+    half done; titles fenced) and ends `ready`, which arms it, or `ruling`
+    (`hand` as ever). Its comment records what the issue asked for as the seat read it
+    (`harness:release-analyzed`: the version, or a preview): a cut whose issue asks for something else by
+    then — its milestone changed, or taken off — is not made, and the issue goes back to Analyze, said once
+    (`HarnessTexts.ReleaseChanged`). The cut is of the default branch whole, so an epic of the product is half done when
+    some of its stories merged and no release holds them yet — they go in this cut — while others are still
+    to merge and are not this release's, whether or not the epic wears the release's milestone
+    (`ReleaseBrief.HalfEpics`; one whose merged stories all shipped before is not). `release.md` lists each
+    with both sets, and whether it holds the release is the analyst's to say, as a blocker. It may write
+    `blockers.txt` (issues to link as blockers) and `scope.txt` (stories to give the release's milestone, each
+    keeping what it hangs from), one issue a
+    line, `#123`; a line that names no open issue, in `scope.txt` a story that wears another milestone — or any
+    line of a preview's, which has no milestone to give —, or in
+    `blockers.txt` one that is the release's own already (it holds it as its scope), is left out and said in
+    the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,
+    `fix.txt`, `triage.txt`, `protected.txt`) are ignored with a line in the job's log; any other verdict is refused.
+  - **The cut.** An armed issue with its scope resolved is due at once, for its product's release worker, on one
+    machine: it takes the cut's lock (`HarnessLoop.CutOf`), so it never runs beside the day's cut, a red's or a
+    rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
+    a version is cut even with nothing new under the product's `Paths` (a preview with nothing new says so on
+    the issue and closes unpublished, free to be armed again); a red sends no last green; and where the worker
+    `Needs` a check, the cut stands where that check's newest verdict does only if that verdict is on main's
+    head, or green on a commit that holds every scope story's merge — for a release with no scope, green on a
+    commit no older than the one it first asked at, which it says once on the issue. Else (an older green, a red
+    behind the head) the job asks for the check on main's head (status `harness/suite/{check}/asked`), which
+    makes the check due at once whatever its schedule, and the release waits for its green
+    (`release #N (title) waits for its Integration check: ...`); a red on main's head holds it until main moves. A machine that cannot ship
+    presses the workflow with `tested_sha` and, for a version, `version` (`1.3.0`). A cut that published or
+    pressed its workflow leaves the product's cut mark, so the day's cut of that round cuts nothing again.
+  - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to
+    In-Progress and says the version (or a preview), the commit, what the default branch carries beyond the
+    scope since the last release (numbers, and titles fenced) and the epics half done. A red its suite finds
+    is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress,
+    and while that red is open the release is planned by no pass on its own (`release #N (title) waits for its
+    red #R`): the red's job takes it to its cut, and the suite is not run again beside a red that waits.
+    A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
+    stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
+    nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
+    whose release another job holds waits for it, and so does one whose release pressed its workflow and
+    still waits for the version: nothing is pressed beside a press. On publishing — from this machine at once, or once the
+    workflow it pressed brought the version out (below) — the job says the tag and the stories it carries; then
+    every open story that wears its milestone and whose merge is not in the cut loses the milestone and is named
+    (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said —,
+    and last the issue moves to QA, open;
+    a preview whose cut carries no story, with nothing hung from it, has nothing to walk and closes at once.
+    An issue that says it published and still stands In-Progress has steps left: the next pass gives it to
+    the release job whatever it wears or waits for, which does each step after the word again.
+    The published word carries the commit of the cut (`harness:release-cut`), by which the walk of a tag finds
+    the preview it is the cut of, the tag, and the milestone the issue wore (`harness:release-tag`,
+    `harness:release-milestone`), which the word of a press records too. From its cut on the release goes
+    by those, whatever the issue wears and however the milestone is titled since: the version that
+    publishes, the stories that leave the milestone, the walk's stamp, and the milestone that closes with
+    the issue. A cut this machine made and stopped before saying is finished by the next
+    job: where the tag of the issue's version stands on the commit the issue said its cut started at, or on
+    one grown from it — for a preview, the product's newest tag on that very commit —, the job publishes the
+    release's page where it is missing, says the word and moves the issue; it refuses no tag that is the
+    issue's own and numbers no preview twice. One armed again after it published is never cut again: said once, `hand`.
+  - **Where a workflow cuts** (the worker's `Workflow`), pressing it publishes nothing yet. The job says the
+    press on the issue before it presses (`HarnessTexts.ReleaseDispatched`; `harness:release-dispatched`
+    with the commit, the version asked of the workflow and the release the product stood at), so a job that
+    dies between the two never presses twice, and the issue stays In-Progress: its branch is cut, so the
+    building of a later version goes on, and a release that waits for it to publish still waits. It publishes
+    when the code host shows the version: the release tagged as the version asked for, among the releases
+    the pass already reads; for a preview the workflow numbers, the first release of the product since the
+    press whose tag holds the commit pressed at, asked of the code host once for each such release. Then the
+    release job takes the issue again, whatever holds it, and says it published as above — once, under the
+    issue's lock, whichever machine finds it. Until then no job takes it (`release #N (title) waits for
+    {workflow} to bring its version out`). When no version is out `PublishMinutes` after the press (the
+    Release worker's; an hour with none), the issue says so once, naming the workflow
+    (`HarnessTexts.ReleaseOverdue`), and takes `hand`; a press the code host refuses is said at once
+    (`ReleaseNotPressed`) and held the same way. A version that comes out later still publishes, and that
+    `hand` goes; `hand` taken off with no version out presses the workflow again, its wait counted anew — at the commit
+    first pressed, where the product's tag already stands there with no release: that run stopped halfway,
+    and the workflow finishes it.
+  - **The stamp** (`ShipJob`). While `Board:ReleaseLabel` is set a milestone is a plan as well as a stamp,
+    and the walk of a tag writes over none that is open. A story the commits of the range only name is
+    stamped when it has landed (closed, or in `Stages.Landed`), is this product's or no product's, and wears
+    no milestone: an open story merely named is left where it stands, and another product's waits for its
+    own cut. A Merged story the tag holds, which moves to Released, is stamped when it wears no milestone or
+    a closed one — another cut's stamp, and it ships now —; one that wears an open milestone keeps it, and
+    where that is not this cut's it is named in the walk's outcome and, for an issue's release, on the issue
+    (`HarnessTexts.ReleaseKept`). The stamp of a tag an open release issue published — the issue whose
+    published word names the tag, else the one whose milestone names the tag's version — is the milestone
+    its cut recorded, else the one it wears, by its number and whatever its title, which stays open until
+    the issue closes: what says the tag was walked is the walk's word on the issue
+    (`HarnessTexts.ReleaseStamped`, `harness:release-stamped`), said once with the tag and that milestone. Any other cut — the day's, a preview's — stamps the milestone
+    titled as its tag, closed once walked; a preview whose cut the tag holds — the commit it published at, or
+    pressed its workflow at — is told the walk and
+    the tag (`HarnessTexts.ReleasePreviewStamped`, `harness:release-tag`), and waits for the stories that wear
+    that milestone.
+  - **What a blocker holds**, while `Board:ReleaseLabel` is set. A blocker linked to an epic (a parent, a
+    grandparent…) and not yet resolved holds the building of everything under it — a release that blocks
+    counts for this once its cut started (In-Progress) or it published —; a blocker that itself hangs from
+    the blocked epic is part of it and holds none of its stories. A blocker linked to a release issue holds
+    its cut alone: the cut is of the default branch whole, so the release waits for it, and its milestone's
+    stories are built meanwhile. But a release issue blocked by another release issue goes on that one's
+    branch: no builder starts a story of its milestone until that release has started its cut or published
+    (`#N waits: its release #R is blocked by the release #B, which has not cut its branch`). And with no
+    link at all, a story standing in a version's milestone waits for every open
+    milestone of the same product that opens an earlier line (`X.Y.0`) and whose release has neither started its cut nor
+    published, the one whose release issue is not filed yet included: a later
+    version is not coded until every earlier line has cut (`#N waits: its release #R is blocked by
+    #M (1.3.0 has not cut its branch)`). A fix release (third number above 0) holds no other
+    line. The
+    `blocked` label says nothing here, only the links. Only a story's start is held: its analysis takes it, a
+    round on its open PR goes on, and a bug, the andon's own work, a red and what hangs from a red are never
+    held. Under an epic the note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
+    however deep, are ordered and tiered with the epics' (`epic`) from its first one.
+  - **Limits.** A release issue is for a product released from the default repository: one whose Release worker
+    names a `Repository`, or that no Release worker of the fleet cuts (a worker's `Product` is the product's
+    name in `Harness:Products`), is said in the plan's notes and never cut. A milestone is one repository's: a
+    story of another repository is in a release's scope only as its blocker. A parent or a blocker in another
+    repository is matched by its number alone, as everywhere in the Harness: the board reads the issues of one
+    repository.
 - **No state of its own.** A verdict lives on what it judged: the gate, a product's suite, the day's
-  cut and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`): a planned cut, a red fix's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one its harness has not renewed for five hours, is swept;
+  cut, a rehearsal tried and the QA drain are commit statuses on main (`harness/gate`, `harness/suite/{product}`, `harness/cut/{product}`, `harness/rehearsal/{product}`, ...); a cut at work is held by `harness/cut/{product}/held`, renewed while it runs and let go with its verdict (or when it throws), and it lapses when a dead harness stops renewing it (`Markers.ClaimLapse`); what makes a cut one harness's across the fleet is a lock taken before it starts, a ref the code host creates atomically (`refs/locks/{key}-release-{product}`, `HarnessLoop.CutOf`; a pin's first gate takes `{key}-pin-{pr}` the same way): a planned cut, a red's and a hand's all take it, so any machine whose Release workers are on may cut, two never cut one product at once, and under the lock a planned cut reads again whether its round was already tried; a lock whose machine no longer runs that cut, or one its harness has not renewed for three beats, is swept;
   a dead voyage, an analysis without a verdict and a broken job are comments with a marker on the
-  story. A gate or review marker on a PR, and a voyage, analysis-died, broke or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
+  story. A gate or review marker on a PR, and a voyage, analysis-died, broke, unlinked or QA-bug marker on a story, counts only as a whole HTML comment on its own line, written
   by the login the harness runs as or by one listed in `Harness:MarkerAuthors` (the fleet's logins,
   the same list on every harness, empty by default). A seat's words never carry a marker of their own: every ending file a
-  builder writes, the bodies, comments and rulings an analyst writes (its parts' included), and the report a walker writes lose any story marker
-  (`harness:fix`, `harness:main-red`, `harness:voyage-from`, `harness:dead-stalled`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  builder writes, the bodies, comments and rulings an analyst writes (its parts' and its root's included, and its `tests.txt`), and the report a walker writes lose any story marker
+  (`harness:fix`, `harness:tests`, `harness:root`, `harness:main-red`, `harness:voyage-from`, `harness:turn-from`, `harness:asked`, `harness:dead-stalled`, `harness:sailed`) before they are posted, and the builder's `pr.md` any gate or review marker too.
+  A builder's dossier is cut at its last turn. Every comment, and the description of a PR it opens, that
+  carries a builder's words says when that turn started (`harness:turn-from:<epoch seconds>`, the harness's
+  own, so a foreign author's text that carries it or the builder's signature is no turn); a builder's
+  question also says `harness:asked`. A turn said before the mark is known by the builder's signature on a
+  line of its own, and dated by its comment; a voyage that died left no words and is no turn. From the newest
+  turn's start on, `story.md` and `prs.md` carry every comment in full, and before it too what still binds the
+  builder: a person's own words (a trusted author's that neither a seat nor the harness signed or marked, an
+  answer relayed from Ops among them), the analyst's, a builder's question, the builder's own last comment on
+  each thread, the newest QA bug report while no PR of the story merged after it, and the reviewer's findings
+  and the gate's red at the open PR's head. Every other comment is one line (its date, its author and its
+  first line with words, cut at 200 characters, fenced as its whole text would be), and a merged PR is its
+  title, number, date and files; their whole text is in `earlier.md`, beside them, which the dossier names. A
+  builder with no turn on the story reads every comment whole. The reviewer's, the walker's and the analyst's
+  dossiers carry every comment whole (`StoryDossier.WriteStory`, `WritePrs`; the builder's, `WriteTurn`).
   The dossier a seat reads lays a comment or PR note by any other login fenced and labelled untrusted; the
   logins whose words reach it as the crew's are the harness's own, `Harness:MarkerAuthors` and `Harness:TrustedAuthors`
   (the owners and the crew, empty by default). A crew post signed by a seat that reads such text (a reviewer, a walker, an analyst) is
@@ -638,23 +1235,42 @@ the files it leaves.
   a second gate on any harness for twice the longest `Minutes` among that harness's own Main
   workers plus an hour (a fleet whose harnesses set different `Minutes` holds as long as the
   shortest of them); past that (a harness
-  that died leaves it pending) another harness judges the head again. What stays on the machine is its job history
+  that died leaves it pending) another harness judges the head again. Its verdict there, green or red, holds the head
+  for every harness: a red is judged once for the fleet, and what it found is read off the red-main story; so a red is
+  reported before its head is marked, and a report that breaks leaves the head `pending` for another harness to gate past that hold. A red by the clock
+  (main's gate out of its time, which may be the machine's own slowness) is reported and not marked: its head stays `pending` and is gated again past that hold. What stays on the machine is its job history
   (`jobs.json`, each job for `JobHistory.Keep`: what a day's cap and a week's reading need), the logs under the work
-  root (a job's and the harness's own, swept on the first line of each day once older than `LogDays`),
+  root (a job's and the harness's own, swept on the first line of each day, or once `LogDays` changes, when older than it),
   its count of them, the work the protected-paths screen refused (`ProtectedPaths`), and what a hand or
-  the provider set (`state.json`: the pause, take-new when a hand moved it, an unexpired quota wall),
+  the provider set (`state.json`: the pause, take-new when a hand set it and when, what each last took from Ops, an unexpired quota wall),
   which a restart keeps. A state file that is zero-length or torn is
   moved aside as `<name>.bad-<time>` with a log line and the state starts empty; every write goes to a
   temp file moved over the original, and a write the disk refuses deletes its temp file and leaves the
   original as it was, while the harness keeps in memory what it meant to write (a job's end still ends) and
   drops a start it released. At the first board read the log names each In-Progress story no job holds.
+- **A red says what each failed test said** (`Jobs/GateJob.Detail.cs`). Under its names, the red of a release suite,
+  of a PR's gate and of main's gate carries one entry per failed test: its error message (Playwright's call log
+  included) and the stack lines inside the checkout, with the checkout's path taken out — at most 20 message lines
+  and 5 frames a test, 10 tests (the rest counted on one line, named above) and 12,000 characters, in a fence longer
+  than any backtick run inside. A run cut to its tail keeps those of the first tests that failed from the evicted head
+  (`GateJob.Keeper`), as it keeps their names. No entry line reads as a runner's `Failed <name>` or opens a
+  harness marker, so the names the fix's run, the triage and main's comparison read back stay the names block's.
+  The heading is `HarnessTexts.RedDetail`; `{detail}` in `SuiteRed` and `MainRed` places it, and a machine's
+  override of either without it carries no entries.
+- **A release suite out of time says so** (`HarnessTexts.SuiteOutOfTime`). One that passed its `Minutes` with nothing red
+  — no failed test, build error or failed test project — still files the product's red story, once, and leaves the head's
+  suite red, so it is not run again there. The story names the test projects that started and did not finish
+  (`GateJob.UnfinishedOf`), what was green and the run's last lines; no unfinished project reads as a failed test, so the
+  fix's run is the whole suite. With anything red it is told as any red.
 - **main's red** files, or comments on, the one open red-main story of its own, its report carrying every failure the
   gate found (`harness:main-red:<sha>:<set>`, packed; none when the set is empty (a run that timed out, or a red
   no failure line names) or too long for a comment, and then a PR's red is its own): titled
   `HarnessTexts.MainRedTitle` then `: `, filed by the harness's login or one of `MarkerAuthors`, and
   not routed by its area labels to another repository. A story merely named like one (a hand's, or
   another repository's) is never commented, moved or closed by the gate; with only such a story open,
-  a red files the gate's own in Ready. The merge of its fix on the
+  a red files the gate's own in Ready. A red at a head main has left behind, with a later head's gate green
+  since (the marks, read again when the run ends), files nothing and says nothing on a story: the head
+  is marked red alone, and the job's ending backs off no later gate of main. The merge of its fix on the
   judged head is the only evidence of the fix: a red at a head that does not hold the story's newest
   merge (a gate that started before it) leaves a landed story in its column, and its comment says
   so (`HarnessTexts.MainRedWithoutFix`); while no gate verdict sits on a head that holds it Develop
@@ -669,10 +1285,16 @@ the files it leaves.
   provider (its limit or a 5xx), or on a failed shared step, is not counted; a PR the reviewer lands closes its story's lead time (first job to merged).
 - **Locks** are the board's labels plus a story lock (a git ref per story on GitHub), created
   atomically, so any number of harnesses can share one board. A harness renews its running jobs' locks, a story's and
-  a cut's, every `Markers.ClaimBeat` (`HarnessLoop.RenewLocks`); a sweep releases its own machine's locks no job of
-  its run holds, and another machine's only once it went five hours unrenewed (`HarnessLoop.LockLapse`): that
-  machine's harness stopped, crashed or slept, and its story returns to the queue. A renewal that finds the lock no
-  longer its job's logs a warning: another harness may be building that story.
+  a cut's, every `Markers.ClaimBeat` on a timer of its own (`HarnessLoop.KeepLocks`), so a pass the code host or a
+  long plan holds never lets a live job's lock lapse; a sweep releases its own machine's locks no job of its run
+  holds, and another machine's once it went `Markers.ClaimLapse` (three beats) unrenewed, the lapse a cut's claim
+  has (`HarnessLoop.Lapsed`): that machine's harness stopped, crashed or slept, and its story returns to the queue.
+  A renewal or a release reads the lock again right before it writes (`RefLock`): one another harness swept and took
+  since the first read is left as it is, and the call answers false. A 5xx is the provider's failure: the renewal is
+  tried at the next beat and the sweep's release at the next pass.
+  A renewal that finds the lock no longer its job's stops that job (`JobContext.Lost`): it pushes nothing, rescue
+  ref included, puts nothing back on the board and lets go of no lock, as the story or the cut is another
+  harness's now.
 - **A slot is kept for what it last built** (`Lanes/Workspace.cs`, `HarnessLoop.SlotOf`). A slot is never wiped, so its
   `bin` and `obj` serve the next build only as far as that build is near the last one there. A builder keeps its
   story's slot, and that story's gate runs in it, going straight to the PR's head (`Workspace.Prepare` with a commit)
@@ -695,6 +1317,8 @@ the files it leaves.
   `Shell.TailChars` characters, preceded by the cut-off lines a caller's `keep` accepts (the gate's
   failure lines, the agent's quota signals). Its stdin is written inside the same timeout window, so a child
   that never reads it is killed with its tree.
+  A log that cannot be written (a full disk) costs the log alone: the run goes on with no further write to it, its
+  result names the fault (`ShellResult.LogFault`) and the harness's own log says it once for the run.
 - **What pauses the harness and what stalls a story**: a step every job shares (the mirror's clone, config and
   fetch, `Workspace.PrepareAt`) fails the same for every job, so its failure is the harness's: the job ends
   as a `SharedStepException`, the harness pauses itself with `<step> failed: <error>` as the status's
@@ -706,12 +1330,24 @@ the files it leaves.
   stops ends as `stopped`, and pauses nothing. The pause is no hand's: every pass starts by running the step again and the first
   that succeeds lifts it, with nothing to clean; a hand's pause (`POST pause`) is never lifted that way,
   a restart forgets the pause, and one draining for a restart is not lifted. A restart's drain does not stop the line: it lasts as long as the jobs running when it was asked may (each has its own limit), and until then the harness still starts what is due to end before them (a gate, a review), never a job that would outlast them; `Within` (minutes, on the request) is a hand's bound, past which what still runs is cut as on any stop. A restart once asked stands: a resume
-  lifts a hand's pause, the shared step's and the quota wall, and the harness still stops when the last job ends. A job's own failure (any other exception) still says `harness:broke`
+  lifts a hand's pause, the shared step's and the quota wall, and the harness still stops when the last job ends. The status names by when it restarts (`restartsBy`: the drain's end, or the bound before it), whoever holds the pause meanwhile, and the status page shows it. A job's own failure (any other exception) still says `harness:broke`
   on its story and the second in a row stalls it.
 - **By hand under the work root** (`Harness:WorkRoot`): anything that touches the mirror or a slot runs as the harness's user,
   never as root: a push from a slot writes the mirror's remote-tracking
   refs and reflogs, and root-owned files there make every fetch fail.
 - **Modes**: `Debug` reads and plans and starts nothing (the start's `Setup` and browser check still run); `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused, for one that needs an agent inside the quota wall and, for a Develop round, when every free slot fails its browser check, each checked again first.
+
+## The live tests
+
+`GitHubLiveTests` (`test/Stack/Harness/NSail.Harness.Tests`) proves on the real GitHub, through the Harness's own classes, the
+calls it depends on: a story lock, a label, a commit status, a comment, a sub-issue and its parent, an issue filed with its milestone and labels,
+the open milestones and the issues of one, the read of the open issues with each one's milestone and its parent's, a PR's merge and a PR's conflict. It takes
+`HARNESS_TEST_GITHUB_TOKEN` and `HARNESS_TEST_GITHUB_REPOSITORY` (`owner/name`, with a file at its root), runs with
+`dotnet test test/Stack/Harness/NSail.Harness.Tests --filter "FullyQualifiedName~GitHubLiveTests"`, and is skipped, naming
+what is missing, without either. The token needs to read and write that repository's contents, issues, pull requests and commit
+statuses. Each test creates its objects under a name of its own (`harness-test-…`) and ends by deleting or closing them, pass or
+fail; the commit status, which GitHub never deletes, stays as a `success` under that name. A project's columns stay out: they need
+a token with access to the organization's project — and so does the read of the open issues, which asks for each one's project items.
 
 ## A host
 
@@ -731,7 +1367,7 @@ app.Run();
 It listens on `127.0.0.1:6190`. Loopback is no boundary (a seat's process reaches it), so
 `Api/ControlGate.cs` guards it. A request whose `Host` is not loopback, the host of `PublicUrl` or one of
 `Harness:Control:Hosts` is refused (421; the port is not looked at). The routes that drive the harness (`restart`, `pause`, `resume`,
-`wake`, `take-new`, `runs`) and a job's transcript (`/jobs/{id}`, `/jobs/{id}/log`) need
+`wake`, `take-new`, `settings`, `runs`) and a job's transcript (`/jobs/{id}`, `/jobs/{id}/log`) need
 `Harness:Control:Token` or `TokenFile` (as `Authorization: Bearer` or `X-Harness-Token`; a browser signs in once at `/login`,
 which keeps it in a cookie, and refuses an address 429 for the rest of a minute once it has failed five times in it — on loopback every caller is one address, so that minute is everyone's; the token never travels in a URL, which the log would record); with none configured they answer 401. A message route
 needs it unless its message carries `[HarnessAccess]` (the Sdk marks the build-turn routes `Lease` and the
@@ -746,12 +1382,29 @@ otherwise; a child never inherits it (see above), but a variable
 exported to the harness process stays in that process's initial environment, which a PR's code
 running as the same user can read (`/proc/<pid>/environ`). `GH_TOKEN` is a workstation convenience;
 a deployment passes `GitHub:TokenFile`. A step's `GH_TOKEN` in `Variables` is a switch, not a value: it always
-gets the harness's token. Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
-is read last, so it outranks the command line.
+gets the harness's token. The read door (`Api/ReadDoors.cs`, `Api/ReadHandler.cs`) is how an Analyze seat reads
+what a hand reads to unstick the line, with no token of its own: each analysis opens a door for its job, and its
+seat's run names one MCP server, `harness` (the `harness-read` shim beside `dotnet`, run under `Harness:Bash`),
+whose one credential is that door's random token (`HARNESS_READ_TOKEN`, with `HARNESS_URL`, `PublicUrl`, which
+must then be loopback: a start that has an Analyze worker and a `PublicUrl` that is not loopback says so in its log); the door shuts when the seat ends. Its routes (`/api/harness/read/*`, `[HarnessAccess(Read)]`)
+answer that token alone, from a loopback address to a loopback `Host` — not the control token, not the lease token
+every lane holds, not a proxy's name — and write each call, and each refusal, in the job's log (`[read HH:mm:ss] …`).
+An answer of any size reaches the seat, and a call whose reply the shim cannot build is that call's error, with the reason.
+The tools: `status` (the harness status); `job_log` (a job of this machine by id or by its log's file name, or a story's newest, 200 lines
+a page from the end, a line past 1,000 characters cut with a note of how many, with the story's job ids; a job it does not hold is answered with the newest ids of the same holder); `telemetry` (the host's `ITelemetry`, OpenObserve's
+`OpenObserve:Readable` streams whole and its `Production` streams only for their error lines' fingerprint, with
+no filter there; a filter is one condition, never a statement, and an unlisted stream is refused, its refusal naming both lists); `cloudflare`
+(`Reading/CloudflareReader.cs`: `GET` alone, on its fixed list — zones and DNS records, Access apps and
+policies, tunnels, Workers scripts with their deployments and tails —, with the harness's read-only token, the
+systemd credential `Harness:Cloudflare:Credential` names, `cloudflare-harness-read` by default, read under
+`CREDENTIALS_DIRECTORY`, else `TokenFile`: never a variable, so no lane or seat inherits it); `runs` (a story's
+PRs, open and merged, each head's CI and, red, what failed with its log's tail). Machine-local settings go in `appsettings.Local.json` beside the binary (ignored); it
+is read last, so it outranks the command line. The settings Ops and a hand hold here (`ops-settings.json`, `hand-settings.json`, below) go
+over it, for the options Ops may change.
 
 The API is the Sdk's messages, under `/api/harness/` — browsable at `/scalar`, described at
 `/openapi/v1.json`: the status and last pass, the jobs and build turns, pause/resume/wake,
-new stories on or off (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop`: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by a hand at HH:mm UTC`, its story back as a break puts it with no `stalled` and no round counted, its lock released, what it committed pushed; an id not running is a 404 and nothing else is touched), the build
+new stories on or off, one setting set by hand (`POST settings {"path":"Builds","value":2,"by":"…"}`, `by` optional: *The settings Ops may change*, below) (`status` also says what runs: `Version`, the harness's build, and `HostVersion`, its host's), a job sent by hand (`POST runs {"kind":"Dev","story":N}`), one running job stopped by hand (`POST runs/{id}/stop {"by":"…","why":"…"}`, both optional: cancelled as the host's stop cancels it, result `stopped`, outcome `stopped by <by> at HH:mm UTC[: <why>]` with `by` `a hand` when empty, its story back as a break puts it with no `stalled` and no round counted but wearing `hand` and one comment saying who, when and why (`HarnessTexts.HandStopped`), its lock released, what it committed pushed; a job with no story touches no board; an id not running is a 404 and nothing else is touched), the build
 turns the lanes' shim takes and gives back, and the crew's count (`stats?range=`). For a browser:
 `GET /` is the status page (`?range=24h|7d|30d`: the crew's jobs by role as plain SVG, their
 outcomes and times, the agent's quota and the rework, then what runs, ten rows of the plan and of
@@ -765,7 +1418,8 @@ The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, 
 and the ended jobs Ops has not accepted yet. Of the status's last pass the report keeps the board, `WouldTake` and `Plan.Andon`, and sends the plan with no items, chores, notes or stuck stories: they grow with the queue past Ops' ceiling and Ops reads none of them. The jobs (`EndedJob`: id, work, story, started, ended, outcome and
 result, the outcome cut to `OpsReporter.OutcomeChars`; never the log nor its path; a job is its
 machine, id and start). Which ones Ops accepted lives
-in `ops.json` beside `jobs.json`, moved only by a 2xx, so a refused post or a restart sends them again
+in `ops.json` beside `jobs.json`, moved only by a 2xx whose body reads as Ops' reply (empty, `null` or a JSON
+object), so a refused post, a page something in front of Ops answers 2xx with, or a restart sends them again
 and Ops keeps each once. Never accepted, every ended job the list holds is owed; one trimmed off the
 list no longer is. The jobs go oldest first, as many as keep the body under `MaxBytes` (its default in
 `OpsOptions`, under Ops' own ceiling, never below `OpsReporter.MinBytes`); the rest go with the next
@@ -786,7 +1440,9 @@ by `signer`); an
 empty reply carries none and is still a success. An answer for another repository than this
 Harness's (`HarnessStatus.Repository`) is `failed` and posts nothing. For each other, the Harness
 re-reads the story: still on `ruling` and its newest comment still `commentId`, or the answer is
-`stale`; otherwise it posts the comment and lifts `ruling`. The comment reads as the crew's only
+`stale`; otherwise it posts the comment and lifts `ruling`. A lift the board refuses is tried again (`OpsReporter.LiftTries`);
+one that stays refused is `failed`, its reason saying the answer was posted and `ruling` was not lifted, and the same
+answer handed again, finding its own comment the story's newest, only lifts. The comment reads as the crew's only
 when `signature` is a valid base64 ECDSA P-256 signature (IEEE P1363 `r||s`, not DER) of the UTF-8
 `RulingAnswer.SignedText` by a `Harness:Ops:Signers` key (key id to base64 public key): it is then
 posted under "Answered in Ops by <by> (signed <signer>):". Any other answer is posted under
@@ -797,11 +1453,69 @@ id, `posted`, `stale` or `failed`, and the reason) goes in the next reports' `an
 accepts one, and an answer whose outcome is still waiting is not handled again. Ops reaches no
 GitHub and no Harness; the token never leaves the machine.
 
+**The settings Ops may change** (`OpsSettings`). Ops goes over the machine's files, setting by setting,
+for every option but the ones that decide what the Harness trusts, runs, publishes or holds as a secret.
+Each option says which it is in code, beside itself: `[FromOps]`, with a number's floor and ceiling, or
+`[MachineOwn("why")]`; `OptionClassTests` fails naming one that says neither. What the report names is read
+off those marks, so Ops keeps no list of its own.
+
+- *The report's `settings`* (`HarnessSettings`; `All()` reads it flat): a table for the Harness's own, one
+  for its workers (the ones that are off too) and one for its named conditions, each naming its columns
+  once (type, floor, ceiling, whether null clears it, an object's fields) with a row per worker or
+  condition: the value in force, the type's default where the worker sets none, and which columns hold
+  Ops' value. They have a quarter of `MaxBytes`, after an ended job's room; the rows and refusals that do
+  not fit are counted (`missing`, `missingRefused`). `refused` names each setting not applied, and why.
+- *The reply's `settings`*: every setting Ops holds here, by its path under `Harness`
+  (`Builds`, `Workers.release-shop.Enabled`, `Workers.verify-pr.When.Use`, `Conditions.night.Schedule`).
+  One left out returns to the machine's value, `{}` returns them all, and null, an unreadable reply or a
+  failed report changes nothing. A list or a condition (`Schedule`, `Cpu`, `Memory`, `Usage`, `Rehearse`)
+  replaces the machine's whole.
+- *Each is judged alone*: one of the machine's own, one this machine does not have, one outside its bounds
+  or one `HarnessOptions.Validate` refuses beside the others is not applied and keeps the value in force;
+  the rest apply. The bounds judge what Ops sends, not the machine's own file.
+- *Kept* in `ops-settings.json` under the work root, so a restart with Ops down holds them, and judged
+  again at every start: a seat may run as the user that writes there. It is no configuration source,
+  since those merge a list by index.
+- *In force on the next pass*, with no restart. What runs goes on: a job keeps the worker it started with
+  to its ending, a build turn held stays held, and the slots only grow. A worker turned on runs its `Setup`
+  first, and one that fails holds that worker alone. The log says each change once, with both values.
+- *A hand sets one too*: `POST settings` with its path, its JSON value (`null` clears one that may be unset)
+  and who asked. The same code judges it, beside the settings in force: the answer is the path and the value
+  in force, or a 422 with the reason and nothing changed. It is kept in `hand-settings.json` under the work
+  root and judged again at every start; one that cannot stand then is said in the log and waits. One set to
+  what the machine's file says leaves the file deciding.
+- *Between a hand and Ops the later act holds.* The reply's `settingsAt` says when each setting was set in
+  Ops, by its path; a path there and not in `settings` was returned to the machine's then. A setting with no
+  time goes over the hand's only when its value is not the one Ops was sending; one left out with no time, or
+  refused, leaves the hand's. The times are two clocks', the machine's for a hand and Ops' for Ops. The report
+  carries the hand's value as not Ops', and names Ops' older one in `refused`, as it does a setting Ops let go
+  that a hand's cannot stand without.
+- *Taking new stories and pausing* go by the last act, wherever made. `TakeNew` set by `POST settings` is the
+  switch `POST take-new` flips, by the same rule against Ops. The reply's `act`
+  (`HarnessAct`: id, `pause` or `resume`, why) is applied once, by its id, over whatever the machine did
+  before; `state.json` keeps the last one taken, so neither a restart nor the reply that repeats it applies
+  it again. The status says who holds a pause (`pausedBy`: `ops` or `machine`).
+- *The machine's way out*: `Harness:Ops:TakeSettings` false in its own file, read again at every report.
+  Every setting of Ops' returns to the machine's and a hand's stay, no act is taken, the report says it `refuses` and names none;
+  `ops-settings.json` stays, and applies again once it is back on. With no `Ops:Url` that file is not read, and a hand's settings apply.
+- *Another Ops*: `ops-settings.json` and `state.json` name the Ops that set what they keep (`Ops:Url`, with no
+  trailing slash and its host in lower case). A start that reports to another drops the kept settings, lifts a pause
+  that Ops made and forgets its last act and its word on `TakeNew`, saying so once in the log with both addresses: the
+  new Ops holds none of it and would never let it go. A file that names no Ops is the configured one's, and names it
+  from that start; a hand's settings and a hand's pause stay.
+
 The last pass (`Pass`, in the status, and in the report to Ops with its plan cut as above) carries the board it planned from
 (`Pass.Board`, a `BoardView`, from the pass's own read, never a second one): the repository, when it
 was read, the open stories in each stage of `Stages.Open` (a stage with none reads 0), and the held
-ones, an entry per hold — `ruling`, `stalled`, `unwalkable`, or `gate` when the PR's gate is red at its
-head. A pass whose read failed carries none, and neither does a status before the first pass.
+ones, an entry per hold — each hold a person owns (`Labels.Held`: `ruling`, `blocked`, `stalled`, `hand`,
+`unwalkable`, the list the standup's mail reads too), or `gate` when the PR's gate is red at its
+head. A held story whose lock a job holds, on this machine or another, reads first a `lock` entry
+(`HeldStory.Lock`: the machine, the job and its last renewal), then its holds, which wait for that
+job to end: a pass skips a locked story before any rule that lifts a hold. The status page's held
+lines name the lock the same way, then one line per hold a person owns naming its stories (a story
+another line already names for that hold is not named again), ahead of the plan's notes; only `ruling`
+asks Ops for an answer. A pass whose read failed carries none,
+and neither does a status before the first pass.
 
 A running job (`RunningJob`, in the status, the jobs and the report to Ops) says what it is doing
 and when its log last moved, read off the log at each look (`JobActivity`): an agent's job (dev,

@@ -41,12 +41,18 @@ sealed class FakeGitHub : HttpMessageHandler
     string PrUpdated => new DateTimeOffset(2026, 11, 8, 0, 0, 0, TimeSpan.Zero).AddSeconds(_instance).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 
     public int Prs { get; init; }
+
+    // Open PRs of the crew that name no story, after the stories' ones: `chore: tidy n` on `chore/tidy-n`.
+    public int Unlinked { get; init; }
     public int[] Locked { get; init; } = [];
+
+    // The stories whose PR merged and a version shipped, by the merge: they wait for their walk.
+    public Dictionary<int, string> Shipped { get; init; } = [];
 
     // The locks that are no story's, a cut's: `release-acme`.
     public string[] Cuts { get; init; } = [];
 
-    // How long ago another machine's harness last renewed every lock; past five hours a sweep releases it.
+    // How long ago another machine's harness last renewed every lock; past Markers.ClaimLapse a sweep releases it.
     public TimeSpan LockAge { get; init; } = TimeSpan.FromMinutes(5);
 
     // When set, every read of a lock's ref answers this.
@@ -71,6 +77,18 @@ sealed class FakeGitHub : HttpMessageHandler
 
     public int Deletes => Calls.Count(c => c.Call.StartsWith($"DELETE {LockRefs}", StringComparison.Ordinal));
     public string Main { get; set; } = "m1";
+
+    // The labels the repository holds, and what a read of them and a create answer.
+    public List<string> Known { get; init; } = [.. Labels.All];
+    public HttpStatusCode LabelsRead { get; init; } = HttpStatusCode.OK;
+    public HttpStatusCode LabelCreate { get; init; } = HttpStatusCode.Created;
+    public string LabelRefusal { get; init; } = """{"message":"Resource not accessible by personal access token"}""";
+
+    // The stories that hang under one, by its number, and the closed ones among them all.
+    public Dictionary<int, int[]> SubIssues { get; init; } = [];
+    public int[] Closed { get; init; } = [];
+
+    public IReadOnlyList<string> LabelWrites => Calls.Select(c => c.Call).Where(c => !c.StartsWith("GET ", StringComparison.Ordinal) && c.Contains("/labels", StringComparison.Ordinal)).ToList();
 
     // When set, every REST read answers 403 with no calls left and the quota's reset this far ahead.
     public TimeSpan? RestLimitedFor { get; set; }
@@ -101,10 +119,11 @@ sealed class FakeGitHub : HttpMessageHandler
         {
             var query = await request.Content!.ReadAsStringAsync(ct);
             Record($"POST /graphql {Name(query)}", true);
+            if (Name(query) == "UpdateRefs") return Json(request, HttpStatusCode.OK, UpdateRefs(request, query));
             if (Name(query) == "Merged" && MergedRefused > 0)
             {
                 MergedRefused--;
-                return Json(request, HttpStatusCode.Unauthorized, """{"message":"Bad credentials","status":"401"}""");
+                return Json(request, HttpStatusCode.Unauthorized, RecordedAnswers.BadCredentials);
             }
             if (Name(query) == "OpenPrs" && OpenPrsAnswers.TryDequeue(out var answer))
             {
@@ -144,6 +163,21 @@ sealed class FakeGitHub : HttpMessageHandler
             Record($"{request.Method} {path}", true);
             return Json(request, untold, """{"message":"Server Error"}""");
         }
+        if (path.StartsWith($"{Api}labels", StringComparison.Ordinal))
+        {
+            var sent = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            Record($"{request.Method} {path}{(sent.Length > 0 ? $" {sent}" : "")}", true);
+            if (request.Method != HttpMethod.Post) return Json(request, LabelsRead, JsonSerializer.Serialize(Known.Select(name => new { name })));
+            if (LabelCreate == HttpStatusCode.Created) lock (_gate) Known.Add(JsonDocument.Parse(sent).RootElement.GetProperty("name").GetString()!);
+            return Json(request, LabelCreate, LabelCreate == HttpStatusCode.Created ? "{}" : LabelRefusal);
+        }
+        // Hanging a sub-issue is not modelled: only the reads are answered.
+        if (request.Method != HttpMethod.Get && (Asked(path, "parent") ?? Asked(path, "sub_issues")) is not null) throw new InvalidOperationException($"the fake GitHub has no answer for {request.Method} {path}");
+        if (Asked(path, "parent") is { } orphan && !SubIssues.Values.Any(s => s.Contains(orphan)))
+        {
+            Record($"{request.Method} {path}", true);
+            return Json(request, HttpStatusCode.NotFound, RecordedAnswers.NoParent);
+        }
         var body = Rest(path);
         var tag = $"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))[..16]}\"";
         if (request.Headers.IfNoneMatch.Any(t => t.Tag == tag))
@@ -155,6 +189,19 @@ sealed class FakeGitHub : HttpMessageHandler
         var response = Json(request, HttpStatusCode.OK, body);
         response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(tag);
         return response;
+    }
+
+    // The issue a read asks this of (`issues/<n>/parent`, `issues/<n>/sub_issues`), its query aside.
+    static int? Asked(string path, string what)
+    {
+        var asked = System.Text.RegularExpressions.Regex.Match(path, $@"(?:^|/)issues/(\d+)/{what}(?:\?|$)");
+        return asked.Success ? int.Parse(asked.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+    }
+
+    // An issue as the REST API lays it, as far as the board reads it.
+    object Issue(int n)
+    {
+        return new { id = 1000 + n, number = n, title = $"story {n}", state = Closed.Contains(n) ? "closed" : "open", repository_url = $"https://api.github.com/repos/{Repo}" };
     }
 
     void Record(string call, bool billed)
@@ -186,7 +233,8 @@ sealed class FakeGitHub : HttpMessageHandler
 
     static string Name(string query)
     {
-        return query.Contains("states:MERGED", StringComparison.Ordinal) ? "Merged"
+        return query.Contains("updateRefs(", StringComparison.Ordinal) ? "UpdateRefs"
+            : query.Contains("states:MERGED", StringComparison.Ordinal) ? "Merged"
             : query.Contains("pullRequests(", StringComparison.Ordinal) ? "OpenPrs"
             : query.Contains("defaultBranchRef", StringComparison.Ordinal) ? "Statuses"
             : query.Contains("states:CLOSED", StringComparison.Ordinal) ? "ClosedSince"
@@ -195,11 +243,22 @@ sealed class FakeGitHub : HttpMessageHandler
     }
 
     // Story n has PR n's head when n ≤ Prs; the locked stories are claimed by another machine.
-    IEnumerable<int> Stories => Enumerable.Range(1, Math.Max(Prs, Locked.DefaultIfEmpty(0).Max()) + 1);
+    IEnumerable<int> Stories => Enumerable.Range(1, Math.Max(Prs, Locked.Concat(Shipped.Keys).DefaultIfEmpty(0).Max()) + 1);
 
     static string Sha(int pr)
     {
         return $"head{pr}";
+    }
+
+    public const string UpdateRefsPreview = "application/vnd.github.update-refs-preview+json";
+
+    // `updateRefs` is in the schema only under its preview's media type, and refuses the whole update when
+    // one of its refs points at a tag, as every lock's does. The refs that point at a commit are not modelled.
+    string UpdateRefs(HttpRequestMessage request, string query)
+    {
+        if (!request.Headers.Accept.Any(a => a.MediaType == UpdateRefsPreview)) return RecordedAnswers.GraphQlUndefinedField;
+        if (!Held.Any(l => query.Contains($"\"refs/locks/{Key}-{l}\"", StringComparison.Ordinal))) throw new InvalidOperationException($"the fake GitHub has no answer for {query}");
+        return JsonSerializer.Serialize(new { data = new { updateRefs = (object?)null }, errors = new[] { new { path = new[] { "updateRefs" }, message = RecordedAnswers.RefAtATag } } });
     }
 
     string Graph(string query)
@@ -212,26 +271,39 @@ sealed class FakeGitHub : HttpMessageHandler
                 nodes = Enumerable.Range(1, Prs).Select(n => new
                 {
                     number = 100 + n, title = $"app#{n}: story {n}", headRefName = $"story/app-{n}", headRefOid = Sha(n), isDraft = false,
-                    mergeable = "MERGEABLE", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
-                }),
+                    mergeable = "MERGEABLE", createdAt = "2026-11-01T00:00:00Z", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
+                }).Concat(Enumerable.Range(1, Unlinked).Select(n => new
+                {
+                    number = 200 + n, title = $"chore: tidy {n}", headRefName = $"chore/tidy-{n}", headRefOid = Sha(200 + n), isDraft = false,
+                    mergeable = "MERGEABLE", createdAt = "2026-11-01T00:00:00Z", updatedAt = PrUpdated, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
+                })),
             } } } as object,
             "Statuses" => new { repository = new { defaultBranchRef = new { target = new { history = new { nodes = Array.Empty<object>() } } } } },
             "ClosedSince" => new { repository = new { issues = new { pageInfo = new { hasNextPage = false, endCursor = (string?)null }, nodes = Array.Empty<object>() } } },
-            "Merged" => new { repository = new { pullRequests = new { pageInfo = new { hasNextPage = false, endCursor = (string?)null }, nodes = Array.Empty<object>() } } },
-            _ => new { repository = new { issues = new
+            "Merged" => new { repository = new { pullRequests = new
+            {
+                pageInfo = new { hasNextPage = false, endCursor = (string?)null },
+                nodes = Shipped.Select(s => new
+                {
+                    number = 200 + s.Key, title = $"app#{s.Key}: story {s.Key}", headRefName = $"story/app-{s.Key}", updatedAt = PrUpdated, mergedAt = PrUpdated,
+                    mergeCommit = new { oid = s.Value }, headRepository = new { nameWithOwner = Repo }, author = new { login = "bot" },
+                }),
+            } } },
+            "Stories" => new { repository = new { issues = new
             {
                 pageInfo = new { hasNextPage = false, endCursor = (string?)null },
                 nodes = Stories.Select(n => new
                 {
                     number = n, title = $"story {n}", createdAt = "2026-11-01T00:00:00Z", updatedAt = "2026-11-08T00:00:00Z",
-                    projectItems = new { nodes = new[] { new { id = $"i{n}", updatedAt = "2026-11-08T00:00:00Z", project = new { number = 1 }, fieldValueByName = new { name = Locked.Contains(n) ? Stages.InProgress : Stages.Ready } } } },
-                    milestone = (object?)null,
+                    projectItems = new { nodes = new[] { new { id = $"i{n}", updatedAt = "2026-11-08T00:00:00Z", project = new { number = 1 }, fieldValueByName = new { name = Shipped.ContainsKey(n) ? Stages.Released : Locked.Contains(n) ? Stages.InProgress : Stages.Ready } } } },
+                    milestone = Shipped.ContainsKey(n) ? new { number = 1, title = "app/v1.0.0", dueOn = (string?)null, state = "CLOSED", issues = new { totalCount = Shipped.Count } } : null,
                     labels = new { nodes = Locked.Contains(n) ? new[] { new { name = Labels.Claimed } } : [] },
                     subIssuesSummary = new { total = 0, percentCompleted = 0 },
                     parent = (object?)null,
                     blockedBy = new { nodes = Array.Empty<object>() },
                 }),
             } } },
+            _ => throw new InvalidOperationException($"the fake GitHub has no answer for {query}"),
         };
         return JsonSerializer.Serialize(new { data });
     }
@@ -246,9 +318,12 @@ sealed class FakeGitHub : HttpMessageHandler
             _ when path.StartsWith("actions/runs", StringComparison.Ordinal) => """{"workflow_runs":[]}""",
             _ when path.StartsWith("commits/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { sha = Main }),
             _ when path.StartsWith("releases", StringComparison.Ordinal) => "[]",
+            _ when path.StartsWith("actions/variables/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { value = path["actions/variables/".Length..] }),
             _ when path.StartsWith("git/matching-refs/locks/", StringComparison.Ordinal) => JsonSerializer.Serialize(Held.Select(l => new { @ref = $"refs/locks/{Key}-{l}", @object = new { sha = $"{Tags}{l}", type = "tag" } })),
             _ when path.StartsWith($"git/ref/locks/{Key}-", StringComparison.Ordinal) => JsonSerializer.Serialize(new { @object = new { sha = $"{Tags}{path[$"git/ref/locks/{Key}-".Length..]}", type = "tag" } }),
             _ when path.StartsWith("git/tags/", StringComparison.Ordinal) => JsonSerializer.Serialize(new { message = holder }),
+            _ when Asked(path, "parent") is { } child => JsonSerializer.Serialize(Issue(SubIssues.First(s => s.Value.Contains(child)).Key)),
+            _ when Asked(path, "sub_issues") is { } parent => JsonSerializer.Serialize(SubIssues.GetValueOrDefault(parent, []).Select(Issue)),
             _ when path.Contains("/events", StringComparison.Ordinal) => """[{"event":"labeled","label":{"name":"claimed"},"created_at":"2026-11-08T00:00:00Z"}]""",
             _ when path.Contains("/reviews", StringComparison.Ordinal) || path.Contains("/comments", StringComparison.Ordinal) => "[]",
             "/user" => """{"login":"bot"}""",
@@ -276,7 +351,7 @@ sealed class FakeGitHub : HttpMessageHandler
 
         public Lifetime Host { get; } = new();
 
-        public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null)
+        public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null, string? remote = null, HttpMessageHandler? tenants = null)
         {
             var o = options ?? new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = Repo }] };
             var gh = new GitHubClient(new HttpClient(hub) { BaseAddress = new Uri("https://api.github.com/") }) { Delay = (_, _) => Task.CompletedTask };
@@ -285,11 +360,12 @@ sealed class FakeGitHub : HttpMessageHandler
             var repos = new RepositorySet([(repo, o.Repositories[0])]);
             var locks = new RefLock(gh, Repo, Key, "main");
             var leases = new BuildLeases(1);
-            var workspace = new Workspace(Path.Combine(_root, "ws"), $"https://example.com/{Repo}.git", null, 1, "Gru", "gru@example.com");
+            var workspace = new Workspace(Path.Combine(_root, "ws"), remote ?? $"https://example.com/{Repo}.git", null, 1, "Gru", "gru@example.com");
             var jobs = new JobContext(board, repos, new Dictionary<string, Workspace> { [Repo] = workspace }, new NoAgent(), o, [], NullLoggerFactory.Instance, leases);
-            Loop = new HarnessLoop(new SnapshotReader(board, repos, locks, o), board, locks, workspace, new JobHistory(Path.Combine(_root, "history")),
+            var history = new JobHistory(Path.Combine(_root, "history"));
+            Loop = new HarnessLoop(new SnapshotReader(board, repos, locks, o), board, locks, workspace, history,
                 new JobStats(null), jobs, leases, null!, Options.Create(o), Host, _metrics, new WatchState(null), new HarnessState(Path.Combine(_root, "state")),
-                log ?? NullLogger<HarnessLoop>.Instance);
+                log ?? NullLogger<HarnessLoop>.Instance) { Tenants = new LiveBuilds(jobs, history, tenants) };
         }
 
         // Starts the loop and waits for its first pass.

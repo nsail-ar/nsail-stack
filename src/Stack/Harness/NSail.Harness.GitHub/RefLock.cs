@@ -11,7 +11,11 @@ namespace NSail.Harness.GitHub;
 
 // One story, one job at a time, across every harness: `refs/locks/{key}-{n}` is created through the
 // API, and GitHub creates a ref atomically — the second creator gets 422 and stands down. The ref
-// points at an annotated tag whose message is the holder.
+// points at an annotated tag whose message is the holder; a commit's message is read the same way. A
+// renewal or a release reads the ref again right before its write, and a lock another harness swept and
+// took since the first read is left as that harness wrote it. The write itself is REST's, unconditional:
+// `updateRefs`, which takes a beforeOid, moves and deletes only a ref that points at a commit («Invalid
+// object type tag, expected commit»).
 public sealed class RefLock(GitHubClient gh, string repo, string key, string defaultBranch) : IStoryLock
 {
     string Name(int story)
@@ -68,8 +72,9 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     {
         try
         {
-            if (await Holder(story, ct) is not { } current || !current.Is(owner)) return false;
+            if (await Read(story, ct) is not { } read || !read.Holder.Is(owner)) return false;
             var tag = await TagOf(story, owner, ct);
+            if (await TagAt(story, ct) != read.Tag) return false;
             await gh.Send(HttpMethod.Patch, $"repos/{repo}/git/refs/{Name(story)}", new { sha = tag, force = true }, ct);
             return true;
         }
@@ -81,15 +86,7 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
 
     public async Task<LockHolder?> Holder(int story, CancellationToken ct = default)
     {
-        try
-        {
-            var r = await gh.Get($"repos/{repo}/git/ref/{Name(story)}", ct);
-            return await HolderAt(r.GetProperty("object"), ct);
-        }
-        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
+        return (await Read(story.ToString(CultureInfo.InvariantCulture), ct))?.Holder;
     }
 
     public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
@@ -97,12 +94,27 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
         return Release(story.ToString(CultureInfo.InvariantCulture), owner, ct);
     }
 
-    async Task<LockHolder?> Holder(string story, CancellationToken ct)
+    // The tag the lock points at and its holder; null when there is no lock.
+    async Task<(string Tag, LockHolder Holder)?> Read(string story, CancellationToken ct)
     {
         try
         {
             var r = await gh.Get($"repos/{repo}/git/ref/{Name(story)}", ct);
-            return await HolderAt(r.GetProperty("object"), ct);
+            var obj = r.GetProperty("object");
+            return (obj.GetProperty("sha").GetString() ?? "", await HolderAt(obj, ct));
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    // The tag the lock points at, without its holder; null when there is no lock.
+    async Task<string?> TagAt(string story, CancellationToken ct)
+    {
+        try
+        {
+            return (await gh.Get($"repos/{repo}/git/ref/{Name(story)}", ct)).GetProperty("object").GetProperty("sha").GetString();
         }
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
         {
@@ -137,7 +149,8 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     {
         try
         {
-            if (await Holder(story, ct) is not { } current || !current.Is(owner)) return false;
+            if (await Read(story, ct) is not { } read || !read.Holder.Is(owner)) return false;
+            if (await TagAt(story, ct) != read.Tag) return false;
             await gh.Send(HttpMethod.Delete, $"repos/{repo}/git/refs/{Name(story)}", ct: ct);
             return true;
         }
@@ -151,9 +164,9 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     // the map grows by one small entry per running job and beat for the life of the process.
     static readonly ConcurrentDictionary<string, LockHolder> HolderByTag = new();
 
-    public async Task<IReadOnlyDictionary<int, string>> Holders(CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
     {
-        var holders = new Dictionary<int, string>();
+        var holders = new Dictionary<int, LockHolder>();
         List<JsonElement> refs;
         try
         {
@@ -168,7 +181,7 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
             var name = r.GetProperty("ref").GetString() ?? "";
             var prefix = $"refs/locks/{key}-";
             if (!name.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(name[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var n)) continue;
-            holders[n] = (await HolderAt(r.GetProperty("object"), ct)).Machine;
+            holders[n] = await HolderAt(r.GetProperty("object"), ct);
         }
         return holders;
     }
@@ -176,9 +189,10 @@ public sealed class RefLock(GitHubClient gh, string repo, string key, string def
     async Task<LockHolder> HolderAt(JsonElement obj, CancellationToken ct)
     {
         var sha = obj.GetProperty("sha").GetString() ?? "";
-        if (obj.GetProperty("type").GetString() != "tag") return Unknown;
+        var type = obj.GetProperty("type").GetString();
+        if (type is not ("tag" or "commit")) return Unknown;
         if (HolderByTag.TryGetValue(sha, out var known)) return known;
-        var tag = await gh.Get($"repos/{repo}/git/tags/{sha}", ct);
+        var tag = await gh.Get($"repos/{repo}/git/{type}s/{sha}", ct);
         return HolderByTag[sha] = Parse(tag.GetProperty("message").GetString());
     }
 

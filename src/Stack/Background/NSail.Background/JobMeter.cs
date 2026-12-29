@@ -23,9 +23,12 @@ sealed class JobMeter : IDisposable
     readonly Meter _meter = new(BackgroundJobMetrics.MeterName);
     readonly ConcurrentDictionary<Type, Job> _jobs = new();
     readonly Counter<long> _passes;
+    readonly JobNames _names;
 
-    public JobMeter()
+    public JobMeter(JobNames names)
     {
+        _names = names;
+
         _passes = _meter.CreateCounter<long>(BackgroundJobMetrics.Passes, description: "Background job passes, by job and outcome.");
 
         // No unit on either gauge, deliberately: a unit is a suffix on the Prometheus side of
@@ -39,7 +42,7 @@ sealed class JobMeter : IDisposable
         _meter.CreateObservableGauge(
             BackgroundJobMetrics.Overdue,
             ObserveOverdue,
-            description: "Time since the job last completed a pass, in its own declared intervals.");
+            description: "Time since the job last completed a sweep, in its own declared intervals.");
     }
 
     public void Scheduled(Type job, TimeSpan interval)
@@ -59,24 +62,22 @@ sealed class JobMeter : IDisposable
     {
         _passes.Add(
             1,
-            new KeyValuePair<string, object?>(BackgroundJobMetrics.JobTag, job.Name),
+            Tag(job),
             new KeyValuePair<string, object?>(BackgroundJobMetrics.OutcomeTag, succeeded ? BackgroundJobMetrics.Succeeded : BackgroundJobMetrics.Failed));
-
-        if (succeeded && _jobs.TryGetValue(job, out var scheduled))
-        {
-            scheduled.Completed();
-        }
     }
 
-    // Another replica holds the pass: it counts as completed for the overdue clock, because the
-    // job is being run and this runner is not the one late.
     public void Skipped(Type job)
     {
         _passes.Add(
             1,
-            new KeyValuePair<string, object?>(BackgroundJobMetrics.JobTag, job.Name),
+            Tag(job),
             new KeyValuePair<string, object?>(BackgroundJobMetrics.OutcomeTag, BackgroundJobMetrics.Skipped));
+    }
 
+    // The overdue clock is the sweep's, never one pass's: the runner calls this once a sweep has
+    // ended in a state that is current (BackgroundJobRunner.Sweep.Current).
+    public void Completed(Type job)
+    {
         if (_jobs.TryGetValue(job, out var scheduled))
         {
             scheduled.Completed();
@@ -107,9 +108,9 @@ sealed class JobMeter : IDisposable
         }
     }
 
-    static KeyValuePair<string, object?> Tag(Type job)
+    KeyValuePair<string, object?> Tag(Type job)
     {
-        return new KeyValuePair<string, object?>(BackgroundJobMetrics.JobTag, job.Name);
+        return new KeyValuePair<string, object?>(BackgroundJobMetrics.JobTag, _names[job]);
     }
 
     // One job's standing state, read by the gauge callbacks on the exporter's thread and

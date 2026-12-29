@@ -644,4 +644,30 @@ public sealed class NsListEditorTests : BunitContext, IAsyncLifetime
 
         Assert.Equal(1, cut.Instance.Submits);
     }
+
+    /// <summary>The list's Agregar opens the row with the cursor in it, the same request the
+    /// table makes: a row the person just asked for is the box they are about to type in.</summary>
+    [Fact]
+    public async Task TheBarAddPutsTheCursorInTheRowItOpens()
+    {
+        var cut = Render<ListEditorHost>();
+
+        await Click(cut, "Agregar");
+
+        var list = cut.Find("ul.ns-list-editor").ClassList.Single(name => name.StartsWith("ns-list-editor-", StringComparison.Ordinal)
+            && name.Length == "ns-list-editor-".Length + 32);
+
+        Assert.NotEmpty(cut.FindAll("li.ns-list-editor-open input"));
+        Assert.Equal($".{list}", Assert.Single(JSInterop.Invocations["nsapp.placeOpenRow"]).Arguments[0]);
+    }
+
+    [Fact]
+    public void AListNobodyAddedToTakesNoCursor()
+    {
+        var cut = Render<ListEditorHost>();
+
+        cut.Render();
+
+        Assert.Empty(JSInterop.Invocations["nsapp.placeOpenRow"]);
+    }
 }

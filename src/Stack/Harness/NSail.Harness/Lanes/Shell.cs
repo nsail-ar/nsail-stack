@@ -15,6 +15,9 @@ public static class Shell
     // written to the process environment, so no child but a `git` it starts reads it.
     public static IReadOnlyDictionary<string, string> GitEnvironment { get; set; } = new Dictionary<string, string>();
 
+    // Where a run says that its log could not be written: the harness's own log, set once at startup.
+    public static ILogger Log { get; set; } = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
     public const int TailChars = 1 << 20;
 
     // Lines a caller's `keep` saves from the cut-off head, so what it reads (failures, quota signals) survives the tail.
@@ -122,7 +125,29 @@ public static class Shell
             psi.FileName = "setsid";
         }
 
-        return await Execute(psi, stdin, timeout, log, ct, lowPriority, seat ? runAs : null, scoped, tailChars, keep, stdoutOnly);
+        psi.FileName = OnPath(psi.FileName);
+        var result = await Execute(psi, stdin, timeout, log, ct, lowPriority, seat ? runAs : null, scoped, tailChars, keep, stdoutOnly);
+        if (result.LogFault is { } fault) Log.LogWarning("{Command}: its output could not be written to the job's log ({Fault}); the run went on without it", file, fault);
+        return result;
+    }
+
+    // A bare name's full path on the PATH. .NET looks for a bare name in the process's current directory
+    // first, and that lookup throws once the directory is removed under a running harness. A name on no
+    // PATH entry stays bare and fails to start like any missing program.
+    static string OnPath(string file)
+    {
+        if (OperatingSystem.IsWindows() || file.Contains('/')) return file;
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!Path.IsPathRooted(dir)) continue;
+            var candidate = Path.Combine(dir, file);
+            if (File.Exists(candidate) && (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+            {
+                return candidate;
+            }
+        }
+        return file;
     }
 
     // Removes a folder through the account that wrote in it, when there is one: a folder the account made for
@@ -187,6 +212,22 @@ public static class Shell
         var kept = new List<string>();
         var errors = new List<string>();
         var gate = new object();
+        // An exception out of an output handler is rethrown on a pool thread and ends the process: a log
+        // that cannot be written costs the log, never the run or the harness. Its first fault is its last write:
+        // a full disk costs one exception a run, not one a line.
+        Exception? logFault = null;
+        void Logged(Action<TextWriter> write)
+        {
+            if (logFault is not null) return;
+            try
+            {
+                if (log is not null) write(log);
+            }
+            catch (Exception e)
+            {
+                logFault ??= e;
+            }
+        }
         void Line(string? l, bool toTail = true)
         {
             if (l is null) return;
@@ -195,7 +236,7 @@ public static class Shell
                 if (!toTail)
                 {
                     if (errors.Count < 50) errors.Add(l);
-                    log?.WriteLine(l);
+                    Logged(w => w.WriteLine(l));
                     return;
                 }
                 tail.Enqueue(l);
@@ -206,7 +247,7 @@ public static class Shell
                     tailLength -= evicted.Length + Environment.NewLine.Length;
                     if (keep is not null && kept.Count < KeptLines && keep(evicted)) kept.Add(evicted);
                 }
-                log?.WriteLine(l);
+                Logged(w => w.WriteLine(l));
             }
         }
         p.OutputDataReceived += (_, e) => Line(e.Data);
@@ -312,11 +353,11 @@ public static class Shell
         }
         lock (gate)
         {
-            log?.Flush();
+            Logged(w => w.Flush());
             var output = new StringBuilder();
             foreach (var l in kept) output.AppendLine(l);
             foreach (var l in tail) output.AppendLine(l);
-            return new ShellResult(timedOut ? -1 : p.ExitCode, output.ToString(), timedOut, string.Join(Environment.NewLine, errors));
+            return new ShellResult(timedOut ? -1 : p.ExitCode, output.ToString(), timedOut, string.Join(Environment.NewLine, errors)) { LogFault = logFault?.Message };
         }
     }
 
@@ -450,7 +491,7 @@ public static class Shell
             try
             {
                 using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                using var kill = Process.Start(new ProcessStartInfo("sudo", ["-n", "-u", runAs, "pkill", "-KILL", "-s", sid.ToString(System.Globalization.CultureInfo.InvariantCulture)]) { UseShellExecute = false });
+                using var kill = Process.Start(new ProcessStartInfo(OnPath("sudo"), ["-n", "-u", runAs, "pkill", "-KILL", "-s", sid.ToString(System.Globalization.CultureInfo.InvariantCulture)]) { UseShellExecute = false });
                 if (kill is not null)
                 {
                     await kill.WaitForExitAsync(drain.Token);

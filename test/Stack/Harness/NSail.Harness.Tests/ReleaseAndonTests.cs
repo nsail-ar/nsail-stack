@@ -33,13 +33,13 @@ public class ReleaseAndonTests
     [Fact]
     public void AFailedCutPutsTheReleasesWorkFirstAndTheLineRunsBehindIt()
     {
-        var plan = SampleWorkers.Plan(Lit().Due("release-clinic.yml").Due("release-shop.yml").Build(), Options());
+        var plan = SampleWorkers.Plan(Lit().Release(1, sha: null).Due("release-clinic.yml").Due("release-shop.yml").Build(), Options());
 
         var lit = Assert.Single(plan.Andon);
         Assert.Equal("Shop", lit.Product);
         Assert.Equal(1, lit.Story);
-        Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Kind == WorkKind.Dev && i.Story == 1).Tier);
-        Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Kind == WorkKind.Release && i.Product == "shop").Tier);
+        var goesOn = Assert.Single(plan.Items, i => i.Story == 1);
+        Assert.Equal((WorkKind.Release, "shop", ReleaseAndon.Tier), (goesOn.Kind, goesOn.Product, goesOn.Tier));
         Assert.Contains(plan.Items, i => i.Story == 2);
         Assert.Contains(plan.Items, i => i.Story == 8 && i.Kind == WorkKind.Analyze);
         Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Product == "clinic");
@@ -48,15 +48,13 @@ public class ReleaseAndonTests
     }
 
     [Fact]
-    public void TheRedStoryIsAnalyzedBuiltAndItsPrWorkedBeforeAnythingElse()
+    public void TheRedIsItsReleaseJobsAtEveryStepAndGoesBeforeAnythingElse()
     {
-        var analyze = SampleWorkers.Plan(Lit("Analyze").Build(), Options());
-        var pr = SampleWorkers.Plan(Lit("In-Progress").Pr(1, 10, gate: CiState.Red).Build(), Options());
-        var read = SampleWorkers.Plan(Lit("In-Progress").Pr(1, 10, gate: CiState.Green).Build(), Options());
+        var analyze = SampleWorkers.Plan(Lit("Analyze").Release(1, sha: null).Build(), Options());
+        var pr = SampleWorkers.Plan(Lit("In-Progress").Release(1, sha: null).Pr(1, 10, gate: CiState.Red).Build(), Options());
+        var read = SampleWorkers.Plan(Lit("In-Progress").Release(1, sha: null).Pr(1, 10, gate: CiState.Green).Build(), Options());
 
-        Assert.Contains(analyze.Items, i => i.Kind == WorkKind.Analyze && i.Story == 1);
-        Assert.Contains(pr.Items, i => i.Kind == WorkKind.Dev && i.Pr == 10);
-        Assert.Contains(read.Items, i => i.Kind == WorkKind.Review && i.Pr == 10);
+        Assert.All(new[] { analyze, pr, read }, p => Assert.Equal(WorkKind.Release, Assert.Single(p.Items, i => i.Story == 1).Kind));
         Assert.All(new[] { analyze, pr, read }.SelectMany(p => p.Items), i => Assert.Equal(i.Story == 1, i.Tier == ReleaseAndon.Tier));
     }
 
@@ -113,9 +111,9 @@ public class ReleaseAndonTests
     {
         var full = Lit().Story(10, "In-Progress").Pr(10, 100, gate: CiState.Pending).Story(11, "In-Progress").Pr(11, 110, gate: CiState.Pending);
 
-        var plan = SampleWorkers.Plan(full.Build(), Options(wip: 2));
+        var plan = SampleWorkers.Plan(full.Release(1, sha: null).Build(), Options(wip: 2));
 
-        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Dev && i.Story == 1);
+        Assert.Contains(plan.Items, i => i.Kind == WorkKind.Release && i.Story == 1);
         Assert.DoesNotContain(plan.Items, i => i.Story is 2 or 3);
         Assert.Contains(plan.Notes, n => n.Contains("no new story starts", StringComparison.Ordinal));
     }
@@ -172,17 +170,22 @@ public class ReleaseAndonTests
 
     static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, params Release[] releases)
     {
+        return await RedFixes(mergedAt, enabled, "", 0, releases);
+    }
+
+    static async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> RedFixes(DateTimeOffset mergedAt, bool enabled, string labels, int runs, params Release[] releases)
+    {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = enabled, Product = "Shop", Workflow = "release-shop.yml" };
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["MergeOf"] = _ => Task.FromResult<Merge?>(new Merge("fixsha", mergedAt)),
-            ["RunsSince"] = _ => Task.FromResult(0),
+            ["RunsSince"] = _ => Task.FromResult(runs),
             ["LatestRelease"] = _ => Task.FromResult<Release?>(null),
             ["Login"] = _ => Task.FromResult("harness"),
         });
         var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
-        var issues = new Fixture().Story(1, "Merged", title: ShopRed).Build().Issues.ToList();
+        var issues = new Fixture().Story(1, "Merged", labels, title: ShopRed).Build().Issues.ToList();
         return await reader.ReadRedFixes(issues, Flight.Empty, releases, CancellationToken.None);
     }
 
@@ -224,6 +227,37 @@ public class ReleaseAndonTests
 
         Assert.Empty(waiting);
         Assert.Equal(new ReleaseCandidate(1, "release-shop.yml", "bump"), Assert.Single(landed));
+    }
+
+    // A red in Merged with no merge on the default branch, and the merged PRs of it the repository lists.
+    static async Task<List<ReleaseCandidate>> Unlanded(string labels, params PrRef[] merged)
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" };
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_DefaultBranch"] = _ => "main",
+            ["MergeOf"] = _ => Task.FromResult<Merge?>(null),
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>(merged),
+            ["Login"] = _ => Task.FromResult("harness"),
+        });
+        var board = new MemoryBoard();
+        board.Add(1, ShopRed, stage: "Merged");
+        var reader = new SnapshotReader(board, new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var issues = new Fixture().Story(1, "Merged", labels, title: ShopRed).Build().Issues.ToList();
+        return (await reader.ReadRedFixes(issues, Flight.Empty, [], CancellationToken.None)).Candidates;
+    }
+
+    // The fix merged into a release branch: no merge is coming on the default one, and the job is sent to
+    // say so, once (it leaves `hand`). With no PR merged anywhere the story was only moved, and nothing is sent.
+    [Fact]
+    public async Task AMergedRedWhoseOnlyPrMergedIntoAnotherBranchGoesToItsReleaseJobUntilAHandHoldsIt()
+    {
+        var astray = new PrRef(70, "app#1: the fix", "story/app-1", DateTimeOffset.UtcNow, "acme/app", "onbranch", "release/shop/20261222");
+
+        Assert.Equal(new ReleaseCandidate(1, "release-shop.yml", null), Assert.Single(await Unlanded("", astray)));
+        Assert.Empty(await Unlanded("hand", astray));
+        Assert.Empty(await Unlanded(""));
     }
 
     [Fact]
@@ -334,7 +368,7 @@ public class ReleaseAndonTests
     {
         var now = DateTimeOffset.UtcNow;
         var held = SampleWorkers.Plan(new Fixture().Story(1, "Ready", "ruling", title: ShopRed).Story(2, "Ready").Build(), Options());
-        var working = SampleWorkers.Plan(Lit().Build(), Options());
+        var working = SampleWorkers.Plan(Lit().Release(1, sha: null).Build(), Options());
         var unlit = SampleWorkers.Plan(new Fixture().Build(), Options());
 
         Assert.Equal(now, HarnessLoop.StillSince(null, held, nothingOfItRuns: true, now));
@@ -364,7 +398,7 @@ public class ReleaseAndonTests
     [Fact]
     public void BesideTheLineTheReleasesWorkIsTheMostUrgent()
     {
-        var plan = SampleWorkers.Plan(Lit().Build(), Options());
+        var plan = SampleWorkers.Plan(Lit().Release(1, sha: null).Build(), Options());
 
         Assert.Equal(ReleaseAndon.Tier, Assert.Single(plan.Items, i => i.Story == 1).Tier);
         Assert.Contains(plan.Items, i => i.Story == 2 && i.Tier != ReleaseAndon.Tier);
@@ -431,7 +465,7 @@ public class ReleaseAndonTests
 
         Assert.Empty(blind.Andon);
         Assert.Equal("Shop", Assert.Single(told.Andon).Product);
-        Assert.Equal(ReleaseAndon.Tier, Assert.Single(told.Items, i => i.Story == 1).Tier);
+        Assert.DoesNotContain(told.Items, i => i.Story == 1);
         Assert.NotEqual(ReleaseAndon.Tier, Assert.Single(told.Items, i => i.Story == 20).Tier);
     }
 
@@ -444,7 +478,7 @@ public class ReleaseAndonTests
     [Fact]
     public void TakeNewOffStillHoldsTheStoryTheAndonStarts()
     {
-        var plan = SampleWorkers.Plan(Lit().Pr(1, 10, gate: CiState.Red).Build(), Options());
+        var plan = SampleWorkers.Plan(Lit().Story(9, "In-Progress", title: "CI red on main").Pr(9, 10, gate: CiState.Red).Build(), Options());
         var start = new WorkItem(WorkKind.Dev, 1, null, ReleaseAndon.Tier, "andon");
         var round = Assert.Single(plan.Items, i => i.Kind == WorkKind.Dev && i.Pr == 10);
         var cut = new WorkItem(WorkKind.Release, null, null, ReleaseAndon.Tier, "the day's cut", "release-shop.yml");

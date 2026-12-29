@@ -16,11 +16,11 @@ public class GitHubMergedTests
 {
     static readonly DateTimeOffset Now = new(2026, 11, 9, 12, 0, 0, TimeSpan.Zero);
 
-    static string Node(int number, int story, DateTimeOffset at, string headRepo = "o/r", string author = "crew")
+    static string Node(int number, int story, DateTimeOffset at, string headRepo = "o/r", string author = "crew", string onto = "main")
     {
         return JsonSerializer.Serialize(new
         {
-            number, title = $"app#{story}: x", headRefName = $"story/app-{story}", mergedAt = at, updatedAt = at,
+            number, title = $"app#{story}: x", headRefName = $"story/app-{story}", baseRefName = onto, mergedAt = at, updatedAt = at,
             mergeCommit = new { oid = $"m{number}" }, headRepository = new { nameWithOwner = headRepo }, author = new { login = author },
         });
     }
@@ -33,6 +33,9 @@ public class GitHubMergedTests
         // How many of the first list reads GitHub refuses as it refused a valid token on dev1.
         public int Refused { get; init; }
 
+        // The branch the PR every read answers with merges into.
+        public string Onto { get; init; } = "main";
+
         public int Listed => Sent.Count(s => s == "POST /graphql");
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -42,7 +45,7 @@ public class GitHubMergedTests
             string body;
             if (path == "/graphql" && Listed <= Refused)
             {
-                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request, Content = new StringContent(BadCredentials, Encoding.UTF8, "application/json") };
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request, Content = new StringContent(RecordedAnswers.BadCredentials, Encoding.UTF8, "application/json") };
             }
             if (path == "/graphql")
             {
@@ -59,19 +62,11 @@ public class GitHubMergedTests
             }
             else
             {
-                body = """{"title":"app#9: x","state":"open","head":{"ref":"story/app-9","sha":"abc","repo":{"full_name":"o/r"}}}""";
+                body = $$$"""{"title":"app#9: x","state":"open","head":{"ref":"story/app-9","sha":"abc","repo":{"full_name":"o/r"}},"base":{"ref":"{{{Onto}}}"}}""";
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request, Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
-
-    const string BadCredentials = """
-        {
-          "message": "Bad credentials",
-          "documentation_url": "https://docs.github.com/rest",
-          "status": "401"
-        }
-        """;
 
     static GitHubRepository Repo(Hub hub, TimeSpan? fresh = null)
     {
@@ -103,6 +98,35 @@ public class GitHubMergedTests
 
         Assert.Equal(new Merge("m8", Now), await repo.MergeOf(3));
         Assert.Null(await repo.MergeOf(4));
+    }
+
+    // A fix merged into a release branch, and squashed back onto main by a PR that names no story.
+    [Fact]
+    public async Task AStoryWhoseOnlyMergedPrWentIntoAReleaseBranchHasNoMergeOnTheDefaultBranch()
+    {
+        var repo = Repo(new Hub([Node(8, 3, Now, onto: "release/shop/20261222")]));
+
+        Assert.Null(await repo.MergeOf(3));
+        Assert.Equal("release/shop/20261222", Assert.Single(await repo.PrsOf(3, "merged")).Base);
+    }
+
+    [Fact]
+    public async Task TheStorysMergeIsItsNewestIntoTheDefaultBranchWhateverMergedElsewhereSince()
+    {
+        var repo = Repo(new Hub([Node(8, 3, Now, onto: "release/shop/20261222"), Node(6, 3, Now.AddDays(-1))]));
+
+        Assert.Equal(new Merge("m6", Now.AddDays(-1)), await repo.MergeOf(3));
+    }
+
+    [Fact]
+    public async Task AMergeThisHarnessMadeIntoAnotherBranchIsNoMergeOnTheDefaultOne()
+    {
+        var repo = Repo(new Hub { Onto = "release/shop/20261222" }, TimeSpan.Zero);
+
+        await repo.Merge(1, "abc");
+
+        Assert.Null(await repo.MergeOf(9));
+        Assert.Equal(1, Assert.Single(await repo.PrsOf(9, "merged")).Number);
     }
 
     [Fact]

@@ -1,0 +1,26 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using NSail.Components
+
+@inherits NsPartial
+
+<NsForm TModel="FormProblemModel" OnLoad="Read">
+    <NsTextField @bind-Value="context.Name" />
+</NsForm>
+
+@code {
+
+    public int Loads { get; private set; }
+
+    async Task Read(LoadEventArgs<FormProblemModel> args)
+    {
+        Loads++;
+
+        var answer = await Send(new ProbeRead(), args.CancellationToken);
+
+        args.Model = new FormProblemModel { Name = answer.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+    }
+}

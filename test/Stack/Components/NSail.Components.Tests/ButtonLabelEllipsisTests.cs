@@ -97,10 +97,8 @@ public sealed class ButtonLabelEllipsisTests : BunitContext, IAsyncLifetime
         Assert.Matches(@"display:\s*inline-block;", channel);
         Assert.Matches(@"vertical-align:\s*bottom;", channel);
 
-        var tile = Body(css, @"\.ns-sign-in-providers \.ns-button-label");
-        Assert.Matches(@"font-size:\s*0\.6875rem;", tile);
-        Assert.Matches(@"line-height:\s*1\.1;", tile);
-        Assert.Matches(@"text-transform:\s*none;", tile);
+        var provider = Body(css, @"\.ns-sign-in-providers \.ns-button-label");
+        Assert.Matches(@"text-transform:\s*none;", provider);
 
         Assert.Matches(@"text-transform:\s*none;", Body(css, @"\.ns-disclosure \.ns-button-label"));
 
@@ -221,8 +219,8 @@ public sealed class ButtonLabelEllipsisTests : BunitContext, IAsyncLifetime
             RepoRoot(),
             "src/Stack/BaseServices/NSail.BaseServices.WebApp/wwwroot/ns.js"));
 
-        var selector = Regex.Match(script, @"const WHISPER_SELECTOR = '(?<list>[^']*)';").Groups["list"].Value;
-        Assert.Contains(".mud-button-root:has(> .mud-button-label > .ns-button-label)", selector.Split(", "));
+        Assert.Contains("el.matches(\".mud-button-root\") && !!buttonLabel(el)", Function(script, "whispers(el)"));
+        Assert.Contains("el.querySelector(\":scope > .mud-button-label > .ns-button-label\")", Function(script, "buttonLabel(el)"));
 
         var text = Function(script, "whisperText(el)");
         Assert.Contains("const label = buttonLabel(el);", text);

@@ -27,6 +27,34 @@ public class QaVerdictTests
         Assert.Equal(evt, QaJob.Verdict(first + "\r\nreport").Event);
     }
 
+    // The verdict is the first word after `VERDICT:` on the first line that is not blank, whatever its case and
+    // the punctuation around it; a word that is none of the verdicts, however it opens, is still none.
+    [Theory]
+    [InlineData("VERDICT: ok — todo funciona", "Ok")]
+    [InlineData("VERDICT: OK", "Ok")]
+    [InlineData("\n\nVERDICT: ok", "Ok")]
+    [InlineData("VERDICT: **Bug**. The total is wrong", "Bug")]
+    [InlineData("VERDICT: N/A", "NotApplicable")]
+    [InlineData("VERDICT: Not-Live — the tenant runs v1", "NotLive")]
+    [InlineData("VERDICT: not live", "NoVerdict")]
+    [InlineData("VERDICT: ok|n/a|bug", "NoVerdict")]
+    [InlineData("VERDICT: okay", "NoVerdict")]
+    [InlineData("VERDICT: — ok", "NoVerdict")]
+    [InlineData("verdict: ok", "NoVerdict")]
+    [InlineData("The walk went well.\nVERDICT: ok", "NoVerdict")]
+    public void TheVerdictIsReadWithWhatFollowsItOnItsLine(string file, string evt)
+    {
+        Assert.Equal(evt, QaJob.Verdict(file + "\r\nreport").Event);
+    }
+
+    [Fact]
+    public void WhatFollowsTheVerdictOnItsLineOpensTheReport()
+    {
+        Assert.Equal("todo funciona\nImprimí la factura.", QaJob.Verdict("\nVERDICT: ok — todo funciona\nImprimí la factura.\n").Report);
+        Assert.Equal("the total is wrong", QaJob.Verdict("VERDICT: bug - the total is wrong").Report);
+        Assert.Equal("report", QaJob.Verdict("VERDICT: maybe so\nreport").Report);
+    }
+
     [Fact]
     public void TheReportIsWhatFollowsTheVerdict()
     {
@@ -95,6 +123,7 @@ public class QaVerdictTests
     // The horizon is the line right under the verdict, an instant with its offset; anything else is a plain doubt.
     [Theory]
     [InlineData(Meta, "2026-12-07T02:19:00Z")]
+    [InlineData("\nVERDICT: doubt — Meta has not answered\nUntil: 2026-12-07T02:19:00Z", "2026-12-07T02:19:00Z")]
     [InlineData("VERDICT: doubt\r\nUntil: 2026-12-07T02:19Z\r\n", "2026-12-07T02:19:00Z")]
     [InlineData("VERDICT: doubt\nUntil: 2026-12-06T23:19:00-03:00 — the notice goes out", "2026-12-07T02:19:00Z")]
     [InlineData("VERDICT: doubt\nUntil: 2026-12-07T02:19:00", null)]

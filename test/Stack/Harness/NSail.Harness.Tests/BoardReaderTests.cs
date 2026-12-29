@@ -131,6 +131,54 @@ public class BoardReaderTests
         Assert.False(issue.InVersion);
     }
 
+    // An issue holds as many blockers as the code host links to one: a release blocked by more than a page
+    // of the read would be cut over the ones left out.
+    [Fact]
+    public void TheReadAsksForEveryBlockerAnIssueMayHave()
+    {
+        Assert.Contains("blockedBy(first:50)", GitHubBoard.IssuesQuery);
+    }
+
+    // The milestone comes with the issue in the one query of the open issues — its number, title, due
+    // date, state and how many issues wear it — and so does its parent's, which places it where the
+    // parent is closed. No field of the project names a version.
+    [Fact]
+    public void TheReadAsksForEachIssuesMilestoneAndItsParentsInTheOneQuery()
+    {
+        Assert.Contains("milestone{number title dueOn state issues{totalCount}}", GitHubBoard.IssuesQuery);
+        Assert.Contains("parent{number milestone{number title state} subIssuesSummary{percentCompleted}}", GitHubBoard.IssuesQuery);
+        Assert.StartsWith("query($o:String!,$n:String!,$c:String,$sf:String!){", GitHubBoard.IssuesQuery);
+        Assert.DoesNotContain("version", GitHubBoard.IssuesQuery);
+    }
+
+    // Of an issue's sub-issues the summary says how many are still open.
+    [Fact]
+    public void AnIssueParsesWithTheMilestoneItWearsItsParentsAndItsOpenSubIssues()
+    {
+        static Issue Parse(string milestone, string parent = "null")
+        {
+            return GitHubBoard.ParseIssue(JsonDocument.Parse($$$"""
+                {"number":5,"title":"t","milestone":{{{milestone}}},
+                 "labels":{"nodes":[]},"subIssuesSummary":{"total":5,"completed":3,"percentCompleted":60},"parent":{{{parent}}},"blockedBy":{"nodes":[]},
+                 "projectItems":{"nodes":[{"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"}}]}}
+                """).RootElement, 1);
+        }
+
+        var worn = Parse("""{"number":12,"title":"shop/v1.3","dueOn":"2027-01-15T08:00:00Z","state":"OPEN","issues":{"totalCount":7}}""",
+            """{"number":9,"milestone":{"number":4,"title":"shop/v1.2","state":"CLOSED"},"subIssuesSummary":{"percentCompleted":40}}""");
+        var bare = Parse("""{"number":13,"title":"Sprint 12","dueOn":null,"state":"CLOSED","issues":{"totalCount":0}}""", """{"number":9,"milestone":null,"subIssuesSummary":{"percentCompleted":40}}""");
+
+        Assert.Equal(new Milestone(12, "shop/v1.3", true, new DateTimeOffset(2027, 1, 15, 8, 0, 0, TimeSpan.Zero), 7), worn.Milestone);
+        Assert.True(worn.InVersion);
+        Assert.Equal(new Milestone(4, "shop/v1.2", false), worn.ParentMilestone);
+        Assert.Equal(2, worn.OpenSubIssues);
+        Assert.Equal(new Milestone(13, "Sprint 12", false), bare.Milestone);
+        Assert.Null(bare.ParentMilestone);
+        Assert.Null(Parse("null").Milestone);
+        Assert.False(Parse("null").InVersion);
+        Assert.Null(Parse("null").ParentMilestone);
+    }
+
     // A comment or a label moves the issue's updatedAt; a column move moves only its project item's.
     [Fact]
     public void AStoryWasTouchedAtTheLatestOfItsIssueAndItsItemOnTheProject()
@@ -147,6 +195,23 @@ public class BoardReaderTests
 
         Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:48:00Z"), Parse("2026-11-08T07:48:00Z", "2026-11-08T07:30:00Z").TouchedAt);
         Assert.Equal(DateTimeOffset.Parse("2026-11-08T07:47:30Z"), Parse("2026-11-08T07:30:00Z", "2026-11-08T07:47:30Z").TouchedAt);
+    }
+
+    // A blocker the token cannot read comes back null: it counts as a blocker, and is not read as open.
+    [Fact]
+    public void AnIssueWithABlockerNobodyCanReadParsesWithTheOnesItCanRead()
+    {
+        var node = JsonDocument.Parse("""
+            {"number":5,"title":"t","milestone":null,
+             "labels":{"nodes":[]},"subIssuesSummary":{"total":0,"percentCompleted":0},"parent":null,
+             "blockedBy":{"nodes":[null,{"number":3,"state":"OPEN"},{"number":4,"state":"CLOSED"}]},
+             "projectItems":{"nodes":[{"id":"i1","project":{"number":1},"fieldValueByName":{"name":"Ready"}}]}}
+            """).RootElement;
+
+        var issue = GitHubBoard.ParseIssue(node, 1);
+
+        Assert.Equal([3], issue.OpenBlockers);
+        Assert.Equal(3, issue.Blockers);
     }
 
     // An item the token cannot read comes back null, or with no project: it is not the board's.

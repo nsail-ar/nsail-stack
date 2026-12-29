@@ -68,6 +68,25 @@ public class ShellTests
     }
 
     [Fact]
+    public async Task AProgramOnNoPathEntryStillFailsToStart()
+    {
+        const string missing = "nsail-no-such-program";
+
+        if (OperatingSystem.IsLinux())
+        {
+            // On Linux the start is setsid's, which reports the missing program in its exit.
+            var result = await Shell.Run(missing, [], Path.GetTempPath());
+
+            Assert.Equal(127, result.ExitCode);
+            Assert.Contains(missing, result.Output, StringComparison.Ordinal);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(() => Shell.Run(missing, [], Path.GetTempPath()));
+        }
+    }
+
+    [Fact]
     public void StreamSignalsAreRecognisedWhole()
     {
         Assert.True(NSail.Harness.Claude.StreamSignals.IsSignal("{\"type\":\"rate_limit_event\"}"));
@@ -91,11 +110,86 @@ public class ShellTests
         Assert.Contains("b", result.Output);
     }
 
+    [Fact]
+    public async Task ALogThatCannotBeWrittenCostsTheLogNeverTheRun()
+    {
+        var (file, args) = OperatingSystem.IsWindows()
+            ? ("cmd", new[] { "/c", "echo a & echo b 1>&2" })
+            : ("sh", ["-c", "echo a; echo b >&2"]);
+
+        var disk = new FullDisk();
+
+        var result = await Shell.Run(file, args, Path.GetTempPath(), log: disk);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("a", result.Output, StringComparison.Ordinal);
+        Assert.Contains("b", result.Output, StringComparison.Ordinal);
+        Assert.Contains("No space left on device", result.LogFault, StringComparison.Ordinal);
+        Assert.Equal(1, disk.Writes);
+    }
+
+    sealed class FullDisk : TextWriter
+    {
+        int _writes;
+
+        // How many times the run tried to write or flush it.
+        public int Writes => _writes;
+
+        public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+
+        public override void Write(char value)
+        {
+            Interlocked.Increment(ref _writes);
+            throw new IOException("No space left on device");
+        }
+
+        public override void Flush()
+        {
+            Interlocked.Increment(ref _writes);
+            throw new IOException("No space left on device");
+        }
+    }
+
     [FactOn("unix")]
     public async Task AStdinTheChildReadsIsDelivered()
     {
         var result = await Shell.Run("cat", [], Path.GetTempPath(), stdin: "hello");
 
         Assert.Contains("hello", result.Output);
+    }
+}
+
+// The process's current directory is the whole process's: nothing else runs while one is removed.
+[CollectionDefinition(nameof(CurrentDirectory), DisableParallelization = true)]
+public sealed class CurrentDirectory;
+
+[Collection(nameof(CurrentDirectory))]
+public class ShellWithoutCurrentDirectoryTests
+{
+    [FactOn("unix")]
+    public async Task AChildStartsInItsWorkDirWhenTheProcessCurrentDirectoryIsGone()
+    {
+        var repo = Directory.CreateTempSubdirectory("nsail-shell-repo-").FullName;
+        var gone = Directory.CreateTempSubdirectory("nsail-shell-cwd-").FullName;
+        var before = Directory.GetCurrentDirectory();
+        try
+        {
+            await Shell.Git(repo, "init", "-q");
+            var expected = (await Shell.Run("pwd", [], repo)).Output.Trim();
+            Directory.SetCurrentDirectory(gone);
+            Directory.Delete(gone);
+
+            var inside = await Shell.Run("git", ["rev-parse", "--is-inside-work-tree"], repo);
+            var pwd = await Shell.Run("pwd", [], repo);
+
+            Assert.Equal(0, inside.ExitCode);
+            Assert.Equal("true", inside.Output.Trim());
+            Assert.Equal(expected, pwd.Output.Trim());
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+            Directory.Delete(repo, recursive: true);
+        }
     }
 }

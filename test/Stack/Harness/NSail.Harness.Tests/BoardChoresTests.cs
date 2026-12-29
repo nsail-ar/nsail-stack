@@ -39,7 +39,7 @@ public class BoardChoresTests
         var plan = SampleWorkers.Plan(snapshot);
         var log = new Lines();
         var reader = new SnapshotReader(board, Repos(opened), null!, SampleWorkers.Options);
-        await BoardChores.Do(board, plan.Chores, BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, "— harness", log, CancellationToken.None);
+        await BoardChores.Do(board, plan.Chores, BoardChores.ReadOf(snapshot.Issues), reader.OpenPrOf, new HarnessTexts(), log, CancellationToken.None);
         return log;
     }
 
@@ -214,5 +214,35 @@ public class BoardChoresTests
 
         Assert.DoesNotContain("claimed", board.Cards[7].Labels);
         Assert.Contains(log.Written, l => l.StartsWith("chore: Unlock") && l.Contains("#7") && l.Contains("no job behind it"));
+    }
+
+    // A person's `allow-protected` lifts the screen's `ruling` through the harness: the lift is theirs, and
+    // nothing says otherwise.
+    [Fact]
+    public async Task TheScreensRulingLiftedByAllowProtectedIsAPersonsLift()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, stage: "Ready", labels: [Labels.Ruling, Labels.Screened, Labels.AllowProtected]);
+
+        await Run(new Fixture().Story(7, "Ready", "ruling,screened,allow-protected"), board);
+
+        Assert.DoesNotContain(Labels.Ruling, board.Cards[7].Labels);
+        Assert.Empty(board.Cards[7].Comments);
+        Assert.NotNull(await board.LastLift(7, new Markers("reviewer"), "harness"));
+    }
+
+    // A keeper that takes a hold off by the harness's rules says so first, and it is nobody's lift.
+    [Fact]
+    public async Task AKeepersLiftOfAHoldIsAnnouncedAndIsNoHands()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, stage: "Ready", labels: [Labels.Stalled]);
+
+        await BoardChores.Do(board, [new Chore(ChoreKind.Unlock, 7, Labels.Stalled, "keeper: Executed")], new Dictionary<int, string> { [7] = "Ready" },
+            (_, _) => Task.FromResult<string?>(null), new HarnessTexts(), new Lines(), CancellationToken.None);
+
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[7].Labels);
+        Assert.Contains(Markers.Lifting(Labels.Stalled), Assert.Single(board.Cards[7].Comments).Body);
+        Assert.Null(await board.LastLift(7, new Markers("reviewer"), "harness"));
     }
 }

@@ -81,6 +81,30 @@ public class BothFormatsTests
         }
     }
 
+    [Theory]
+    [InlineData("es-AR")]
+    [InlineData("en-US")]
+    [InlineData("es-ES")]
+    public async Task A_moment_reads_the_same_date_and_time_in_both_files(string name)
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo(name);
+        var at = new DateTime(2026, 3, 5, 14, 30, 0);
+
+        var csv = Encoding.UTF8.GetString(await Books.Write(new CsvExportWriter(), Books.Moments(at), culture));
+
+        using var stream = new MemoryStream(await Books.Write(new ExcelExportWriter(), Books.Moments(at), culture));
+        using var workbook = new XLWorkbook(stream);
+        var cell = workbook.Worksheet(1).Cell(2, 1);
+
+        // The cell as a spreadsheet renders it: its value under its pattern, AM/PM read back as
+        // the reader's designator, which is what Excel shows in the reader's language.
+        var shown = cell.Value.GetDateTime().ToString(cell.Style.NumberFormat.Format.Replace("AM/PM", "tt", StringComparison.Ordinal), culture);
+
+        Assert.Equal(csv.TrimEnd('\r', '\n').Split('\n')[1].TrimEnd('\r'), shown);
+        Assert.Contains("5", shown, StringComparison.Ordinal);
+        Assert.Contains(":30", shown, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_row_shorter_than_the_columns_leaves_the_rest_empty()
     {

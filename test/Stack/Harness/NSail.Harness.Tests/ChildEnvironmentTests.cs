@@ -337,11 +337,54 @@ public class ChildEnvironmentTests
 
             using var services = new ServiceCollection().AddGitHub(configuration).BuildServiceProvider();
 
-            Assert.Equal("GH_TOKEN", services.GetRequiredService<GitHubClient>().Token?.Source);
+            var client = services.GetRequiredService<GitHubClient>();
+            Assert.Equal("GH_TOKEN", client.Token?.Source);
+            // Its uploads have a client of their own, with the same sign-in and a file's time.
+            Assert.Equal(GitHubClient.UploadTimeout, client.Uploads!.Timeout);
+            Assert.Equal("Bearer harness-token", client.Uploads.DefaultRequestHeaders.Authorization?.ToString());
         }
         finally
         {
             Shell.GitEnvironment = before;
+        }
+    }
+
+    [Fact]
+    public async Task TheHarnessClientSendsARefusedCallAgainWithTheTokenItsFileHoldsNow()
+    {
+        var file = Path.GetTempFileName();
+        var before = Shell.GitEnvironment;
+        try
+        {
+            await File.WriteAllTextAsync(file, "old");
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["GitHub:TokenFile"] = file }).Build();
+            var hub = new RotatedToken(file);
+            var collection = new ServiceCollection().AddGitHub(configuration);
+            collection.ConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(o => o.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = hub));
+            using var services = collection.BuildServiceProvider();
+
+            await services.GetRequiredService<GitHubClient>().Get("x");
+
+            Assert.Equal(["Bearer old", "Bearer new"], hub.Sent);
+        }
+        finally
+        {
+            Shell.GitEnvironment = before;
+            File.Delete(file);
+        }
+    }
+
+    // A GitHub that refuses the first token and finds the file holding the next.
+    sealed class RotatedToken(string file) : HttpMessageHandler
+    {
+        public List<string?> Sent { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Sent.Add(request.Headers.Authorization?.ToString());
+            if (Sent[^1] == "Bearer new") return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") };
+            await File.WriteAllTextAsync(file, "new", ct);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized) { Content = new StringContent(RecordedAnswers.BadCredentials) };
         }
     }
 

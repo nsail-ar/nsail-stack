@@ -12,7 +12,7 @@ namespace NSail.Harness.Api;
 
 // The harness's API: what it shows of itself and the switches a hand flips.
 [Injectable]
-public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, JobHistory history, JobStats stats, BuildLeases leases, LoadSamples load, Agents.IAgent agent, Repositories.RepositorySet repos, Lanes.IPressure pressure, Jobs.JobContext ctx) :
+public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, JobHistory history, JobStats stats, BuildLeases leases, LoadSamples load, Agents.IAgent agent, Repositories.RepositorySet repos, Lanes.IPressure pressure, Jobs.JobContext ctx, OpsSettings settings) :
     IHandler<GetStatus, HarnessStatus>,
     IHandler<ListJobs, JobsView>,
     IHandler<GetStats, HarnessStatsView>,
@@ -21,35 +21,38 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
     IHandler<RestartHarness>,
     IHandler<WakeHarness>,
     IHandler<TakeNewStories>,
+    IHandler<SetSetting, SettingInForce>,
     IHandler<RunJob, string>,
     IHandler<StopJob>,
     IHandler<AcquireBuildLease, Guid>,
     IHandler<ReleaseBuildLease>,
     IHandler<GetAffected, AffectedWork>
 {
+    // When a hand's act is made.
+    internal Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.UtcNow;
+
     public Task<HarnessStatus> Handle(GetStatus message, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(new HarnessStatus
         {
             Repository = options.DefaultRepository.Name,
             Machine = options.Machine,
-            Version = VersionOf(typeof(HarnessLoop).Assembly),
-            HostVersion = Assembly.GetEntryAssembly() is { } host ? VersionOf(host) : null,
+            Version = HarnessVersion.Current,
+            HostVersion = Assembly.GetEntryAssembly() is { } host ? HarnessVersion.Of(host) : null,
             Paused = loop.Paused,
+            PausedBy = loop.PausedBy,
+            RestartsBy = loop.RestartsBy,
             AgentsOffUntil = loop.AgentsOffUntil,
             Readings = Read(),
             TakeNew = loop.TakeNew,
             Browsers = loop.Browsers.Slots,
             BrowsersFailing = loop.Browsers.MachineFailure,
+            LabelsFailing = loop.LabelsFailing,
             AndonStillSince = loop.AndonStillSince,
+            AndonsStill = loop.AndonsStill,
             Running = [.. loop.Running],
             Last = loop.Last,
         });
-    }
-
-    static string? VersionOf(Assembly assembly)
-    {
-        return assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
     }
 
     MachineReadings Read()
@@ -111,8 +114,30 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     public Task Handle(TakeNewStories message, CancellationToken cancellationToken = default)
     {
-        loop.TakeNew = message.Take;
+        loop.SetTakeNew(message.Take, Now());
         return Task.CompletedTask;
+    }
+
+    public Task<SettingInForce> Handle(SetSetting message, CancellationToken cancellationToken = default)
+    {
+        var by = string.IsNullOrWhiteSpace(message.By) ? "a hand" : OpsSettings.Said(message.By.Trim(), 100);
+        var asked = message.Value ?? default;
+        try
+        {
+            // The switch has one truth, the loop's: POST take-new's.
+            if (message.Path == nameof(HarnessOptions.TakeNew))
+            {
+                loop.SetTakeNew(settings.ReadTakeNew(asked), Now(), by);
+                return Task.FromResult(new SettingInForce(message.Path, OpsSettings.Element(loop.TakeNew)));
+            }
+            var value = settings.Set(message.Path, asked, by, Now());
+            loop.Reconfigure();
+            return Task.FromResult(new SettingInForce(message.Path, value));
+        }
+        catch (SettingRefused e)
+        {
+            throw (BusinessException)BusinessProblem.RuleViolation("harness.setting.refused", e.Message);
+        }
     }
 
     public async Task<string> Handle(RunJob message, CancellationToken cancellationToken = default)
@@ -142,7 +167,7 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     public Task Handle(StopJob message, CancellationToken cancellationToken = default)
     {
-        if (!loop.Stop(message.Id)) throw (BusinessException)BusinessProblem.NotFound("RunningJob", message.Id);
+        if (!loop.Stop(message.Id, string.IsNullOrWhiteSpace(message.By) ? "a hand" : message.By, string.IsNullOrWhiteSpace(message.Why) ? null : message.Why)) throw (BusinessException)BusinessProblem.NotFound("RunningJob", message.Id);
         return Task.CompletedTask;
     }
 
@@ -159,7 +184,9 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
 
     // The checkout is the slot the harness gave the running job that holder names, in the repository
     // named: the caller names, and the harness alone decides where that is. A base that cannot be read
-    // proves nothing narrower, so the whole solution builds.
+    // proves nothing narrower, so the whole solution builds. A repository that gives a PR's selected run
+    // its minutes is answered with what that run would run of each browser suite too, by the records a
+    // PR's gate selects by.
     public async Task<AffectedWork> Handle(GetAffected message, CancellationToken cancellationToken = default)
     {
         var jobs = loop.Running.Where(j => Jobs.JobContext.HolderOf(j.Item) == message.Holder).ToList();
@@ -172,7 +199,19 @@ public sealed class HarnessHandler(HarnessLoop loop, HarnessOptions options, Job
         var workspace = ctx.WorkspaceOf(repo);
         var dir = workspace.SlotPath(jobs[0].Slot);
         if (!Directory.Exists(dir)) throw (BusinessException)BusinessProblem.InvalidState($"slot {jobs[0].Slot} holds no checkout of {repo.Name}");
-        return await builder.Work(dir, await MergeBase(workspace, dir), cancellationToken);
+        var mergeBase = await MergeBase(workspace, dir);
+        return await builder.Work(dir, mergeBase, cancellationToken, await Suites(repo, workspace, dir, cancellationToken));
+    }
+
+    // Each suite's newest record, the fleet's or this disk's (this disk's alone when the fleet's do not
+    // read), as a PR's gate reads them (GateJob.Readable); no environment, since nothing runs. Null when
+    // the repository's Build gives a selected run no minutes.
+    async Task<Builds.GateSuites?> Suites(Repositories.IRepository repo, Lanes.Workspace workspace, string dir, CancellationToken ct)
+    {
+        if (ctx.Repos.OptionsOf(repo).Build is not { GateMinutes: > 0 }) return null;
+        var (fleet, _) = await Builds.FleetRecords.Read(dir, workspace.Url, workspace.Guard, ct);
+        var records = Jobs.GateJob.Readable(options, Builds.SuiteRecords.Load(options.WorkRoot, repo.Name), fleet);
+        return new Builds.GateSuites(records.FirstOrDefault(r => r.Suite is null), [.. records.Where(r => r.Suite is not null).Select(r => new Builds.GateSuite(r, new Dictionary<string, string>()))]);
     }
 
     static async Task<string> MergeBase(Lanes.Workspace workspace, string dir)

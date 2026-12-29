@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Builds;
 using NSail.Harness.Jobs;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
@@ -11,11 +12,19 @@ namespace NSail.Harness.Workers;
 // The order of the work, as the workers say it. One pass:
 //   1. the board keepers (UpdateBoard): every story their filter matches gets their actions;
 //   2. the workers over stories, by Priority, over the `bug` stories only;
-//   3. the workers that run on their own (a release, main's verification, a QA drain), by Priority;
-//   4. the workers over stories, by Priority, over the p1 stories (and a red main's or suite's);
+//   3. the workers that run on their own (a release, main's verification, a QA drain), by Priority,
+//      a release's rehearsals after every cut and before main's gate;
+//   4. the workers over stories, by Priority, over the p1 stories (and a red main's);
 //   5. the same workers over every other story.
-// At the WIP limit no new story starts but a `bug`, a red main's or suite's (their fix is finishing
-// work) and, while an andon is lit, the release's own.
+// At the WIP limit no new story starts but a `bug`, a red main's (its fix is finishing work) and, while
+// an andon is lit, the release's own.
+// A suite's red story is no worker's over stories: its product's release job takes it from its analysis
+// to its cut in one turn (ReleaseJob.Mend).
+// A release issue (ReleaseIssues) is no story: no keeper moves it and no worker takes it but its analysis,
+// in Analyze; armed, with its scope resolved, it is its product's release worker's, after that product's
+// open red and before its day's cut. Published, it waits where stories are walked, no worker's, until the
+// keeper that closes an epic whose children are all closed (Filter.EpicDone) closes it: for one that wears
+// a milestone, once its tag's walk stamped it and no open issue wears that milestone (ReleaseIssues.Walked).
 // A lit andon plans the release's work and nothing else, until it has stood with none of it to start
 // or running for long enough (`open`): then the line runs behind it, the release's work still first.
 // Inside a worker, stories go by the configured Order (epic progress, then age). A story gets one
@@ -28,40 +37,53 @@ public static class WorkerPlanner
     // What a read says of itself when its head was already read clean and only its merge waited.
     public const string Lands = "approved, nothing holds its merge";
 
-    // What a check says of itself when a cut asked for it.
-    public const string AwaitedCheck = "a red fix's cut waits for it";
-
     public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, bool>? may = null)
     {
         may ??= _ => true;
         var chores = new List<Chore>();
         var notes = new List<string>();
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
-        // A failed cut holds nothing: the release's own work goes first below, and its fix is built on
-        // the release branch (DevJob), so the default branch never waits for it.
-        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options);
+        // A failed cut holds nothing: the release's own work goes first below, and the default branch never
+        // waits for it.
+        var andon = ReleaseAndon.Read(issues, board.ShippedFixes, workers, options, board.RedsLit, board.RedsAwaited);
         var release = ReleaseAndon.Stories(issues, andon, options);
         foreach (var a in andon)
         {
             notes.Add($"release andon ({a.Product}): its work goes first until its cut ships — waits for {a.Waits}");
+            if (a is { AwaitsPr: { } own, RevertsAt: { } reverts } && reverts <= board.ReadAt) notes.Add($"#{a.Story}: past its two hours, its own {own} is open and not red — it is proved before any culprit is reverted");
         }
         var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;
         var prsByStory = board.Prs.GroupBy(p => p.Story).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Number).ToList());
+        var released = Released(board, issues, workers, options);
 
         foreach (var keeper in workers.Where(w => w.Kind is null && may(w)))
         {
             // A story a job works is that job's to move.
-            foreach (var i in issues.Where(i => !Busy(i, flight, options) && !Settling(keeper, i, board, options) && keeper.Takes(i, null, null, lookup)))
+            foreach (var i in issues.Where(i => Keeps(keeper, i, board, options) && !Busy(i, flight, options) && !(SuiteRed(i, options) && board.LockHolders.ContainsKey(i.Number)) && !Settling(keeper, i, board, options)
+                && keeper.Takes(ReleaseIssues.Is(i, options.ReleaseLabel) ? released.Walked(i) : i, null, null, lookup)))
             {
                 chores.AddRange(ChoresOf(keeper, Executed, i).Select(c => c with { NoPr = keeper.Filter.Pr == "none" }));
+                // Said after the keeper's own chores: once closed, the issue is in no later read.
+                if (ReleaseIssues.Is(i, options.ReleaseLabel)) chores.Add(new Chore(ChoreKind.Comment, i.Number, options.ReleaseWalked, $"{keeper.Name}: {Executed}"));
             }
         }
 
         // A stalled story the analyst cannot take from where it stands is a hand's to move.
-        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && !i.Has(Labels.Ruling) && i.Stage is not (Stages.Ready or Stages.InProgress or Stages.Review or Stages.Analyze)))
+        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && !i.Has(Labels.Ruling) && !Stages.Stalls(i.Stage)))
         {
             notes.Add($"#{i.Number}: stalled in {i.Stage}, not Analyze — a hand moves it");
+        }
+
+        // One held for a hand waits where it stands, and no analysis starts for it.
+        var handHeld = issues.Where(i => i.Has(Labels.Stalled) && Stages.Stalls(i.Stage) && board.HandHeld.Contains(i.Number)).Select(i => i.Number).ToHashSet();
+        notes.AddRange(handHeld.Select(n => $"#{n}: held for a hand, until one lifts `{Labels.Stalled}`"));
+
+        // A PR of the crew that names no story is no worker's: said with its age and what would link it.
+        foreach (var pr in board.Unlinked)
+        {
+            var age = pr.OpenedAt is { } opened ? $", open for {Age(board.ReadAt - opened)}" : "";
+            notes.Add($"{(pr.Repo == board.Repo ? "" : pr.Repo.Split('/')[^1] + " ")}PR #{pr.Number} names no story{age} — {options.Links} links it");
         }
 
         // Another repository's review is its CI's to start; one that never came is said, not repaired.
@@ -83,7 +105,7 @@ public static class WorkerPlanner
 
         var items = new List<WorkItem>();
         var taken = new HashSet<int>();
-        var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
+        var wip = prsByStory.Keys.Where(n => issues.FirstOrDefault(i => i.Number == n) is { } i && !ReleaseIssues.Is(i, options.ReleaseLabel) && Planner.HoldOf(i, options) is not (Labels.Ruling or Labels.Blocked or Labels.Hand or Labels.Stalled or Labels.Unwalkable))
             .Union(flight.DevStories).Distinct().Count();
         var full = options.WipLimit > 0 && wip >= options.WipLimit;
         var limit = full ? notes.Count : -1;
@@ -92,7 +114,7 @@ public static class WorkerPlanner
 
         // A red-main story whose fix merged waits for main's gate to judge a head that holds it: only
         // Develop waits, everything else goes on.
-        foreach (var n in board.UnjudgedFixes)
+        foreach (var n in board.UnjudgedFixes.Where(n => !handHeld.Contains(n)))
         {
             notes.Add($"#{n}: its fix merged and no gate of main has judged a head that holds it — Develop waits");
         }
@@ -105,74 +127,106 @@ public static class WorkerPlanner
         // hold it. A bug goes next: the workers on their own (a release, main's gate) wait behind it,
         // and the WIP limit does not hold it.
         Sweep(i => i.Has(Labels.Bug), bug: true);
-        foreach (var w in workers.Where(w => w.Kind is not null && !w.OverStories && may(w)))
-        {
-            items.AddRange(OnItsOwn(w, board, issues, options).Select(item => andon.Count > 0 && Owned(item) ? item with { Tier = ReleaseAndon.Tier } : item));
-        }
-        // A pin's PR and a release branch's merge-back are the first gate worker's, on their own: its job
-        // lands one or sends its red on.
+        notes.AddRange(board.RehearsalNotes);
+        notes.AddRange(board.ReleaseNotes);
+        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds);
+        notes.AddRange(askedNotes);
+        items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
+            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked))
+            .Select(item => andon.Count > 0 && ReleaseAndon.Owns(item, andon) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
+        // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
         if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
         {
-            items.AddRange(Bumps(gate, board, release, notes));
-            items.AddRange(MergeBacks(gate, board));
+            items.AddRange(Bumps(gate, board, release, options, notes));
         }
-        // A red main's or red suite's story is swept with the p1 ones, whatever its labels, and the WIP
-        // limit does not hold it; the limit's note names the first story it holds.
+        // A red main's story is swept with the p1 ones, whatever its labels, and the WIP limit does not hold it; the limit's note names the first story it holds.
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
         Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false);
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
         var stuck = Stuck(issues, prsByStory, taken, workers, board, options, lookup);
         notes.AddRange(stuck.Select(s => s.Note));
-        return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck };
-
-        // The release's own: a lit product's cut or walk, main's gate, and the check a red fix's cut waits for.
-        bool Owned(WorkItem item)
-        {
-            return ReleaseAndon.Owns(item, andon) || item is { Kind: WorkKind.Release, Workflow: { } key } && board.AwaitedChecks.Contains(key);
-        }
+        notes.AddRange(Waiting(issues, board, notes, options));
+        return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck, HeldPins = HeldPins(board, issues) };
 
         void Sweep(Func<Issue, bool> which, bool bug)
         {
             foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w)))
             {
                 var holding = w.TakesNew && full && !bug;
-                var stories = Ordered(issues.Where(which), w, options);
+                var stories = Ordered(issues.Where(which), w, options, released);
                 // Lanes in different parts of the tree conflict less: a new story in an area no lane
                 // builds goes first.
                 if (w.TakesNew) stories = stories.Where(i => !sea.Any(i.Has)).Concat(stories.Where(i => sea.Any(i.Has))).ToList();
                 foreach (var i in stories)
                 {
-                    if (taken.Contains(i.Number) || Busy(i, flight, options)) continue;
+                    if (taken.Contains(i.Number) || Busy(i, flight, options) || SuiteRed(i, options)) continue;
+                    // A release issue is its product's release job's: only its analysis takes it, whatever hangs from it.
+                    var asks = ReleaseIssues.Is(i, options.ReleaseLabel);
+                    if (asks && !(w.Kind == WorkKind.Analyze && i.Stage == Stages.Analyze)) continue;
                     // A lock held is a job, whatever it wears: a gate puts no label on its story, and a
                     // pick the lock then refuses would spend the turn another story could take.
                     if (board.LockHolders.ContainsKey(i.Number)) continue;
                     var owned = andon.Count > 0 && release.Contains(i.Number);
                     if (w.Kind == WorkKind.Dev && board.UnjudgedFixes.Contains(i.Number)) continue;
+                    if (w.Kind == WorkKind.Analyze && (handHeld.Contains(i.Number) || Labels.NotAnalyzed.Any(i.Has))) continue;
                     var (pr, state) = Deciding(i, w, prsByStory.GetValueOrDefault(i.Number), board, options, lookup);
-                    if (!w.Takes(i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
-                    if (holding && !owned && !Red(i, options))
+                    if (!w.Takes(asks ? i with { SubIssues = 0 } : i, w.Filter.Pr == "open" ? pr : null, state, lookup)) continue;
+                    // An ancestor's blocker holds a story's start: never its analysis, a round on its open PR,
+                    // a bug's fix or the andon's own work.
+                    if (w.TakesNew && !bug && !owned && released.Blocked(i) is { } blocked)
+                    {
+                        if (!notes.Contains(blocked)) notes.Add(blocked);
+                        continue;
+                    }
+                    if (holding && !owned && !Red(i, options) && !asks)
                     {
                         next ??= i.Number;
                         continue;
                     }
                     taken.Add(i.Number);
                     chores.AddRange(ChoresOf(w, "Starting", i));
-                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options);
+                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.ReleaseOf(i) is not null);
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
                 }
             }
         }
     }
 
+    // An open PR whose story no gate or review takes: it stands in another column, is closed or off the
+    // board, or wears a hold a person owns. Said once per story, unless another note already names the story.
+    static List<string> Waiting(IReadOnlyList<Issue> issues, BoardSnapshot board, IReadOnlyList<string> notes, PlannerOptions options)
+    {
+        var lines = new List<string>();
+        foreach (var story in board.Prs.GroupBy(p => p.Story))
+        {
+            if (notes.Any(n => n.StartsWith($"#{story.Key}:", StringComparison.Ordinal))) continue;
+            var prs = string.Join(", ", story.OrderBy(p => p.Number).Select(p => $"{(p.Repo == board.Repo ? "" : p.Repo.Split('/')[^1] + " ")}PR #{p.Number}"));
+            var i = issues.FirstOrDefault(i => i.Number == story.Key);
+            var why = i is null ? "its story is closed or not on the board"
+                : SuiteRed(i, options) ? null : Labels.Held.Where(i.Has).ToList() is { Count: > 0 } holds ? $"its story wears {string.Join(", ", holds.Select(h => $"`{h}`"))}"
+                : !Stages.Judged(i.Stage) ? $"its story stands in {i.Stage}, which no gate or review takes"
+                : null;
+            if (why is not null) lines.Add($"#{story.Key}: {prs} waits — {why}");
+        }
+        return lines;
+    }
+
+    static string Age(TimeSpan age)
+    {
+        return age.TotalDays >= 1 ? $"{(int)age.TotalDays} days" : age.TotalHours >= 1 ? $"{(int)age.TotalHours} hours" : $"{Math.Max(0, (int)age.TotalMinutes)} min";
+    }
+
     // A story being built whose open PR stands red or in conflict is a round's: one that nothing holds
     // (no hold, no lock, no job here or on another machine) and that no worker takes, untouched past
     // StaleLock, waits for nobody. One a worker whose conditions do not hold this pass would take waits
     // for them. A head red only where main's CI is red reads as pending: its own note says it.
+    // Where the round is another machine's to run, that machine judges it: this one says nothing is stuck.
     static List<StuckStory> Stuck(IReadOnlyList<Issue> issues, Dictionary<int, List<StoryPr>> prsByStory, HashSet<int> taken, IReadOnlyList<Worker> workers, BoardSnapshot board, PlannerOptions options, StoryLookup lookup)
     {
+        if (options.RoundsElsewhere) return [];
         var over = workers.Where(w => w.Kind is not null && w.OverStories).ToList();
         var stuck = new List<StuckStory>();
-        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && !taken.Contains(i.Number)))
+        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && !taken.Contains(i.Number) && !SuiteRed(i, options)))
         {
             if (Planner.HoldOf(i, options) is not null || Busy(i, board.Flight, options) || board.LockHolders.ContainsKey(i.Number) || board.UnjudgedFixes.Contains(i.Number)) continue;
             if (i.TouchedAt is not { } at || board.ReadAt - at <= options.StaleLock) continue;
@@ -192,23 +246,29 @@ public static class WorkerPlanner
         return stuck;
     }
 
-    // A red main's or red suite's story first, whatever the worker; then oldest first, and a worker
-    // that starts new stories takes those of the epics closest to done first.
-    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options)
+    // A red main's or red suite's story first, whatever the worker; then oldest first, and a worker that starts new stories takes those of the
+    // epics closest to done first. A release's stories go with the epics' from its first one, before any of theirs is done.
+    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options, ReleaseIssues released)
     {
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
         return w.TakesNew
-            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, 0)).ThenBy(i => i.Number).ToList()
+            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.ReleaseOf(i) is null ? 0 : double.Epsilon)).ThenBy(i => i.Number).ToList()
             : red.ThenBy(i => i.Number).ToList();
     }
 
     static bool Red(Issue i, PlannerOptions options)
     {
-        return i.Title.StartsWith(options.SuiteRedPrefix, StringComparison.Ordinal) || FixesMain(i, options);
+        return SuiteRed(i, options) || FixesMain(i, options);
+    }
+
+    // A suite's red story: its product's release job's alone, whatever its stage.
+    static bool SuiteRed(Issue i, PlannerOptions options)
+    {
+        return i.Title.StartsWith(options.SuiteRedPrefix, StringComparison.Ordinal);
     }
 
     // The red-main story: its PR is the one that moves main, so main's red is never a wait of its own.
-    // A story no hold keeps from landing and a gate takes: its queued head holds a place in the merge queue.
+    // A story no hold keeps from landing and a gate takes: its approved head holds a place in the merge queue.
     static Func<int, bool> Free(BoardSnapshot board, PlannerOptions options)
     {
         return story => board.Issues.FirstOrDefault(i => i.Number == story) is { } i && Stages.Judged(i.Stage) && Planner.HoldOf(i, options) is null;
@@ -285,39 +345,93 @@ public static class WorkerPlanner
                 case CiState.Conflict: return "conflict";
             }
         }
-        // A clean read that waits for a hand's merge is no round's and no reviewer's.
-        if (pr.Word == "approved") return "approved";
+        // A clean read that waits for a hand's merge, or for its green's selected run, is no round's and no reviewer's.
+        if (pr.Word == "approved") return pr.Selecting ? "pending" : "approved";
         if (pr.Word is not null) return "read";
         // A green head in an ungated repository is read by that repository's own review, which its CI
         // starts; one unread past UnreadElsewhere is a plan's note.
         return home || gated ? "unread" : "elsewhere";
     }
 
-    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options)
+    // The release issues and the milestones of this pass's read (ReleaseIssues), for the plan and for the
+    // keeper of their pairs (ReleasePairs).
+    internal static ReleaseIssues Released(BoardSnapshot board, IReadOnlyList<Issue> issues, IReadOnlyList<Worker> workers, PlannerOptions options)
+    {
+        var prefixes = new Dictionary<string, string>(options.ReleasePrefixes, StringComparer.OrdinalIgnoreCase);
+        foreach (var (product, prefix) in ReleaseIssues.PrefixesOf(workers.Where(w => w.Kind == WorkKind.Release).Select(w => w.Options))) prefixes.TryAdd(product, prefix);
+        return new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options))
+        {
+            Newest = NewestReleases(board, prefixes),
+            Above = board.Above,
+            Worn = board.WornAbove,
+            Published = board.PublishedReleases,
+            Cut = options.ReleaseProducts,
+            Prefixes = prefixes,
+            Milestones = board.Milestones,
+            Stamped = board.StampedReleases,
+            Tags = board.StampedTags,
+            StampedIn = board.StampedMilestones,
+            Dispatched = board.Dispatched,
+            Unsettled = board.UnsettledReleases,
+            Now = board.ReadAt,
+        };
+    }
+
+    // Each product's newest published version: among the releases the read holds, else the one the read
+    // asked for by the product's prefix (SnapshotReader.ReadNewest).
+    static Dictionary<string, string> NewestReleases(BoardSnapshot board, IReadOnlyDictionary<string, string> prefixes)
+    {
+        var newest = new Dictionary<string, string>(board.NewestVersions, StringComparer.OrdinalIgnoreCase);
+        foreach (var (product, tags) in prefixes)
+        {
+            var prefix = $"{tags}v";
+            var versions = board.Published.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).Select(r => ReleaseVersion.Read(r.Tag[prefix.Length..])).OfType<string>().ToList();
+            if (versions.Count > 0) newest[product] = versions.Aggregate((a, b) => ReleaseVersion.Compare(a, b) >= 0 ? a : b);
+        }
+        return newest;
+    }
+
+    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked)
     {
         var flight = board.Flight;
         switch (w.Kind)
         {
-            // A worker's product: its newest release to walk, its red fix merged (a cut now), the check
-            // a red fix's cut waits for, or its day's cut due. The walk moves only the board, so it
-            // goes while a cut runs.
+            // A worker's product: its newest release to walk, its open red (from wherever it stands to its
+            // cut), the release an armed issue asks for, its day's cut due, or its rehearsal due. The walk
+            // moves only the board, so it goes while a cut runs.
             case WorkKind.Release when w.Options.ReleaseKey is { } wf:
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
                     yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{tag} published", wf, Worker: w.Name, ProductName: product, Tag: tag);
                 }
                 if (flight.ReleaseWorkflows.Contains(wf)) break;
-                if (board.Releases.FirstOrDefault(r => r.Workflow == wf) is { } fix)
+                var fix = board.Releases.FirstOrDefault(r => r.Workflow == wf);
+                // Its start would be refused for the lock, whoever holds it.
+                if (fix is not null && board.LockHolders.TryGetValue(fix.Story, out var holder))
                 {
-                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    notes.Add($"#{fix.Story}: {holder.Machine} holds its lock — no release job takes it until it is released");
+                    fix = null;
                 }
-                else if (board.AwaitedChecks.Contains(wf))
+                if (fix is not null)
                 {
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", AwaitedCheck, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, fix.Story, null, "release", fix.Sha is null ? $"the red #{fix.Story} goes on" : $"the red fix #{fix.Story} merged", wf, fix.Sha, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
+                }
+                else if (asked.TryGetValue(wf, out var issue))
+                {
+                    if (board.LockHolders.TryGetValue(issue.Number, out var other))
+                    {
+                        notes.Add($"#{issue.Number}: {other.Machine} holds its lock — no release job takes it until it is released");
+                        break;
+                    }
+                    yield return new WorkItem(WorkKind.Release, issue.Number, null, "release", ReleaseJob.AskedBy(issue.Number), wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 else if (board.DueReleases.Contains(wf))
                 {
-                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Integration);
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.DaysCut, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
+                }
+                else if (board.DueRehearsals.Contains(wf))
+                {
+                    yield return new WorkItem(WorkKind.Release, null, null, "release", ReleaseJob.Rehearsal, wf, Worker: w.Name, ProductName: w.Options.Product, Browserless: w.Options.Browserless);
                 }
                 break;
             case WorkKind.Watch when board.DueWatches.Contains(w.Name):
@@ -333,45 +447,73 @@ public static class WorkerPlanner
         }
     }
 
-    // Every open pin PR no job here works, but one red only where main is red: it waits for main to move;
-    // and one outside its window (PinOptions.Lands), unless it carries a failed release's fix.
-    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, List<string> notes)
+    // The work on its own in its turn: the rehearsals after the release cuts and before main's gate,
+    // whatever the workers' Priority puts between them; with neither planned, where Priority puts them.
+    internal static IReadOnlyList<WorkItem> InTurn(IReadOnlyList<WorkItem> own)
     {
+        var rehearsals = own.Where(IsRehearsal).ToList();
+        var rest = own.Where(i => !IsRehearsal(i)).ToList();
+        var afterCuts = rest.FindLastIndex(i => i.Kind == WorkKind.Release) + 1;
+        var main = rest.FindIndex(i => i.Kind == WorkKind.Main);
+        if (afterCuts == 0 && main < 0) return own;
+        rest.InsertRange(main < afterCuts ? afterCuts : main, rehearsals);
+        return rest;
+    }
+
+    static bool IsRehearsal(WorkItem item)
+    {
+        return item is { Kind: WorkKind.Release, Why: ReleaseJob.Rehearsal };
+    }
+
+    // Every open pin PR no job here works, but one red only where main is red: it waits for main to move;
+    // one outside its window (PinOptions.Lands), unless it carries a failed release's fix; and one with no
+    // verdict at its head, a green that ran less included (PinBumps.Standing), on a machine that cannot run every browser suite of the fleet (PinSuites).
+    static IEnumerable<WorkItem> Bumps(Worker w, BoardSnapshot board, IReadOnlySet<int> release, PlannerOptions options, List<string> notes)
+    {
+        // A worker's Command gates the default repository by itself and runs no browser suite.
+        var lacks = w.Options.Command is null ? options.PinSuitesLacked : options.PinSuites;
         foreach (var b in board.Bumps)
         {
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
+            if (b.Gate == CiState.Red && b.Held is { } held && !b.Conflict)
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its red tests: #{held}");
+                continue;
+            }
             if (b.Waits && !(b.Story is { } s && release.Contains(s)))
             {
                 notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for its window");
                 continue;
             }
+            if (b.Gate is null && !b.Conflict && lacks.Count > 0)
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits for a machine that runs {PinSuites.Owned(options.PinSuites)}; this one lacks {PinSuites.Lacked(lacks, options.PinSuites.Count)}");
+                continue;
+            }
             var why = b.Conflict ? "does not merge with main" : b.Gate switch
             {
                 CiState.Green => "green: lands",
-                CiState.Red => "red: to the story that owns the adaptation",
+                CiState.Red => "red: its tests to the story built on its branch, else to the story that owns the adaptation",
                 _ => "no gate at this head",
             };
-            yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"pin to {b.Version}, {why}", Worker: w.Name);
+            yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"pin to {b.Version}, {why}", Worker: w.Name, Suites: b.Gate is null && !b.Conflict && w.Options.Command is null);
         }
     }
 
-    // Every open merge-back no job here works, but one red only where main is red: it waits for main to move.
-    static IEnumerable<WorkItem> MergeBacks(Worker w, BoardSnapshot board)
+    // The pin PRs that wait open on a red of their tests, with the stories they wait on.
+    internal static IReadOnlyList<HeldPin> HeldPins(BoardSnapshot board, IReadOnlyList<Issue> issues)
     {
-        foreach (var b in board.MergeBacks)
+        var held = new List<HeldPin>();
+        foreach (var b in board.Bumps)
         {
-            if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
-            var why = b.Conflict ? "does not merge with main" : b.Gate switch
-            {
-                CiState.Green => "green: lands",
-                CiState.Red => "red: to a story that carries it",
-                _ => "no gate at this head",
-            };
-            yield return new WorkItem(WorkKind.Gate, null, b.Number, "gate", $"merge-back of {b.Branch}, {why}", Worker: w.Name);
+            if (b.Gate != CiState.Red || b.Held is not { } story || b.HeldSince is not { } since) continue;
+            var blockers = issues.FirstOrDefault(i => i.Number == story)?.OpenBlockers ?? [];
+            held.Add(new HeldPin(b.Number, b.Version, since, [story, .. blockers]));
         }
+        return held;
     }
 
-    static WorkItem ItemOf(Worker w, Issue i, StoryPr? pr, string? state, BoardSnapshot board, PlannerOptions options)
+    static WorkItem ItemOf(Worker w, Issue i, StoryPr? pr, string? state, BoardSnapshot board, PlannerOptions options, bool released = false)
     {
         var red = Red(i, options);
         var bug = i.Has(Labels.Bug);
@@ -400,7 +542,7 @@ public static class WorkerPlanner
             var stalled = i.Has(Labels.Stalled);
             return new WorkItem(WorkKind.Analyze, i.Number, null, bug ? "bug" : stalled ? "stalled" : "analyze", stalled ? "stalled" : "analyze", Worker: w.Name);
         }
-        var tier = bug ? "bug" : red ? "red" : i.Has(Labels.P1) ? "p1" : i.ParentPercent > 0 ? "epic" : "rest";
+        var tier = bug ? "bug" : red ? "red" : i.Has(Labels.P1) ? "p1" : i.ParentPercent > 0 || released ? "epic" : "rest";
         return new WorkItem(w.Kind!.Value, i.Number, null, tier, tier, Worker: w.Name);
     }
 
@@ -417,6 +559,13 @@ public static class WorkerPlanner
     }
 
     // A worker's actions on a story, as chores the loop applies: what is already so is left out.
+    // A release issue is no keeper's but, once it published, the one's that closes an epic whose children
+    // are all closed: an unpublished one closes by its cut alone.
+    static bool Keeps(Worker keeper, Issue i, BoardSnapshot board, PlannerOptions options)
+    {
+        return !ReleaseIssues.Is(i, options.ReleaseLabel) || keeper.Filter.EpicDone == true && board.PublishedReleases.Contains(i.Number);
+    }
+
     static IEnumerable<Chore> ChoresOf(Worker w, string evt, Issue i)
     {
         if (!w.On.TryGetValue(evt, out var actions)) yield break;

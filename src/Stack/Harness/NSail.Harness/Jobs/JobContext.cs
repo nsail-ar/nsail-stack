@@ -59,23 +59,203 @@ public sealed class JobContext(
     // The machine's pressure as the kernel reports it, read where a decision needs it.
     public IPressure Pressure { get; init; } = new ProcPressure();
 
+    // How often a pin's whole run asks whether its PR was closed unmerged.
+    public TimeSpan PinWatch { get; init; } = TimeSpan.FromMinutes(1);
+
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = (span, ct) => Task.Delay(span, ct);
+
     // The stories' locks, read where a job asks whether its story is still its own.
     public IStoryLock? Locks { get; init; }
 
+    // The read doors an Analyze seat asks through (Api.ReadDoors): the host's own, so the API's gate
+    // finds the door a job opened.
+    public Api.ReadDoors Doors { get; init; } = new();
+
+    // What runs an analyst's reruns, unlocks and cuts: the loop, once it runs.
+    public IHarnessVerbs? Verbs { get; set; }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, byte> _lost = new();
+
+    // Whether the item's job lost its lock while it ran (HarnessLoop.KeepLocks): its story or its cut is
+    // another harness's now, and the job writes nothing more to the board or the code host.
+    // A job run inside another (Within) loses with it.
+    public bool Lost(WorkItem item)
+    {
+        return _lost.ContainsKey(item) || _within.TryGetValue(item, out var outer) && Lost(outer);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, WorkItem> _within = new();
+
+    // A job run as a step of another, in its slot and under its story lock and its one build turn: what
+    // builds there queues for no turn of its own (LaneEnv). Minutes, when given, is the most the step may take.
+    internal IDisposable Within(WorkItem item, WorkItem outer, int? minutes = null)
+    {
+        _within[item] = outer;
+        Pin(item);
+        if (minutes is { } most && _pinned.TryGetValue(item, out var worker) && StepOf(item).Minutes > most)
+        {
+            var shorter = worker.Copy();
+            shorter.Minutes = most;
+            _pinned[item] = shorter;
+        }
+        return new Step(() =>
+        {
+            Forget(item);
+            _within.TryRemove(item, out _);
+        });
+    }
+
+    sealed class Step(Action ended) : IDisposable
+    {
+        public void Dispose()
+        {
+            ended();
+        }
+    }
+
+    // The first enabled worker, by Priority then name, that runs this kind of job: whom a step is run as.
+    internal string? WorkerOf(WorkKind kind)
+    {
+        return Options.Workers.Where(w => w.Value.Enabled && WorkerTypes.All.TryGetValue(w.Value.Type, out var type) && type.Kind == kind
+                && !(kind == WorkKind.Gate && string.Equals(w.Value.Target, "main", StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(w => w.Value.Priority).ThenBy(w => w.Key, StringComparer.Ordinal).Select(w => w.Key).FirstOrDefault();
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, int> _taken = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, int> _taking = new();
+
+    // What takes a story's lock for a job already running: the loop, once it runs.
+    internal Func<WorkItem, int, Task<bool>>? Acquire { get; set; }
+
+    // The story whose lock the item's job took while it ran (Take): the loop renews and releases it with
+    // the job's own.
+    public int? Taken(WorkItem item)
+    {
+        return _taken.TryGetValue(item, out var story) ? story : null;
+    }
+
+    // Whether the item's job holds the story's lock, or is taking it: no sweep releases it.
+    internal bool Holds(WorkItem item, int story)
+    {
+        return item.Story == story && !Freed(item) || Taken(item) == story || _taking.TryGetValue(item, out var taking) && taking == story;
+    }
+
+    // The lock of a story the job filed or found while it ran; false when another job holds it.
+    public async Task<bool> Take(WorkItem item, int story)
+    {
+        if (item.Story == story || Taken(item) == story) return true;
+        _taking[item] = story;
+        try
+        {
+            if (Acquire is not null && !await Acquire(item, story)) return false;
+            // Kept only once acquired: the renewal beat would read one not taken yet as lost.
+            _taken[item] = story;
+            return true;
+        }
+        finally
+        {
+            _taking.TryRemove(item, out _);
+        }
+    }
+
+    internal void Lose(WorkItem item)
+    {
+        _lost.TryAdd(item, 0);
+    }
+
+    internal void Forget(WorkItem item)
+    {
+        _lost.TryRemove(item, out _);
+        _freed.TryRemove(item, out _);
+        _announced.TryRemove(item, out _);
+        _pinned.TryRemove(item, out _);
+        _taken.TryRemove(item, out _);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, WorkerOptions> _pinned = new();
+
+    // The worker's settings as they stand at the job's start, which are the job's to its end whatever
+    // Ops changes meanwhile (OpsSettings).
+    internal void Pin(WorkItem item)
+    {
+        if (item.Worker is { } name && Options.Workers.TryGetValue(name, out var worker)) _pinned[item] = worker;
+    }
+
+    // Slots enough for that many lanes, in every repository.
+    internal void Grow(int lanes)
+    {
+        foreach (var w in workspaces.Values) w.Grow(lanes);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, HashSet<string>> _announced = new();
+
+    // The holds the item's job said it lifts and that have not come off yet.
+    internal ICollection<string> Announced(WorkItem item)
+    {
+        return _announced.GetOrAdd(item, _ => []);
+    }
+
+    // A job's comment with the marker of each hold its ending is about to lift (Lifts): those the story wears
+    // and every one of these events takes off, by the worker's actions or its type's.
+    public async Task<string> Lifting(WorkItem item, int story, string body, CancellationToken ct, params string[] events)
+    {
+        if (events.Length == 0) return body;
+        var step = StepOf(item);
+        var on = Worker.ActionsOf(WorkerTypes.All[step.Worker.Type], step.Worker);
+        var off = Labels.Lifts.Where(l => events.All(e => JobEvents.Actions(on, new JobOutcome("", Event: e))
+            .Any(a => a.Action.RemoveLabel is { } remove && ActionOptions.Names(remove).Contains(l)))).ToList();
+        if (off.Count == 0) return body;
+        var worn = await Board.Labels(story, ct);
+        off.RemoveAll(l => !worn.Contains(l));
+        if (off.Count == 0) return body;
+        foreach (var label in off) Announced(item).Add(label);
+        return $"{body.TrimEnd()}\n\n{string.Join('\n', off.Select(Markers.Lifting))}";
+    }
+
+    // The last time a hand lifted a hold of the story (Lifts).
+    public async Task<DateTimeOffset?> LastLift(int story, CancellationToken ct = default)
+    {
+        return await Board.LastLift(story, Markers, await Repo.Login(ct), ct);
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<WorkItem, byte> _freed = new();
+
+    // Whether the item's job let its story go while it ran (a gate past its verdict, running its selected
+    // run beside the review): the story's lock is no longer its own, and the loop neither renews nor
+    // releases it, nor puts the story back on a break.
+    public bool Freed(WorkItem item)
+    {
+        return _freed.ContainsKey(item);
+    }
+
+    // What lets a running job's story lock go: the loop, once it runs. Without it the job keeps it.
+    internal Func<WorkItem, Task<bool>>? Release { get; set; }
+
+    // The job's story lock let go, so a review can take the story while the job goes on; false when
+    // it could not be, and the job keeps it.
+    public async Task<bool> LetGo(WorkItem item)
+    {
+        // Freed before the release: the renewal beat must not read the lock as lost meanwhile.
+        _freed.TryAdd(item, 0);
+        if (Release is not null && await Release(item)) return true;
+        _freed.TryRemove(item, out _);
+        return false;
+    }
+
     // How the default repository builds and tests, when it says (Repositories[].Build).
-    public IBuilder? Builder { get; } = Builders.For(options.DefaultRepository.Build, options.BuildNodes);
+    public IBuilder? Builder { get; init; } = Builders.For(options.DefaultRepository.Build, () => options.BuildNodes);
 
     // How a repository builds and tests, when its Build says.
     public IBuilder? BuilderOf(IRepository repository)
     {
-        return Repos.IsDefault(repository.Name) ? Builder : Builders.For(Repos.OptionsOf(repository).Build, Options.BuildNodes);
+        return Repos.IsDefault(repository.Name) ? Builder : Builders.For(Repos.OptionsOf(repository).Build, () => Options.BuildNodes);
     }
 
     // What a job runs: its worker's seat (with the worker's prompt layered after the seat's), command,
     // minutes (its type's when unset) and variables.
     public JobStep StepOf(WorkItem item)
     {
-        if (item.Worker is not { } name || !Options.Workers.TryGetValue(name, out var w)) throw new InvalidOperationException($"{item} names no worker");
+        if (item.Worker is not { } name || !(_pinned.TryGetValue(item, out var w) || Options.Workers.TryGetValue(name, out w))) throw new InvalidOperationException($"{item} names no worker");
         var agent = w.Seat is { } seat ? Options.Seats[seat].Clone() : null;
         if (agent is not null)
         {
@@ -97,7 +277,7 @@ public sealed class JobContext(
         foreach (var a in actions)
         {
             if (a.MoveTo is { } stage) await Board.TrySetStage(story, stage, log, ct);
-            else await JobEvents.Apply(Board, story, a, signature, null, ct);
+            else await JobEvents.Apply(Board, story, evt, a, signature, null, Announced(item), Texts, ct);
         }
     }
 
@@ -106,24 +286,40 @@ public sealed class JobContext(
     // and the work the seat left is still to be delivered.
     public async Task<AgentResult> RunSeat(AgentRun run, CancellationToken ct)
     {
-        _seated[run.LogPath] = 0;
         try
         {
-            return await Agent.Run(run, ct);
+            var result = await Agent.Run(run, ct);
+            // Marked once the agent ran: a seat that could not be equipped spent none.
+            _seated[run.LogPath] = 0;
+            return result;
         }
         finally
         {
-            foreach (var w in workspaces.Values)
+            await Restore();
+        }
+    }
+
+    // The clones as the harness wrote them, after anything that ran a branch's code as the seats' account in a
+    // slot (a seat, the guards a builder's commits are judged by): what it planted there is gone before the
+    // harness runs git in them again.
+    internal async Task Restore()
+    {
+        foreach (var w in workspaces.Values)
+        {
+            try
             {
-                try
-                {
-                    await w.Restore();
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-                {
-                }
+                await w.Restore();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
             }
         }
+    }
+
+    // A step's agent counts for the job it ran in.
+    internal void Seated(string step, string logPath)
+    {
+        if (TookSeat(step)) _seated[logPath] = 0;
     }
 
     // Whether the job that writes this log ran an agent; asked once, when the job ends.
@@ -164,6 +360,31 @@ public sealed class JobContext(
         return item.PrRepo is { } name ? Repos.Of(name) : Repo;
     }
 
+    // When the story's branches moved, read where it is built (RepositorySet.RoutedBy): a routed story's
+    // branch lives in the repository its label names, and the default one never sees its pushes.
+    public async Task<IReadOnlyList<DateTimeOffset>> PushTimes(int story, CancellationToken ct = default)
+    {
+        var repository = await Repos.RoutedBy(story, await Board.Labels(story, ct), ct);
+        return await repository.PushTimes(story, ct);
+    }
+
+    // A job's ending on the provider, said on the story with its marker: once while the same failure repeats, so
+    // a retry that fails as the last one did is silent. False, with nothing said, for the second push that did
+    // not reach the remote or seat that left no result in a row with no branch of the story moved between them:
+    // that one is the story's own, counted as it is without the provider. The run is read from the thread, so it
+    // holds across machines.
+    public async Task<bool> ProviderEnded(int story, string kind, string text, string reason, CancellationToken ct = default)
+    {
+        var last = Markers.ProviderEndedLast(await Board.Comments(story, ct), await Repo.Login(ct));
+        if (last?.Kind == kind && !(await PushTimes(story, ct)).Any(p => p > last.Value.Said.At))
+        {
+            if (kind != Markers.FailedApi) return false;
+            if (last.Value.Said.Body.Contains(reason, StringComparison.Ordinal)) return true;
+        }
+        await Board.Comment(story, $"{text} {Texts.Signature}\n{Markers.ProviderEnded(kind)}");
+        return true;
+    }
+
     // A logger's word for a PR's repository: nothing for the default one, ` {name}` for another, so its
     // lines are told apart wherever the logs are read.
     internal string Where(IRepository repository)
@@ -196,12 +417,14 @@ public sealed class JobContext(
     public async Task<Dictionary<string, string>> LaneEnv(DateTimeOffset axe, WorkItem item, JobStep? step = null, CancellationToken ct = default, bool runsCode = false)
     {
         var shims = Path.Combine(AppContext.BaseDirectory, "shims");
-        var env = await VariableReferences.Resolve(Options.Variables.Concat(step?.Variables ?? new Dictionary<string, string>()), RepositoryVariable, ct);
+        var env = await Variables(step, ct);
         env["PATH"] = shims + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
         // The doorman first on the PATH: build-heavy commands wait for a turn (shims/).
         env["HARNESS_URL"] = Options.PublicUrl;
         env["HARNESS_LEASE_TOKEN"] = Options.Control.ResolveLeaseToken();
-        env["HARNESS_HOLDER"] = HolderOf(item);
+        env["HARNESS_HOLDER"] = HolderOf(_within.GetValueOrDefault(item, item));
+        // The turn is the outer job's, held through its steps.
+        if (_within.ContainsKey(item)) env["HARNESS_LEASE_HELD"] = "1";
         env["HARNESS_BUILD_NODES"] = Options.BuildNodes.ToString(CultureInfo.InvariantCulture);
         env["HARNESS_RANK"] = Planner.Rank(item.Tier).ToString(CultureInfo.InvariantCulture);
         // The compiler server and MSBuild nodes outlive a build by design and hold gigabytes: a lane
@@ -218,6 +441,12 @@ public sealed class JobContext(
         var credentials = !runsCode || step?.Variables.ContainsKey("GH_TOKEN") == true;
         foreach (var e in environments) e.Lane(env, credentials);
         return env;
+    }
+
+    // The project's variables (HarnessOptions.Variables, then the step's own) with their references resolved.
+    public Task<Dictionary<string, string>> Variables(JobStep? step, CancellationToken ct = default)
+    {
+        return VariableReferences.Resolve(Options.Variables.Concat(step?.Variables ?? new Dictionary<string, string>()), RepositoryVariable, ct);
     }
 
     // The host's own configuration by key (`Telemetry:Authorization`), for a value that hands the

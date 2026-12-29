@@ -34,7 +34,7 @@
             else if (item.PageType is not null && !item.Disabled && !item.Running)
             {
                 <NsLink As="@GetAs(item)"
-                        Breakpoint="@GetBreakpoint()"
+                        Breakpoint="@GetBreakpoint(item)"
                         Icon="@item.Icon"
                         Content="@item.Content"
                         Size="@(Size ?? NsSize.Md)"
@@ -48,7 +48,7 @@
                    app can hold it (ActionItem.Url). One no door may open never gets here: it
                    fell out with the gate below, on the row and in the kebab alike. *@
                 <NsLink As="@GetAs(item)"
-                        Breakpoint="@GetBreakpoint()"
+                        Breakpoint="@GetBreakpoint(item)"
                         Icon="@item.Icon"
                         Content="@item.Content"
                         Size="@(Size ?? NsSize.Md)"
@@ -61,7 +61,7 @@
                 @* The same size as the link branch above: one toolbar mixing a command and a
                    link would otherwise render two different icon boxes, and a slot that is not
                    one width is not a slot. *@
-                <NsAction Action="@item" As="@GetAs(item)" Breakpoint="@GetBreakpoint()" Size="@(Size ?? NsSize.Md)" />
+                <NsAction Action="@item" As="@GetAs(item)" Breakpoint="@GetBreakpoint(item)" Size="@(Size ?? NsSize.Md)" />
             }
         </text>;
 
@@ -101,7 +101,7 @@
    row whose contributors offered nothing must still hold that reserve or its neighbours'
    icons move. Outside a cell the reserve does not apply, so an empty toolbar is an empty
    box, exactly as it always rendered. *@
-<span class="ns-action-toolbar d-inline-flex align-center @(Buttons ? "gap-2" : "gap-1")"
+<span class="ns-action-toolbar d-inline-flex align-center @(Buttons ? "gap-2" : "gap-1") @(GetBreakpoint() == NsBreakpoint.Never ? null : "ns-action-worded")"
       style="--ns-action-slots: @Slots"
       @onclick:stopPropagation>
     @foreach (var item in Visible())
@@ -164,6 +164,10 @@
     [CascadingParameter]
     Task<AuthenticationState>? AuthenticationState { get; set; }
 
+    // Set by the grid's action cell (NsTd), where the door is the row's fixed target.
+    [CascadingParameter(Name = "ActionCell")]
+    bool ActionCell { get; set; }
+
     /// <summary>Actions to show, already resolved, gated and ordered by an outlet.</summary>
     [Parameter]
     public IReadOnlyList<ActionItem> Actions { get; set; } = [];
@@ -205,11 +209,12 @@
     [Parameter]
     public NsSize? Size { get; set; }
 
-    /// <summary>Overrides the label breakpoint for every action this toolbar renders. Unset is
-    /// Never — the icon-only row this toolbar was built for — or Always under Buttons, so a host
-    /// wording its own verbs (a dialog's labelled home for a contributed act, ui/actions.md)
-    /// writes Always or Buttons rather than a kit reaching past the presenter to draw a worded
-    /// link of its own.</summary>
+    /// <summary>Overrides the label breakpoint for every action this toolbar renders, save the
+    /// door of a grid's action cell, which stays a glyph (ui/actions.md, The action cell of a
+    /// grid row). Unset is Never — the icon-only row this toolbar was built for — or Always
+    /// under Buttons, so a host wording its own verbs (a dialog's labelled home for a
+    /// contributed act, ui/actions.md) writes Always or Buttons rather than a kit reaching past
+    /// the presenter to draw a worded link of its own.</summary>
     [Parameter]
     public NsBreakpoint? Breakpoint { get; set; }
 
@@ -333,6 +338,15 @@
     NsBreakpoint GetBreakpoint()
     {
         return Breakpoint ?? (Buttons ? NsBreakpoint.Always : NsBreakpoint.Never);
+    }
+
+    // A grid row's door is drawn as its glyph whatever its acts are worded: it is the target
+    // every row holds on one x, and a word there would be the one that wraps. Its name stays
+    // its accessible name and its whisper. Outside the action cell a worded door is the host's
+    // to ask for (a header's labelled outlet).
+    NsBreakpoint GetBreakpoint(ActionItem item)
+    {
+        return ActionCell && ReferenceEquals(item, _door) ? NsBreakpoint.Never : GetBreakpoint();
     }
 
     IEnumerable<ActionItem> Visible()

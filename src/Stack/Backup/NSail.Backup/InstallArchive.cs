@@ -24,6 +24,13 @@ public static class InstallArchive
 
             InstallBackup.RefuseAnotherDatabase(install);
 
+            var certificate = install.KeyRingCertificatePath;
+
+            if (certificate is not null && !File.Exists(certificate))
+            {
+                throw new BackupFailure($"{KeyRing.NoCertificateAt(certificate)} The ring's keys would travel without what opens them.");
+            }
+
             await Postgres.Dump(install.DumpConnectionString ?? install.ConnectionString, dumpFilePath, cancelToken);
 
             var keyRing = new DirectoryInfo(install.KeyRingPath);
@@ -33,7 +40,9 @@ public static class InstallArchive
 
             var manifest = new BackupManifest
             {
-                ArchiveVersion = cipher is null ? BackupManifest.PlainArchiveVersion : BackupManifest.CurrentArchiveVersion,
+                ArchiveVersion = certificate is not null ? BackupManifest.CertificateArchiveVersion
+                    : cipher is not null ? BackupManifest.EncryptedArchiveVersion
+                    : BackupManifest.PlainArchiveVersion,
                 Encrypted = cipher is not null,
                 KeySalt = Convert.ToBase64String(salt),
                 KeyIterations = cipher is null ? 0 : ArchiveCipher.DefaultIterations,
@@ -42,7 +51,8 @@ public static class InstallArchive
                 PostgresVersion = await Postgres.ServerVersion(install.ConnectionString, cancelToken),
                 SchemaVersion = install.SchemaVersion,
                 TakenAtUtc = DateTime.UtcNow,
-                HasKeyRing = keyRing.Exists && keyRing.EnumerateFiles().Any()
+                HasKeyRing = keyRing.Exists && keyRing.EnumerateFiles().Any(),
+                HasKeyRingCertificate = certificate is not null
             };
 
             using (var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true))
@@ -62,6 +72,11 @@ public static class InstallArchive
                     {
                         await AddFile(archive, key.FullName, KeyRing.ArchiveFolder + key.Name, cipher, cancelToken);
                     }
+                }
+
+                if (certificate is not null)
+                {
+                    await AddFile(archive, certificate, KeyRing.CertificateEntry, cipher, cancelToken);
                 }
             }
 
@@ -131,9 +146,18 @@ public static class InstallArchive
             // Unsealed inside the ring's own directory (a mount cannot be renamed, and a move
             // across volumes is a copy) before anything is replaced: a wrong passphrase or a
             // failed extract fails here, with the install untouched.
+            var certificateEntry = archive.GetEntry(KeyRing.CertificateEntry);
+
+            if (certificateEntry is not null && install.KeyRingCertificatePath is null)
+            {
+                throw new BackupFailure(CertificateNowhere);
+            }
+
             var keyRing = Directory.CreateDirectory(install.KeyRingPath);
 
-            var staging = keys.Count == 0 ? null : CreateStaging(keyRing);
+            var staging = keys.Count == 0 && certificateEntry is null ? null : CreateStaging(keyRing);
+
+            var stagedCertificate = staging is null ? null : Path.Combine(staging.FullName, KeyRing.CertificateEntry);
 
             try
             {
@@ -142,11 +166,32 @@ public static class InstallArchive
                     await Extract(key, Path.Combine(staging!.FullName, Path.GetFileName(key.FullName)), cipher, cancelToken);
                 }
 
+                var writesCertificate = false;
+
+                if (certificateEntry is not null)
+                {
+                    await Extract(certificateEntry, stagedCertificate!, cipher, cancelToken);
+
+                    writesCertificate = RefuseUnwritableCertificate(stagedCertificate!, install.KeyRingCertificatePath!);
+                }
+
                 await Postgres.Restore(install.ConnectionString, dumpFilePath, cancelToken);
 
                 if (staging is null)
                 {
                     return;
+                }
+
+                // Ahead of the keys it opens, and copied over rather than moved: the file the
+                // setting names may be a mount of its own.
+                if (certificateEntry is not null)
+                {
+                    if (writesCertificate)
+                    {
+                        File.Copy(stagedCertificate!, install.KeyRingCertificatePath!, overwrite: true);
+                    }
+
+                    File.Delete(stagedCertificate!);
                 }
 
                 // Moved in before the stale keys go, so the ring is never without a key.
@@ -159,9 +204,14 @@ public static class InstallArchive
                     restored.Add(key.Name);
                 }
 
-                foreach (var stale in keyRing.GetFiles("*.xml").Where(stale => !restored.Contains(stale.Name)))
+                // An archive with no keys leaves the ring as it is, whether or not it carries a
+                // certificate.
+                if (keys.Count > 0)
                 {
-                    stale.Delete();
+                    foreach (var stale in keyRing.GetFiles("*.xml").Where(stale => !restored.Contains(stale.Name)))
+                    {
+                        stale.Delete();
+                    }
                 }
             }
             finally
@@ -178,6 +228,54 @@ public static class InstallArchive
         {
             workspace.Delete(recursive: true);
         }
+    }
+
+    internal static string CertificateNowhere
+    {
+        get
+        {
+            return $"This archive's keys are encrypted with a certificate it carries, and this install names no {KeyRing.CertificateKey} to write it to. Set it, then restore.";
+        }
+    }
+
+    // Judged before the database is touched, so a target the restore cannot write refuses with
+    // the install as it was. False when it already holds the same bytes, so a read-only mount of
+    // the right certificate restores.
+    static bool RefuseUnwritableCertificate(string staged, string target)
+    {
+        if (Directory.Exists(target))
+        {
+            throw new BackupFailure($"{KeyRing.CertificateKey} names '{target}', which is a directory: it names the certificate's file. Nothing was restored.");
+        }
+
+        try
+        {
+            if (File.Exists(target))
+            {
+                if (File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(staged)))
+                {
+                    return false;
+                }
+
+                using (File.Open(target, FileMode.Open, FileAccess.Write))
+                {
+                }
+            }
+            else
+            {
+                var folder = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+
+                using (new FileStream(Path.Combine(folder.FullName, ".restore-" + Guid.NewGuid().ToString("N")), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+                {
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new BackupFailure($"{KeyRing.CertificateKey} names '{target}', which this restore cannot read or write ({exception.Message}). Nothing was restored.");
+        }
+
+        return true;
     }
 
     // Owner-only: the keys sit in it unsealed, and a restore killed midway leaves it behind.

@@ -47,6 +47,40 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal(CiState.Green, Markers.GateAt([.. green, Markers.Gate(false, "abc")], "abc"));
     }
 
+    // A thread of verdicts that name no machine reads as it did.
+    [Fact]
+    public void AThreadWrittenBeforeVerdictsNamedTheirMachineIsStillRead()
+    {
+        string[] whole = [$"green\n\n— harness\n{Markers.Gate(true, "abc", "111")}\n{Markers.GateWhole("abc")}"];
+
+        Assert.Equal(CiState.Green, Markers.VerdictAt(whole, "abc"));
+        Assert.Equal("111", Markers.GatedOn(whole, "abc"));
+        Assert.True(Markers.WholeGreenAt(whole, "abc"));
+        Assert.False(Markers.WholeGreenAt([Markers.Gate(true, "abc", "111")], "abc"));
+        Assert.False(Markers.WholeGreenAt([.. whole, Markers.GateLapsed("abc", "222")], "abc"));
+        Assert.False(Markers.WholeGreenAt([.. whole, Markers.GateLapsed("abc", "222"), Markers.Gate(true, "abc", "222")], "abc"));
+    }
+
+    // The form a Harness of the version before reads, written out: each verdict of this one matches it, and
+    // who gave it is a line that Harness takes for no verdict.
+    [Fact]
+    public async Task AHarnessOfTheVersionBeforeReadsTheVerdictsThisOneWrites()
+    {
+        const string before = @"^<!-- harness:gate:(green|red|waits|lapsed):([0-9a-f]+)(?::([0-9a-f]+))? -->[ \t]*\r?$";
+        const string sha = "78369e06aaaaaaaa";
+        foreach (var (exit, word) in new[] { (0, "green"), (1, "red") })
+        {
+            var repo = new GateOnceTests.OneThread();
+            var (job, log) = GateOnceTests.Gate(repo, "emma-i9");
+            await job.Judge(4324, sha, GateOnceTests.UngatedMain(), "/w/slots/slot-1", new ShellResult(exit, exit == 0 ? "" : "  Failed NSail.A.T.One [3 ms]\n", TimedOut: false), log, CancellationToken.None);
+
+            var read = System.Text.RegularExpressions.Regex.Matches(Assert.Single(repo.Said).Body, before, System.Text.RegularExpressions.RegexOptions.Multiline);
+            Assert.Equal((word, sha), (Assert.Single(read).Groups[1].Value, read[0].Groups[2].Value));
+        }
+        Assert.DoesNotMatch(before, Markers.GateBy(sha, "emma-i9", "0.1.2446+abc"));
+        Assert.Equal("said", new Markers("harness:review").Strip($"said{Markers.GateBy(sha, "a-->b", "1")}"));
+    }
+
     [Fact]
     public void AGreenThatNamesNoMainNeverLapses()
     {
@@ -109,6 +143,87 @@ public sealed class GateLapseTests : IDisposable
         Assert.DoesNotContain(repo.Said, s => s.Body.Contains("harness:gate:lapsed", StringComparison.Ordinal));
     }
 
+    // A head not read holds no place, so an approved one lands before it: its green, of a tree main no
+    // longer makes, stands while what landed touches nothing it changes or builds on.
+    [Theory]
+    [InlineData("src/Other/Else.cs", true)]
+    [InlineData("src/Kit/More.cs", false)]
+    public async Task AnUnreadHeadsGreenStandsWhileWhatLandedTouchesNothingOfIt(string landed, bool stands)
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        await Move(origin, landed);
+        var (job, repo, _, workspace) = Arrange(origin, sha, gated);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}"));
+
+        var ending = await Decide(job, workspace, sha);
+
+        Assert.Equal(stands ? "Clean" : "Approved", ending.Event);
+        Assert.Equal(stands ? [7] : [], repo.Merges);
+        Assert.Equal(!stands, repo.Said.Any(s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal)));
+    }
+
+    // The read runs beside the selected run its green owes: a clean read lands only once that run said
+    // green; while it goes on the head is approved and waits; one owed past its clock with nothing said
+    // takes the green back, and the head is gated again. A read that ends after the run's red, its wait
+    // on main's own red, or its red by time — each of which took the green back — lands nothing.
+    [Theory]
+    [InlineData("going", "Approved", false, false)]
+    [InlineData("green", "Clean", true, false)]
+    [InlineData("lost", "Approved", false, true)]
+    [InlineData("red", "Approved", false, false)]
+    [InlineData("waits", "Approved", false, false)]
+    [InlineData("late", "Approved", false, false)]
+    public async Task ACleanReadLandsOnlyOnceItsSelectedRunIsGreen(string selected, string ended, bool lands, bool lapses)
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        var (job, repo, _, workspace) = Arrange(origin, sha, gated);
+        var until = selected == "lost" ? DateTimeOffset.UtcNow.AddMinutes(-1) : DateTimeOffset.UtcNow.AddMinutes(30);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}\n{Markers.SelectedOwed(sha, until)}"));
+        if (selected == "green") repo.Before.Add(Note(Markers.Selected(true, sha)));
+        var red = $"{Markers.GateLapsed(sha, gated)}\n{Markers.Gate(false, sha, gated)}";
+        if (selected == "red") repo.Before.Add(Note($"{red}\n{Markers.GateFailed(sha, gated, new HashSet<string> { "Failed NSail.Optical.Web.Tests.HomeSchedulingCardsTests.ListsTheCards" })}\n{Markers.Selected(false, sha)}"));
+        if (selected == "waits") repo.Before.Add(Note($"{Markers.GateLapsed(sha, gated)}\n{Markers.GateWaits(sha, gated)}"));
+        if (selected == "late") repo.Before.Add(Note(red));
+
+        var ending = await Decide(job, workspace, sha);
+
+        Assert.Equal(ended, ending.Event);
+        Assert.Equal(lands ? [7] : [], repo.Merges);
+        Assert.Equal(!lands, repo.Said.Any(s => s.Body.Contains($"harness:review:approved:{sha}", StringComparison.Ordinal)));
+        Assert.Equal(lapses, repo.Said.Any(s => s.Body.Contains(Markers.GateLapsed(sha, gated), StringComparison.Ordinal)));
+    }
+
+    // A head read clean before its selected run's clock ran out finds the lost run on its own path: the
+    // green is taken back, and the review status and the story say it is gated again, as a read would.
+    [Fact]
+    public async Task AnApprovedHeadWhoseSelectedRunWasLostSaysItIsGatedAgain()
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        var (job, repo, board, _) = Arrange(origin, sha, gated);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}\n{Markers.SelectedOwed(sha, DateTimeOffset.UtcNow.AddMinutes(-1))}"));
+        repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.True(outcome.Idle);
+        Assert.Empty(repo.Merges);
+        Assert.Contains(repo.Said, s => s.Body.Contains(Markers.GateLapsed(sha, gated), StringComparison.Ordinal));
+        Assert.Contains((sha, Markers.ReviewContext, "success"), repo.Statuses);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("said nothing by its clock", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AnApprovedHeadLandsWithNoSecondReadOnceItsNewGreenStands()
     {
@@ -149,7 +264,7 @@ public sealed class GateLapseTests : IDisposable
         Assert.Equal("6-a6,9-b9", Markers.Ahead([(6, "a6"), (9, "b9")]));
     }
 
-    // A head approved and green on the queue: the heads before it, then main as it stood.
+    // A head approved and green on the queue: the head before it, read clean too, then main as it stood.
     async Task<(ReviewJob Job, Repo Repo, string Sha, MemoryBoard Board)> Queued(string mains, Func<string, string, Task<string>> tree)
     {
         var origin = await Origin();
@@ -160,6 +275,7 @@ public sealed class GateLapseTests : IDisposable
         repo.Before.Clear();
         repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, await tree(origin, main), [(6, "a6a6a6a6")])}"));
         repo.Before.Add(Note($"read\n\n<!-- harness:review:approved:{sha} -->"));
+        repo.OtherThreads[6] = [Note("read\n\n<!-- harness:review:approved:a6a6a6a6 -->")];
         return (job, repo, sha, board);
     }
 
@@ -225,6 +341,76 @@ public sealed class GateLapseTests : IDisposable
         Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
     }
 
+    // A green stacked on a head nobody read clean: the approved one does not wait for that read, and is gated again.
+    [Fact]
+    public async Task AHeadBeforeItNotReadCleanIsNoWait()
+    {
+        var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "unread", true, "story/app-6", "a6a6a6a6", false);
+        repo.OtherThreads.Remove(6);
+        board.Add(6, title: "unread", stage: Stages.Review);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.DoesNotContain("waits for #6", outcome.Summary);
+        Assert.Empty(repo.Merges);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
+    // A head read clean after this one's gate ran is in no stack that gate recorded: the first clean read
+    // of this one waits for it all the same, whatever landed on main.
+    [Fact]
+    public async Task AFirstCleanReadWaitsForAnOlderHeadReadCleanSinceItsGate()
+    {
+        var origin = await Origin();
+        var gated = await Head(origin);
+        var sha = await Work(origin, "src/Kit/Thing.cs");
+        var tree = (await Shell.Git(origin, "rev-parse", $"{sha}^{{tree}}")).Trim();
+        var (job, repo, board, workspace) = Arrange(origin, sha, gated);
+        repo.Before.Clear();
+        repo.Before.Add(Note($"{Markers.Gate(true, sha, gated)}\n{Markers.GateStack(sha, tree, [])}"));
+        repo.Others[6] = new PullRequest(6, "older", true, "story/app-6", "a6a6a6a6", false);
+        repo.OtherThreads[6] = [Note("read\n\n<!-- harness:review:approved:a6a6a6a6 -->")];
+        board.Add(6, title: "older", stage: Stages.Review);
+
+        var ending = await Decide(job, workspace, sha);
+
+        Assert.Equal("Approved", ending.Event);
+        Assert.Contains("waits for #6", ending.Summary);
+        Assert.Empty(repo.Merges);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:review:approved:{sha}", StringComparison.Ordinal));
+        Assert.DoesNotContain(repo.Said, s => s.Body.Contains("harness:gate:lapsed", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("release/1.2")]
+    [InlineData("")]
+    public async Task AnOlderApprovedHeadForAnotherBranchOrInConflictIsNoWait(string onto)
+    {
+        var (job, repo, sha, board) = await Queued("src/Other/Else.cs", (_, _) => Task.FromResult("feedfeed"));
+        repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", onto.Length == 0, Base: onto);
+        board.Add(6, title: "queued", stage: Stages.Review);
+
+        var outcome = await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.DoesNotContain("waits for #6", outcome.Summary);
+        Assert.Contains(repo.Said, s => s.Body.Contains($"harness:gate:lapsed:{sha}", StringComparison.Ordinal));
+    }
+
+    // A red main's fix queues behind nothing.
+    [Fact]
+    public async Task ARedsFixWaitsForNoApprovedHeadBeforeIt()
+    {
+        var (job, repo, _, board) = await Queued("src/Kit/More.cs", (origin, main) => Landing(origin, Branch, main));
+        repo.Others[6] = new PullRequest(6, "queued", true, "story/app-6", "a6a6a6a6", false);
+        board.Add(6, title: "queued", stage: Stages.Review);
+        board.Cards[1].Title = "CI red on main";
+
+        await job.Run(1, Path.Combine(_root, "log.txt"), CancellationToken.None);
+
+        Assert.Equal([7], repo.Merges);
+    }
+
     [Fact]
     public async Task AHeadBeforeItWhoseStoryIsHeldIsNoWait()
     {
@@ -288,6 +474,12 @@ public sealed class GateLapseTests : IDisposable
         {
             if (Others.ContainsKey(pr)) return Task.FromResult<IReadOnlyList<PrNote>>(OtherThreads.TryGetValue(pr, out var notes) ? notes : []);
             return Task.FromResult<IReadOnlyList<PrNote>>([.. Before, .. Said.Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "bot"))]);
+        }
+
+        public override Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<OpenPr>>([.. Others.Values.Where(o => o.Open)
+                .Select(o => new OpenPr(o.Number, o.Title, o.HeadRef, o.HeadSha, o.Conflicting ? CiState.Conflict : CiState.Green, Name, "", Base: o.Base))]);
         }
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)

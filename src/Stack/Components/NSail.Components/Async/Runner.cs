@@ -90,7 +90,8 @@ public sealed class Runner : IDisposable
 
             await action(cancellationTokenSource.Token);
         }
-        catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
+        catch (OperationCanceledException exception)
+            when (cancellationTokenSource.IsCancellationRequested || exception is PrerenderRefusal)
         {
         }
         catch (BusinessException ex)

@@ -12,8 +12,8 @@ namespace NSail.Harness.GitHub;
 public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions options) : IBoard
 {
 
-    const string IssuesQuery = """
-        query($o:String!,$n:String!,$c:String,$sf:String!){repository(owner:$o,name:$n){issues(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title createdAt updatedAt projectItems(first:10){nodes{id updatedAt project{number} fieldValueByName(name:$sf){... on ProjectV2ItemFieldSingleSelectValue{name}}}} milestone{number} labels(first:30){nodes{name}} subIssuesSummary{total percentCompleted} parent{number subIssuesSummary{percentCompleted}} blockedBy(first:30){nodes{number state}} assignees(first:10){nodes{login}}}}}}
+    internal const string IssuesQuery = """
+        query($o:String!,$n:String!,$c:String,$sf:String!){repository(owner:$o,name:$n){issues(first:100,states:OPEN,after:$c){pageInfo{hasNextPage endCursor} nodes{number title createdAt updatedAt projectItems(first:10){nodes{id updatedAt project{number} fieldValueByName(name:$sf){... on ProjectV2ItemFieldSingleSelectValue{name}}}} milestone{number title dueOn state issues{totalCount}} labels(first:30){nodes{name}} subIssuesSummary{total completed percentCompleted} parent{number milestone{number title state} subIssuesSummary{percentCompleted}} blockedBy(first:50){nodes{number state}} assignees(first:10){nodes{login}}}}}}
         """;
 
     const string ClosedQuery = """
@@ -44,6 +44,25 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     internal static string StageIn(JsonElement n, int project)
     {
         return StatusIn(n, project) ?? "-";
+    }
+
+    // A milestone as the GraphQL API answers it; null where the issue wears none.
+    internal static Milestone? MilestoneIn(JsonElement m)
+    {
+        if (m.ValueKind != JsonValueKind.Object) return null;
+        return new Milestone(m.GetProperty("number").GetInt32(), m.GetProperty("title").GetString() ?? "",
+            !m.TryGetProperty("state", out var state) || state.GetString() != "CLOSED",
+            m.TryGetProperty("dueOn", out var due) && due.ValueKind == JsonValueKind.String ? due.GetDateTimeOffset() : null,
+            m.TryGetProperty("issues", out var issues) && issues.ValueKind == JsonValueKind.Object ? issues.GetProperty("totalCount").GetInt32() : 0);
+    }
+
+    // The same as the REST API answers it, where the count is of issues and pull requests alike.
+    static Milestone? RestMilestoneIn(JsonElement issue)
+    {
+        if (!issue.TryGetProperty("milestone", out var m) || m.ValueKind != JsonValueKind.Object) return null;
+        return new Milestone(m.GetProperty("number").GetInt32(), m.GetProperty("title").GetString() ?? "", m.GetProperty("state").GetString() != "closed",
+            m.TryGetProperty("due_on", out var due) && due.ValueKind == JsonValueKind.String ? due.GetDateTimeOffset() : null,
+            (m.TryGetProperty("open_issues", out var open) ? open.GetInt32() : 0) + (m.TryGetProperty("closed_issues", out var closed) ? closed.GetInt32() : 0));
     }
 
     internal static string? StatusIn(JsonElement n, int project)
@@ -111,8 +130,9 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         var stage = StageIn(n, project);
         var subs = n.GetProperty("subIssuesSummary");
         var allBlockers = n.GetProperty("blockedBy").GetProperty("nodes").EnumerateArray().ToList();
+        // A blocker the token cannot read comes back null: it counts, and nothing says it is open.
         var blockers = allBlockers
-            .Where(b => b.GetProperty("state").GetString() == "OPEN")
+            .Where(b => b.ValueKind == JsonValueKind.Object && b.GetProperty("state").GetString() == "OPEN")
             .Select(b => b.GetProperty("number").GetInt32()).ToList();
         var parent = n.GetProperty("parent");
         var hasParent = parent.ValueKind == JsonValueKind.Object;
@@ -134,6 +154,9 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             Assignees = n.TryGetProperty("assignees", out var assigned) && assigned.ValueKind == JsonValueKind.Object
                 ? assigned.GetProperty("nodes").EnumerateArray().Select(a => a.GetProperty("login").GetString()!).ToList()
                 : [],
+            Milestone = MilestoneIn(n.GetProperty("milestone")),
+            ParentMilestone = hasParent && parent.TryGetProperty("milestone", out var above) ? MilestoneIn(above) : null,
+            OpenSubIssues = subs.TryGetProperty("completed", out var done) ? Math.Max(0, subs.GetProperty("total").GetInt32() - done.GetInt32()) : 0,
         };
     }
 
@@ -174,20 +197,16 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         query($o:String!,$p:Int!,$sf:String!){repositoryOwner(login:$o){... on Organization{projectV2(number:$p){id field(name:$sf){... on ProjectV2SingleSelectField{id options{id name}}}}} ... on User{projectV2(number:$p){id field(name:$sf){... on ProjectV2SingleSelectField{id options{id name}}}}}}}
         """;
 
-    // The project's id, its status field's id and each column's option id: read once, they do not move.
-    (string Project, string Field, IReadOnlyDictionary<string, string> Options)? _project;
-
+    // The project's id, its status field's id and each column's option id, read on every write: a column's
+    // option id moves when the board's columns are edited, and GitHub refuses a write by the old one.
     async Task<(string Project, string Field, IReadOnlyDictionary<string, string> Options)> ProjectIds(int number, CancellationToken ct)
     {
-        if (_project is { } known) return known;
         var data = await gh.GraphQl(ProjectQuery, new { o = Owner, p = number, sf = options.StatusField }, ct);
         var project = data.GetProperty("repositoryOwner").GetProperty("projectV2");
         var field = project.GetProperty("field");
         if (field.ValueKind != JsonValueKind.Object) throw new InvalidOperationException($"project {number} of {Owner} has no single-select field {options.StatusField}");
-        var ids = (project.GetProperty("id").GetString()!, field.GetProperty("id").GetString()!,
-            (IReadOnlyDictionary<string, string>)field.GetProperty("options").EnumerateArray().ToDictionary(o => o.GetProperty("name").GetString()!, o => o.GetProperty("id").GetString()!));
-        _project = ids;
-        return ids;
+        return (project.GetProperty("id").GetString()!, field.GetProperty("id").GetString()!,
+            field.GetProperty("options").EnumerateArray().ToDictionary(o => o.GetProperty("name").GetString()!, o => o.GetProperty("id").GetString()!));
     }
 
     public async Task<string> StageOf(int story, CancellationToken ct = default)
@@ -212,7 +231,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         var ids = await ProjectIds(number, ct);
         if (!ids.Options.TryGetValue(stage, out var option))
         {
-            throw new InvalidOperationException($"project {number}'s {options.StatusField} has no column {stage} ({string.Join(", ", ids.Options.Keys)})");
+            throw new GitHubMissingColumnException(number, options.StatusField, stage, ids.Options.Keys);
         }
         var (issue, item) = await ItemOf(story, number, ct);
         var addedHere = false;
@@ -308,7 +327,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             await SetStage(story, stage, ct);
             return true;
         }
-        catch (ProviderException e)
+        catch (Exception e) when (e is ProviderException or GitHubMissingColumnException)
         {
             log.LogWarning("#{Issue}: stage write ({Stage}) failed: {Error}", story, stage, e.Message);
             return false;
@@ -343,6 +362,20 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return all.Select(l => l.GetProperty("name").GetString()!).ToList();
     }
 
+    // The grey GitHub gives a label nobody chose a colour for.
+    const string LabelColor = "ededed";
+
+    public async Task CreateLabel(string label, CancellationToken ct = default)
+    {
+        try
+        {
+            await gh.Send(HttpMethod.Post, $"repos/{repo}/labels", new { name = label, color = LabelColor }, ct);
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
+        {
+        }
+    }
+
     public async Task Comment(int story, string body)
     {
         await gh.Send(HttpMethod.Post, $"repos/{repo}/issues/{story}/comments", new { body });
@@ -352,7 +385,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     {
         var all = await gh.GetAll($"repos/{repo}/issues/{story}/comments?per_page=100", ct: ct);
         return all.Select(c => new StoryComment(c.GetProperty("created_at").GetDateTimeOffset(), c.GetProperty("body").GetString() ?? "",
-            c.GetProperty("user").GetProperty("login").GetString() ?? "", c.TryGetProperty("id", out var id) ? id.GetInt64() : 0)).ToList();
+            GitHubRepository.LoginOf(c), c.TryGetProperty("id", out var id) ? id.GetInt64() : 0)).ToList();
     }
 
     public async Task<IReadOnlyDictionary<string, DateTimeOffset>> LabeledAt(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
@@ -365,13 +398,16 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             .ToDictionary(g => g.Key, g => g.Max(e => e.GetProperty("created_at").GetDateTimeOffset()));
     }
 
-    public async Task<DateTimeOffset?> LastLift(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
+    public async Task<IReadOnlyList<LabelEvent>> LabelEvents(int story, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
         var events = await gh.GetAll($"repos/{repo}/issues/{story}/events?per_page=100", ct: ct);
-        var lifts = events.Where(e => e.GetProperty("event").GetString() == "unlabeled"
+        return events
+            .Where(e => e.GetProperty("event").GetString() is "labeled" or "unlabeled"
                 && e.TryGetProperty("label", out var l) && labels.Contains(l.GetProperty("name").GetString()!))
-            .Select(e => e.GetProperty("created_at").GetDateTimeOffset()).ToList();
-        return lifts.Count == 0 ? null : lifts.Max();
+            .Select(e => new LabelEvent(e.GetProperty("label").GetProperty("name").GetString()!, e.GetProperty("event").GetString() == "labeled",
+                e.TryGetProperty("actor", out var a) && a.ValueKind == JsonValueKind.Object ? a.GetProperty("login").GetString() ?? "" : "",
+                e.GetProperty("created_at").GetDateTimeOffset()))
+            .OrderBy(e => e.At).ToList();
     }
 
     public async Task UpdateBody(int story, string body, CancellationToken ct = default)
@@ -384,9 +420,20 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         await gh.Send(HttpMethod.Patch, $"repos/{repo}/issues/{story}", new { state = "closed" }, ct);
     }
 
+    public async Task Reopen(int story, CancellationToken ct = default)
+    {
+        await gh.Send(HttpMethod.Patch, $"repos/{repo}/issues/{story}", new { state = "open" }, ct);
+    }
+
     public async Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, CancellationToken ct = default)
     {
         var created = await gh.Send(HttpMethod.Post, $"repos/{repo}/issues", new { title, body, labels }, ct);
+        return created.GetProperty("number").GetInt32();
+    }
+
+    public async Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, int milestone, CancellationToken ct = default)
+    {
+        var created = await gh.Send(HttpMethod.Post, $"repos/{repo}/issues", new { title, body, labels, milestone }, ct);
         return created.GetProperty("number").GetInt32();
     }
 
@@ -438,9 +485,47 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         await gh.Send(HttpMethod.Post, $"repos/{repo}/issues/{story}/sub_issues", new { sub_issue_id = id }, ct);
     }
 
+    public async Task RemoveChild(int story, int child, CancellationToken ct = default)
+    {
+        var id = (await gh.Get($"repos/{repo}/issues/{child}", ct)).GetProperty("id").GetInt64();
+        await gh.Send(HttpMethod.Delete, $"repos/{repo}/issues/{story}/sub_issue", new { sub_issue_id = id }, ct);
+    }
+
+    // GitHub answers 404 for an issue that hangs under none.
+    public async Task<FamilyStory?> Parent(int story, CancellationToken ct = default)
+    {
+        try
+        {
+            return Family(await gh.Get($"repos/{repo}/issues/{story}/parent", ct));
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<FamilyStory>> SubIssues(int story, CancellationToken ct = default)
+    {
+        var all = await gh.GetAll($"repos/{repo}/issues/{story}/sub_issues?per_page=100", ct: ct);
+        return all.Select(Family).OfType<FamilyStory>().ToList();
+    }
+
+    // An issue of another repository may hang in the tree: its number names no story of this board.
+    FamilyStory? Family(JsonElement issue)
+    {
+        if (issue.TryGetProperty("repository_url", out var url) && url.GetString()?.EndsWith($"/repos/{repo}", StringComparison.OrdinalIgnoreCase) == false) return null;
+        int? subs = issue.TryGetProperty("sub_issues_summary", out var summary) && summary.ValueKind == JsonValueKind.Object && summary.TryGetProperty("total", out var total) && total.TryGetInt32(out var count) ? count : null;
+        return new FamilyStory(issue.GetProperty("number").GetInt32(), issue.GetProperty("title").GetString() ?? "", issue.GetProperty("state").GetString() == "open") { SubIssues = subs, Milestone = RestMilestoneIn(issue) };
+    }
+
     public async Task<bool> VersionClosed(string version, CancellationToken ct = default)
     {
         return await Milestone(version, ct) is { Closed: true };
+    }
+
+    public async Task<Milestone?> Version(string version, CancellationToken ct = default)
+    {
+        return await Milestone(version, ct) is { } found ? new Milestone(found.Number, version, !found.Closed) : null;
     }
 
     public async Task<bool> HasVersion(string version, CancellationToken ct = default)
@@ -476,6 +561,47 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
     {
         var created = await gh.Send(HttpMethod.Post, $"repos/{repo}/milestones", new { title }, ct);
         return created.GetProperty("number").GetInt32();
+    }
+
+    const string MilestonesQuery = """
+        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){milestones(first:100,states:[OPEN],after:$c){pageInfo{hasNextPage endCursor} nodes{number title dueOn state issues{totalCount}}}}}
+        """;
+
+    public async Task<IReadOnlyList<Milestone>> Milestones(CancellationToken ct = default)
+    {
+        var open = new List<Milestone>();
+        string? cursor = null;
+        do
+        {
+            var page = (await gh.GraphQl(MilestonesQuery, new { o = Owner, n = RepoName, c = cursor }, ct)).GetProperty("repository").GetProperty("milestones");
+            open.AddRange(page.GetProperty("nodes").EnumerateArray().Select(MilestoneIn).OfType<Milestone>());
+            var info = page.GetProperty("pageInfo");
+            cursor = info.GetProperty("hasNextPage").GetBoolean() ? info.GetProperty("endCursor").GetString() : null;
+        }
+        while (cursor is not null);
+        return open.OrderBy(m => m.Number).ToList();
+    }
+
+    public async Task<Milestone?> MilestoneOf(int story, CancellationToken ct = default)
+    {
+        return RestMilestoneIn(await gh.Get($"repos/{repo}/issues/{story}", ct));
+    }
+
+    public async Task SetMilestone(int story, int? milestone, CancellationToken ct = default)
+    {
+        await gh.Send(HttpMethod.Patch, $"repos/{repo}/issues/{story}", new { milestone }, ct);
+    }
+
+    public async Task CloseMilestone(int milestone, CancellationToken ct = default)
+    {
+        await gh.Send(HttpMethod.Patch, $"repos/{repo}/milestones/{milestone}", new { state = "closed" }, ct);
+    }
+
+    // The list answers pull requests too, which wear milestones as issues do.
+    public async Task<IReadOnlyList<FamilyStory>> Wearing(int milestone, string? label = null, CancellationToken ct = default)
+    {
+        var all = await gh.GetAll($"repos/{repo}/issues?milestone={milestone}&state=all&per_page=100" + (label is null ? "" : $"&labels={Uri.EscapeDataString(label)}"), ct: ct);
+        return all.Where(i => !i.TryGetProperty("pull_request", out _)).Select(Family).OfType<FamilyStory>().OrderBy(s => s.Number).ToList();
     }
 
     public async Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)

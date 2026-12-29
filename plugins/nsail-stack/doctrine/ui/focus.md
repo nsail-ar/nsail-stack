@@ -176,7 +176,9 @@ raises the keyboard behind the pass that skipped, and no media query reaches it 
 vendor fires that focus from C#, with no selector and no pointer in the question.
 `FocusOnRender` is the one focus that does fire on a coarse pointer, and it is the opposite
 gesture — the cursor returning to the box a hand has been working in, where the keyboard already
-stands open.
+stands open. A grid's new row is that kind too (`nsapp.placeOpenRow`, [hosts.md](hosts.md)): it
+answers a press of Agregar, not an arrival, and the box it fills is the one the hand is about to
+type in, so it fires on every pointer.
 
 The cost this chooses, deliberately: **where a marked box is the only thing that would ever
 focus a screen, a coarse pointer takes one tap to begin** — a sale's "Buscar producto" or a

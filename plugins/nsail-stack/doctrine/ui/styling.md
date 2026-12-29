@@ -268,7 +268,8 @@ marked *(cases)* has its story there.
   - **`Actions`** are acts on what the panel shows, end-aligned under the content and wrapping.
 - **One overflow owner per surface** — `NsTable`'s container, `NsPanel`'s content, a grown
   `NsCard`'s content, an `NsStack` with `Scroll` — and the shell around them declares none
-  (cases).
+  (cases). `NsTimeline` and `NsTimeGrid` own a scroller inside that surface, because their dates
+  are pinned to it ([hosts.md](hosts.md)).
   - **A PAGED grid stacked as cards grows to its rows, so its container has nothing left to
     scroll.** That container's scroll buys a pager pinned at the box's foot while the rows move
     under it; one card is several rows tall, so a region with room for two cards keeps the other
@@ -279,10 +280,10 @@ marked *(cases)* has its story there.
     left alone — the two axes cannot be set apart (a visible axis computes to `auto` beside a
     non-visible one), so releasing the vertical one takes the horizontal with it and a card
     wider than the row gets clipped instead of scrolled. Nothing else is released either: in
-    `Scroll` mode that container IS what the next page is asked from, and a grid holding its own
-    rows draws no pager to pin over anything. Scoped by the branch in C# (`.ns-table-pages`,
-    `NsTable`) **and** by the vendor's own stacking query in the stylesheet — `.mud-sm-table`
-    rides the root at every width, so a rule keyed off it alone reaches the desktop grid too.
+    `Scroll` mode that container IS what the next page is asked from. A grid holding its own
+    rows draws a pager above 50 of them and wears the class like a `Page` grid. Scoped by the
+    branch in C# (`.ns-table-pages`, `NsTable`) **and** by the vendor's own stacking query in
+    the stylesheet — `.mud-sm-table` rides the root at every width, so a rule keyed off it alone reaches the desktop grid too.
 - **The house draws one scrollbar, on every scroller, in dark and in light** (`ns-mud.css`): thin,
   no track, the thumb a low-alpha mix of the lit palette's secondary ink — on the nav rail, of the
   band's own ink, since the chrome is a free pick that can sit light under a dark scheme
@@ -306,6 +307,16 @@ screen may spend is `Main`'s, one per screen. The vendor has no soft-accent vari
 `NsButton`/`NsLink` paint `Important` with the `ns-important` class over the vendor's filled one;
 a page still names only an `As`. A command and a link at that intention must look identical,
 which is why both write the same class rather than each deciding.
+
+**The one exception is the sign-in providers' block** (`.ns-sign-in-providers`): the ways in
+beside the sign-in button are `Default` links redrawn outlined — transparent, a 1px input-line
+border, no shadow — so they read as alternatives to the filled act above them rather than a
+rank of their own. They stand two to a row at equal widths, command or link alike, and one
+alone or an odd last takes its whole row. No other container does this, and a page still names
+only `As="Default"`. The «or continue with» line above them is an `NsText` wearing
+`ns-sign-in-divider`: its words in the muted rank, centred between two rules of that same
+input-line colour that run out to the edges. The house has no divider with words in it, so the
+sign-in page is that class's only wearer.
 
 **A REFUSED act is not a rank, and nothing about it is the accent.** Built from the accent's own
 disabled tone under the vendor's fill, it read as `Important` — and louder than the live
@@ -383,12 +394,24 @@ pointer, which this box already measures and a worded one grows to ([actions.md]
   spacing (`MarkGap` below the mark, `NameGap` from the name to the bar, `LoadingGap` from the bar to the percentage; no blank band inside a row) — the mark centred in a square region (`NsSplash.MarkHeight`, the side `NsPageFace` uses),
   the name only when the brand has one, wrapping inside the block (a word longer than it breaks
   rather than spilling past the bar), the accent bar the block's full width, and the muted
-  «Cargando N%» — all on one axis. No app carries its own markup or CSS for it: its host renders
+  «Cargando N%» — all on one axis. A boot that fails swaps the bar and the percentage for the
+  failure line and its «Recargar» (`#ns-splash-failed`, drawn hidden, `LoadingGap` between them),
+  so the block keeps four rows. No app carries its own markup or CSS for it: its host renders
   `<NsSplash …/>` and nothing beside it. Every app whose host renders it pins the block with
   `SplashBlockTests` in its browser suite, the same class in each: it reads the four rows' boxes on
   a light and a dark ground, and fails when a row leaves the axis, a spacing differs from those constants, the bar
   stops spanning the block, the name's box leaves the block or the block's width follows the
-  name.
+  name. **A browser that cannot run the runtime is told so on the splash**: `NsApp` adds
+  `blazor.web.js` to the document, and starts Blazor, only when `nsapp.canBoot()` passes the two probes the runtime's own loader runs for the
+  features its startup asserts (WebAssembly SIMD, final exception handling); otherwise it calls
+  `nsapp.refuseBoot()`, and the splash keeps its mark and name and shows `Common.BrowserUnsupported`
+  in place of the bar and «Cargando» (`#ns-splash-refused`, drawn hidden, so the block keeps four
+  rows): handed the runtime, it would die on the assert and be told only that the boot failed,
+  never why, or fail to parse `blazor.web.js` at all. `ns.js` still runs behind that notice, so a
+  selector its document-wide listeners ask for is never one an older engine rejects (`:has()`):
+  `matches` and `closest` throw on it, where a stylesheet drops the rule. The runtime runs those probes again as it starts, while it compiles
+  `dotnet.native.wasm`, so a browser can pass the gate and still fail the assert: `ns.js` counts
+  that assert as the boot failing, and the splash shows its failure line and «Recargar».
   The first-frame `<picture>`/`<img>` and the inlined `<svg>` are all `display:block`, so no baseline
   band sits under the mark and the swap moves nothing; the `<img>` fills the square with
   `object-fit:contain`, since an SVG with only a `viewBox` has no size of its own.
@@ -508,11 +531,13 @@ the same way, on `ns-button-label`, the span every boxed `NsButton`, `NsSubmit`,
 `NsClose` face draws its word in. `NsLink`'s bare-anchor `Inline` face has no box and no span: it
 is a link in a line of text and wraps with it. The vendor's `.mud-button-label` keeps its
 `inline-flex` and only gives up its min-content floor, and the root is held to its container's width. A face that styles
-its own label (the contact channel, the sign-in tiles, the disclosure) does it scoped under its
-container, on top of that rule, so its case and size hold and a word too long for it is cut like
-any other — the disclosure's sentence included. The one face handed back is a pressable column
-heading (`NsTh`'s `ns-th-order`): it reads as the plain heading beside it, so it wraps and buys no
-width ([hosts.md](hosts.md)). The whole word stays the accessible name and the whisper, and the
+its own label (the contact channel, the sign-in providers, the disclosure) does it scoped under its
+container, on top of that rule, so its case holds and a word too long for it is cut like
+any other — the disclosure's sentence included. Two faces are handed back. A pressable column
+heading (`NsTh`'s `ns-th-order`) reads as the plain heading beside it, so it wraps and buys no
+width ([hosts.md](hosts.md)). A worded act in a grid's action cell reads whole and the column
+grows to its word, with the slot reserve as a floor ([actions.md](actions.md), *The action cell
+of a grid row*). The whole word stays the accessible name and the whisper, and the
 whisper opens over a cut label: `innerText` reports it whole, so `ns.js` asks the control's label
 span whether it was cut, and reads its words off that span where the face declared none.
 

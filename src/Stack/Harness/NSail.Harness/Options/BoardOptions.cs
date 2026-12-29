@@ -12,4 +12,10 @@ public sealed class BoardOptions
     public string? Key { get; set; }
     public Dictionary<string, string> Stages { get; set; } = [];
     public Dictionary<string, string> Labels { get; set; } = [];
+
+    // The label that makes an issue a release (ReleaseIssues); none, and no issue is one.
+    public string? ReleaseLabel { get; set; }
+
+    // How long the open milestones a pass listed serve this machine's next passes, in minutes.
+    public int MilestonesMinutes { get; set; } = 5;
 }

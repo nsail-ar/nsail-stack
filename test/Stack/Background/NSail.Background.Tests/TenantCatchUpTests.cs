@@ -132,9 +132,9 @@ public sealed class TenantCatchUpTests
 
         await Harness.Run(provider, signal.Reached);
 
-        Assert.Equal(
-            ["migrate alfa", "seed alfa", "run alfa", "migrate beta", "seed beta", "run beta"],
-            reached.Events);
+        // Per tenant: the sweep runs two tenants' passes at once, so only each one's order is its own.
+        Assert.Equal(["migrate alfa", "seed alfa", "run alfa"], reached.Events.Where(entry => entry.EndsWith(" alfa", StringComparison.Ordinal)));
+        Assert.Equal(["migrate beta", "seed beta", "run beta"], reached.Events.Where(entry => entry.EndsWith(" beta", StringComparison.Ordinal)));
     }
 
     [Fact]

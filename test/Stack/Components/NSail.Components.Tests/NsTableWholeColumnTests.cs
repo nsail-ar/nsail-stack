@@ -89,7 +89,7 @@ public sealed class NsTableWholeColumnTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public void TheGridShedsTheWidestBreakpointFirstAndNeverTheOthers()
+    public void TheGridShedsTheWidestBreakpointFirstAndAWholeColumnLast()
     {
         var script = ReadScript();
         var start = script.IndexOf("function fitColumns(root)", StringComparison.Ordinal);
@@ -97,12 +97,14 @@ public sealed class NsTableWholeColumnTests : BunitContext, IAsyncLifetime
         var body = script[start..script.IndexOf("function fitTables()", start, StringComparison.Ordinal)];
 
         Assert.Contains("td.ns-col-whole", body, StringComparison.Ordinal);
-        Assert.Contains("b.rung - a.rung", body, StringComparison.Ordinal);
-        Assert.Contains("rung >= 0", body, StringComparison.Ordinal);
+        Assert.Contains("a.whole - b.whole || b.rung - a.rung || b.index - a.index", body, StringComparison.Ordinal);
+        Assert.Contains("whole: whole[index] ? 1 : 0", body, StringComparison.Ordinal);
+        Assert.Contains("if (rung >= 0 && getComputedStyle(cell).display !== \"none\")", body, StringComparison.Ordinal);
+        Assert.Contains("hasAttribute(\"data-ns-shed\")", body, StringComparison.Ordinal);
         Assert.Contains("scroller.scrollWidth > scroller.clientWidth", body, StringComparison.Ordinal);
         Assert.Contains("ns-table-editing", body, StringComparison.Ordinal);
         Assert.Contains("head.getClientRects().length", body, StringComparison.Ordinal);
-        Assert.Contains("!whole[index]", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("!whole[index]", body, StringComparison.Ordinal);
         Assert.Contains("[\"sm\", \"md\", \"lg\", \"xl\"]", script, StringComparison.Ordinal);
     }
 

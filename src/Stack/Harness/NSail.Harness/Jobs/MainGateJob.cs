@@ -36,7 +36,8 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         // A base the clone no longer holds (a rewritten history) gates the whole build.
         if (green is not null && (await Shell.Run("git", ["cat-file", "-e", $"{green}^{{commit}}"], dir)).ExitCode != 0) green = null;
         await w.WriteLineAsync($"== gate main at {head[..8]} (since {green?[..8] ?? "nothing: the whole build"}) on {ctx.Options.Machine} slot {slot}");
-        // The head is marked before the build: another machine's planner reads any mark as judged.
+        // The head is marked before the build: another machine's planner reads the mark as a gate under
+        // way, until its verdict or the mark's lapse (HarnessLoop.PendingGate).
         await ctx.Repo.SetStatus(head, Markers.GateContext, "pending", $"main's gate running on {ctx.Options.Machine}", ct);
 
         var lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Gate, ct);
@@ -51,7 +52,7 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
             Directory.CreateDirectory(env["GATE_WORK"]);
             string[] args = green is null ? [] : [green];
             result = Step.Command is { } command
-                ? await ctx.Run(command, args, dir, env, Timeout(Step), w, ct, keep: GateJob.IsFailureLine, runsCode: true)
+                ? await ctx.Run(command, args, dir, env, Timeout(Step), w, ct, keep: GateJob.Keeper(GateJob.IsFailureLine), runsCode: true)
                 : await ctx.Builder!.Gate(dir, green, env, Timeout(Step), w, ct, ctx.Options.RunCodeAs);
         }
         finally
@@ -59,15 +60,37 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
             ctx.Leases.Release(lease.Id);
         }
 
-        var ok = result.ExitCode == 0;
-        await ctx.Repo.SetStatus(head, Markers.GateContext, ok ? "success" : "failure", $"main's gate {(ok ? "green" : "red")} on {ctx.Options.Machine}", ct);
-        if (ok) return await Green(head, dir, ct);
+        if (result.ExitCode != 0) return await Red(head, dir, green, result, logPath, ct);
+        await ctx.Repo.SetStatus(head, Markers.GateContext, "success", $"main's gate green on {ctx.Options.Machine}", ct);
+        return await Green(head, dir, ct);
+    }
 
+    // A red is reported, then marked: its mark holds the head for every harness (HarnessLoop.MainGatedOf),
+    // so a report that broke after it would leave a red no story names; before it, the head stays pending,
+    // which lapses to another harness's gate. A red at a head main has left behind, with a later head green
+    // since, is no news of main: it files nothing, says nothing on a story, and is marked alone. A red by
+    // the clock is this machine's reading, which may be its own slowness: told as any red is, it is not
+    // marked, so the head's pending lapses and a gate judges it again.
+    internal async Task<JobOutcome> Red(string head, string dir, string? since, ShellResult result, string logPath, CancellationToken ct)
+    {
         var why = result.TimedOut ? "timed out" : "red";
         var found = result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir);
         FoundRed(head, found);
-        await ReportRed(head, dir, green, why, GateJob.Failures(result.Output), found, logPath, ct);
-        return new JobOutcome($"main {why} at {head[..8]}", Failed: true);
+        var left = GreenSince(await ctx.Repo.Statuses(ct: ct), head);
+        if (!left) await ReportRed(head, dir, since, why, GateJob.Failures(result.Output), found, logPath, ct, GateJob.DetailOf(ctx.Texts, result.Output, dir));
+        if (!result.TimedOut) await ctx.Repo.SetStatus(head, Markers.GateContext, "failure", $"main's gate red on {ctx.Options.Machine}", ct);
+        // Not idle: an idle ending backs main's gate off on this machine (HarnessLoop.BackoffKey), the newer head's with it.
+        return left
+            ? new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed")
+            : new JobOutcome($"main {why} at {head[..8]}", Failed: true);
+    }
+
+    // Whether the gate found green a commit newer than the head: the marks come newest commit first
+    // (IRepository.Statuses), and a head they do not name has no place among them.
+    internal static bool GreenSince(IReadOnlyList<StatusMark> marks, string head)
+    {
+        return marks.Any(m => m.Sha == head)
+            && marks.TakeWhile(m => m.Sha != head).Any(m => m.Context == Markers.GateContext && m is { Ok: true, Pending: false });
     }
 
     // A red-main story whose fix merged closes itself on the first green gate of a head that holds the
@@ -152,21 +175,16 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
         return null;
     }
 
-    internal static bool Knows(string sha)
-    {
-        return Reds.ContainsKey(sha);
-    }
-
     internal static void FoundRed(string sha, IReadOnlySet<string> failed)
     {
         Reds[sha] = failed;
     }
 
-    internal async Task ReportRed(string head, string dir, string? since, string why, string failed, IReadOnlySet<string> found, string logPath, CancellationToken ct)
+    internal async Task ReportRed(string head, string dir, string? since, string why, string failed, IReadOnlySet<string> found, string logPath, CancellationToken ct, string detail = "")
     {
         var title = ctx.Texts.MainRedTitle;
         var range = since is null ? $"`{head}`" : $"`{since[..8]}..{head[..8]}`";
-        var report = HarnessTexts.Fill(ctx.Texts.MainRed, ("why", why), ("sha", head), ("range", range), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine))
+        var report = HarnessTexts.Fill(ctx.Texts.MainRed, ("why", why), ("sha", head), ("range", range), ("failed", failed), ("log", logPath), ("machine", ctx.Options.Machine), ("detail", detail))
             + (Markers.MainRed(head, found) is { } marker ? $"\n{marker}" : "");
         var body = $"{report}\n\n{ctx.Texts.Signature}";
         if ((await OwnReds(ct)).FirstOrDefault() is { Number: var n })

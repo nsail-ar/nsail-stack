@@ -151,6 +151,17 @@ scope and has nothing to be handed. A *component* registering one names no mode 
 .NET reads the mode off the render tree only for a callback whose target is the component
 itself — a lambda throws.
 
+**What is not handed over is not read in the prerender.** The defect it answers: a region's read
+(`NsLoad`, `NsForm`'s `OnLoad`, `NsPage`'s `OnCreatedAsync`) ran in the server's prerender and
+again in the client, and the server's answer was never seen: the splash covers the page until the client's
+first render, which had nothing loaded yet. Every full load read everything twice, and with no
+streaming rendering the document carrying the splash waited for all of it. So in the prerender
+`NsPartial.Send` inside a region's read does not go out, and only a `Handoff` does — the one read
+whose answer reaches the screen ([ui/hosts.md](ui/hosts.md), *NsLoad*). Not every read through
+`HandoffLedger` instead: that keeps the server's reads and their wait, and grows the payload. The
+check is the prerender's own (`AssignedRenderMode` set, `RendererInfo.IsInteractive` false), not
+"not interactive": a static render never turns interactive and has no second read to wait for.
+
 **The card half** — `NsPartial.Handoff`, where a card reads, the started-subject guard — is
 [ui/hosts.md](ui/hosts.md) (`NsDashboard`). The defect it answers: two round trips per card per
 page load, with the card's default state on screen in between. A subject card answers the null

@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using NSail.Harness.Reading;
 using NSail.Harness.Watching;
 
 namespace NSail.Harness.OpenObserve;
@@ -19,6 +20,7 @@ public static class OpenObserveServices
         services.AddSingleton(options);
         services.AddSingleton<OpenObserveLogSource>();
         services.AddSingleton<ILogSource>(sp => sp.GetRequiredService<OpenObserveLogSource>());
+        services.AddSingleton<ITelemetry>(sp => sp.GetRequiredService<OpenObserveLogSource>());
         return services;
     }
 }

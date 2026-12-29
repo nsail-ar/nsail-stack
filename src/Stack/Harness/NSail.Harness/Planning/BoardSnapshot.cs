@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using NSail.Harness.Board;
+using NSail.Harness.Locks;
 
 namespace NSail.Harness.Planning;
 
@@ -16,15 +17,55 @@ public sealed record BoardSnapshot(
     DateTimeOffset ReadAt,
     string Repo)
 {
-    // The holder of each story's lock: a harness's machine.
-    public IReadOnlyDictionary<int, string> LockHolders { get; init; } = new Dictionary<int, string>();
+    // The holder of each story's lock: a harness's job.
+    public IReadOnlyDictionary<int, LockHolder> LockHolders { get; init; } = new Dictionary<int, LockHolder>();
 
     // The release buttons whose day's cut is due on this machine's clock (Steps.Release).
     public IReadOnlyList<string> DueReleases { get; init; } = [];
 
-    // The checks (by release key) a red fix's cut asked for and still waits for: each runs on main's
-    // head now, whatever its schedule (HarnessLoop.AwaitedChecks).
-    public IReadOnlySet<string> AwaitedChecks { get; init; } = new HashSet<string>();
+    // What the read says of a day's cut that waits for its check (HarnessLoop.DueReleases).
+    public IReadOnlyList<string> ReleaseNotes { get; init; } = [];
+
+    // The parent of each closed issue an open story hangs from, where the board says one
+    // (SnapshotReader.ReadAbove); none where no issue may be a release.
+    public IReadOnlyDictionary<int, int> Above { get; init; } = new Dictionary<int, int>();
+
+    // The milestone each of those closed issues wears, where it wears one (SnapshotReader.ReadWorn).
+    public IReadOnlyDictionary<int, Milestone> WornAbove { get; init; } = new Dictionary<int, Milestone>();
+
+    // The release issues that published and stand open where stories are walked (SnapshotReader.ReadPublished).
+    public IReadOnlySet<int> PublishedReleases { get; init; } = new HashSet<int>();
+
+    // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched).
+    public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
+
+    // The milestone the walk of each stamped release gave to what shipped (SnapshotReader.StampedIn).
+    public IReadOnlyDictionary<int, int> StampedMilestones { get; init; } = new Dictionary<int, int>();
+
+    // The release issues that say they published and still stand In-Progress (SnapshotReader.Unsettled).
+    public IReadOnlySet<int> UnsettledReleases { get; init; } = new HashSet<int>();
+
+    // The published release issues the walk of their tag has stamped (SnapshotReader.ReadStamped).
+    public IReadOnlySet<int> StampedReleases { get; init; } = new HashSet<int>();
+
+    // The tag each of those that is a preview was cut as, which the walk said with its stamp.
+    public IReadOnlyDictionary<int, string> StampedTags { get; init; } = new Dictionary<int, string>();
+
+    // The board's open milestones (IBoard.Milestones); none where no issue may be a release.
+    public IReadOnlyList<Milestone> Milestones { get; init; } = [];
+
+    // The newest published version of each product the newest releases name nowhere and an open milestone
+    // reads as a version of (SnapshotReader.ReadNewest).
+    public IReadOnlyDictionary<string, string> NewestVersions { get; init; } = new Dictionary<string, string>();
+
+    // The release keys whose issue's cut waits for the check its worker needs, and why
+    // (HarnessLoop.ReleaseHolds).
+    public IReadOnlyDictionary<string, string> ReleaseHolds { get; init; } = new Dictionary<string, string>();
+
+    // The release keys whose rehearsal's newest firing is due (HarnessLoop.DueRehearsals), and what the
+    // read says of a firing it holds back or one already skipped.
+    public IReadOnlyList<string> DueRehearsals { get; init; } = [];
+    public IReadOnlyList<string> RehearsalNotes { get; init; } = [];
 
     // The Watch workers whose next pass is due and that run nowhere here, and the scheduled workers
     // (Standup, Packages) whose firing is due.
@@ -46,15 +87,30 @@ public sealed record BoardSnapshot(
     // red that sent them back may be from a head older than the fix (SnapshotReader.ReadUnjudged).
     public IReadOnlySet<int> UnjudgedFixes { get; init; } = new HashSet<int>();
 
+    // The `stalled` stories held for a hand: no analysis takes one until a hand lifts the label
+    // (SnapshotReader.ReadHandHeld).
+    public IReadOnlySet<int> HandHeld { get; init; } = new HashSet<int>();
+
     // The red-suite stories in Merged whose product published a release after their fix merged: out,
     // whatever the walk of that release has moved (SnapshotReader.ReadRedFixes).
     public IReadOnlySet<int> ShippedFixes { get; init; } = new HashSet<int>();
 
+    // Per open red-suite story, when its newest red was reported: the andon's two hours run from it
+    // (SnapshotReader.ReadRedFixes).
+    public IReadOnlyDictionary<int, DateTimeOffset> RedsLit { get; init; } = new Dictionary<int, DateTimeOffset>();
+
+    // Per open red-suite story, the open PR of its own its two hours wait for, as a person reads it
+    // (SnapshotReader.ReadRedFixes).
+    public IReadOnlyDictionary<int, string> RedsAwaited { get; init; } = new Dictionary<int, string>();
+
     // The open PRs of the default repository that move a pin (SnapshotReader.ReadPrs).
     public IReadOnlyList<PinBump> Bumps { get; init; } = [];
 
-    // The open PRs of the default repository that merge a release branch back (SnapshotReader.ReadPrs).
-    public IReadOnlyList<MergeBackPr> MergeBacks { get; init; } = [];
+    // The open PRs of the crew that name no story and are no pin's (SnapshotReader.ReadPrs).
+    public IReadOnlyList<UnlinkedPr> Unlinked { get; init; } = [];
+
+    // The default repository's newest published releases, newest first (IRepository.Releases).
+    public IReadOnlyList<Repositories.Release> Published { get; init; } = [];
 
     // Per product (lowercase), its newest published release whose stories are not walked yet.
     public IReadOnlyDictionary<string, string> Unshipped { get; init; } = new Dictionary<string, string>();

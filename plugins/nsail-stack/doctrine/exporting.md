@@ -15,7 +15,7 @@ ExportBook   the file's own name (no extension) and its pages
 ExportPage   one sheet, named: the tables that go on it
 ExportTable  the columns, and the rows as IAsyncEnumerable
 ExportRow    one row's values, positionally against the columns
-ExportFormat Text | Number | Money | Date | Percent
+ExportFormat Text | Number | Money | Date | Percent | DateTime
 ```
 
 **`ExportBook.Of(name, table)` is the shape nearly every caller wants** — one page, one table —
@@ -51,6 +51,7 @@ all, so it prints every figure in the reader's own separators.
 | | `.xlsx` (`NSail.Exporting.Excel`) | `.csv` (`NSail.Exporting`) |
 |---|---|---|
 | Cells | typed — a number stays a number, a date a date — with a per-column number format | text, in the reader's separators |
+| Moments | a DateTime column's pattern is the reader's short date and short time, spelled in Excel's codes (`tt` is `AM/PM`), so a midnight reads `00:00` | date and time, a midnight date-only |
 | Pages | one sheet per table, named after the table or its page | flattened in order, a blank line between tables |
 | Encoding | OOXML | UTF-8 **with a byte-order mark** |
 | Separator | — | derived from the decimal mark: `;` where it is a comma, `,` otherwise |
@@ -186,8 +187,8 @@ turns each into a key, a title, a format and a reader. Nothing about a column is
 nothing is discovered by looking at what a row happens to carry — **the member a column NAMED is
 read, so a row type's other members are none of an export's business.**
 
-- **The format is derived from that member's type** — a date member is a date, a numeric one a
-  number, everything else text. `NsTh Format=` exists for the one thing a CLR type cannot say:
+- **The format is derived from that member's type** — a `DateOnly` member is a Date, a
+  `DateTime` or `DateTimeOffset` one a DateTime, a numeric one a Number, everything else Text. `NsTh Format=` exists for the one thing a CLR type cannot say:
   an amount and a share are both decimals, so **Money and Percent are declared and nothing else
   is.**
 - **An enum reads as the word the cell shows.** A file saying "Supplier" where the screen said

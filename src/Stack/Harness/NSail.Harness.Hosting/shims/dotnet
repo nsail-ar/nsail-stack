@@ -42,15 +42,34 @@ ORIGINAL=("$@")
 
 lease=""
 take() {
-  local asked waited
+  local asked waited ticker
   asked=$(date +%s)
+  # The request answers only when the turn is granted, so a ticker says meanwhile that the run is
+  # queued, not hung: after HARNESS_QUEUE_FIRST seconds, then every HARNESS_QUEUE_EVERY. It ends with
+  # the shim, however the shim ends. The jobs read is open, so it can say how many wait for a turn.
+  (
+    parent=$$
+    nap=""
+    trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null; exit 0' TERM
+    sleep "${HARNESS_QUEUE_FIRST:-5}" & nap=$!; wait "$nap"
+    while kill -0 "$parent" 2>/dev/null; do
+      line="harness: waiting for a build turn ($(( $(date +%s) - asked ))s so far) — queued, not hung"
+      count="$(curl -fsS --max-time 5 "$HARNESS_URL/api/harness/jobs?recent=0" 2>/dev/null | grep -o '"[Ww]aiting":[0-9]*}' | head -1 | tr -dc '0-9')"
+      [ -z "$count" ] || line="$line; $count waiting for a turn"
+      echo "$line; still waiting" >&2
+      sleep "${HARNESS_QUEUE_EVERY:-180}" & nap=$!; wait "$nap"
+    done
+  ) &
+  ticker=$!
   # The answer is the lease id as a JSON string.
   lease="$(curl -fsS --max-time 7200 -X POST -H "Content-Type: application/json" -H "X-Harness-Token: ${HARNESS_LEASE_TOKEN:-}" \
     -d"{\"holder\":\"${HARNESS_HOLDER:-lane}\",\"rank\":${HARNESS_RANK:-9},\"pid\":$$}" "$HARNESS_URL/api/harness/leases" 2>/dev/null)" || {
+    kill "$ticker" 2>/dev/null; wait "$ticker" 2>/dev/null
     echo "harness: the harness gave no build turn (${HARNESS_URL}) — running without one" >&2
     lease=""
     return 1
   }
+  kill "$ticker" 2>/dev/null; wait "$ticker" 2>/dev/null
   waited=$(( $(date +%s) - asked ))
   lease="${lease//\"/}"
   [ "$waited" -ge 10 ] && echo "harness: waited ${waited}s for a build turn (other builds held the machine's turns)" >&2

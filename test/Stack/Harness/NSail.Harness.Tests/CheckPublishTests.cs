@@ -47,7 +47,7 @@ public sealed class CheckPublishTests : IDisposable
         }
     }
 
-    async Task<(JobOutcome Outcome, string Head)> Check(string script, bool elsewhere = false)
+    async Task<(JobOutcome Outcome, string Head)> Check(string script, bool elsewhere = false, int? red = null, MemoryBoard? board = null)
     {
         Directory.CreateDirectory(_root);
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Other);
@@ -77,15 +77,16 @@ public sealed class CheckPublishTests : IDisposable
         };
         // The checked repository is the one at Remote: the default one, or acme/lib when elsewhere.
         var repo = new Unmarked(elsewhere ? Other : Remote);
+        if (red is { } fixedRed) repo.Merges[fixedRed] = new Merge(head, DateTimeOffset.UtcNow);
         var lib = new Unmarked(elsewhere ? Remote : Other, "acme/lib");
         var workspaces = new Dictionary<string, Workspace>
         {
             [repo.Name] = new Workspace(Path.Combine(_root, "ws"), elsewhere ? Other : Remote, null, 1, "Gru", "gru@example.com"),
             [lib.Name] = new Workspace(Path.Combine(_root, "ws-lib"), elsewhere ? Remote : Other, null, 1, "Gru", "gru@example.com"),
         };
-        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0]), (lib, options.Repositories[1])]), workspaces,
+        var ctx = new JobContext(board ?? new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0]), (lib, options.Repositories[1])]), workspaces,
             new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
-        var job = new ReleaseJob(new WorkItem(WorkKind.Release, null, null, "release", "a hand's", "suite:map", null, Worker: "map", ProductName: "Map"), ctx);
+        var job = new ReleaseJob(new WorkItem(WorkKind.Release, red, null, "release", "a hand's", "suite:map", null, Worker: "map", ProductName: "Map"), ctx);
         return (await job.Run(1, Path.Combine(_root, "job.log"), CancellationToken.None), head);
     }
 
@@ -128,5 +129,48 @@ public sealed class CheckPublishTests : IDisposable
         Assert.True(outcome.Failed);
         Assert.Contains("not published: nothing under artifacts/map", outcome.Summary);
         Assert.Empty(await Shell.Git(Remote, "branch", "--list", "map"));
+    }
+
+    // A check's red whose fix is on main closes on the check's green there, whose output is published as any green's.
+    [FactOn("linux")]
+    public async Task ARedsFixGreenOnMainPublishesTheChecksOutputAndClosesIt()
+    {
+        var board = new MemoryBoard();
+        var card = board.Add(7, title: "Regression red on main (Map)", stage: Stages.Merged);
+
+        var (outcome, head) = await Check("#!/bin/sh\nmkdir -p artifacts/map\necho \"$1\" > artifacts/map/map.tsv\n", red: 7, board: board);
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal($"map at {head}", await Shell.Git(Remote, "log", "-1", "--format=%s", "map"));
+        Assert.NotNull(card.ClosedAt);
+    }
+
+    // A red's cut green on its tests whose publication fails says the step on the red, once, and puts
+    // `hand` on it: its cut is not planned again until a hand lifts it (WaitsTests). The day's cut has no red.
+    [FactOn("linux")]
+    public async Task ARedsCutThatFailsToPublishSaysTheStepOnTheRedAndPutsHandOnIt()
+    {
+        var board = new MemoryBoard();
+        var card = board.Add(7, title: "Regression red on main (Map)", stage: Stages.Merged);
+
+        var (outcome, _) = await Check("#!/bin/sh\nexit 0\n", red: 7, board: board);
+
+        Assert.True(outcome.Failed);
+        var said = Assert.Single(card.Comments);
+        Assert.Contains("its output was not published: nothing under artifacts/map", said.Body);
+        Assert.Contains(Labels.Hand, card.Labels);
+    }
+
+    [FactOn("linux")]
+    public async Task TheDaysCutThatFailsToPublishWritesOnNoStory()
+    {
+        var board = new MemoryBoard();
+        var card = board.Add(7, title: "Regression red on main (Map)", stage: Stages.Merged);
+
+        var (outcome, _) = await Check("#!/bin/sh\nexit 0\n", board: board);
+
+        Assert.True(outcome.Failed);
+        Assert.Empty(card.Comments);
+        Assert.DoesNotContain(Labels.Hand, card.Labels);
     }
 }

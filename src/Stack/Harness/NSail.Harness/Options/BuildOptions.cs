@@ -33,20 +33,36 @@ public sealed class BuildOptions
     // files they judge belong in Everything. Empty: npm is not run.
     public List<string> Npm { get; set; } = [];
 
-    // The gate also runs the affected integration test projects (it needs what they need: a worker
-    // whose When brings the database), the integration suite's own reds left out. Not when the whole
-    // solution is affected: the integration suite runs it all.
+    // The gate also runs the affected integration test projects, the integration suite's own reds left
+    // out. A machine where an endpoint the integration worker's When names as Reachable does not answer
+    // leaves them to the integration suite, as it does when the whole solution is affected.
     public bool GateIntegration { get; set; }
 
     // The parts of the repository (folder patterns, as "src/Kits/*"; a part is named by the folder
     // the pattern matches): the gate's integration projects and browser classes run for the parts a
     // change touches — a test project of a touched part's name, a class that opened a page of one —
-    // rather than for everything that builds on them. Empty: for every project the change affects.
+    // rather than for everything that builds on them; a project in no part (an app's tests, which
+    // compose what they reference) whenever the change affects it. Empty: for every project the change affects.
     public List<string> Parts { get; set; } = [];
 
-    // The gate also runs the classes of each browser suite a change can break (SuiteRecords.Select),
-    // read off the map the suite's last whole run left, its reds left out, while the cut took no more
-    // than these minutes for them; past them, or with the whole solution affected, the cut runs them.
-    // Zero: the gate runs no browser suite.
-    public int GateSuiteMinutes { get; set; }
+    // The one budget, in minutes, of a PR's selected run: the affected integration projects and the
+    // classes of each browser suite a change can break (SuiteRecords.Select), class by class, at the
+    // minutes their last cut took, by the fleet's newest record of each suite (FleetRecords). The classes
+    // a suite always runs go first and run whatever they take, then the tests the story's analysis listed
+    // (StoryTests), whether the change reaches them or not, then those whose own file changed, then the
+    // rest and the integration projects, the cheapest first; what does not fit, has no record, or this
+    // machine cannot run, the cut runs, and with the whole solution affected so does all but the classes a
+    // suite always runs and the listed tests. Zero: no browser class runs, and the integration projects run with no budget.
+    public int GateMinutes { get; set; }
+
+    // The test projects, by file name, the harness itself runs on a builder's commits before it pushes
+    // them (tests that read the tree and need nothing running): a red goes back to the same builder in
+    // the same voyage, and the push waits for its fix (DevJob). A run that names no failed test — out
+    // of GuardMinutes, a build that broke — holds nothing: the push goes up and the gate judges it.
+    // Empty: no push is judged before the gate.
+    public List<string> Guards { get; set; } = [];
+
+    // The most a run of the Guards takes, in minutes, and the most it waits for its build turn; what is left
+    // of the voyage's own time bounds both.
+    public int GuardMinutes { get; set; } = 10;
 }

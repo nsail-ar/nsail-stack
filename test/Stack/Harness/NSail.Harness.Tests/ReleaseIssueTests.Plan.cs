@@ -1,0 +1,673 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using Microsoft.Extensions.Configuration;
+using NSail.Harness.Board;
+using NSail.Harness.Jobs;
+using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
+using NSail.Harness.Workers;
+
+namespace NSail.Harness.Tests;
+
+// When the release an issue asks for is planned: armed, its scope resolved, once, for its product's
+// release worker and no other.
+public partial class ReleaseIssueTests
+{
+    const string Release = "release,area:shop";
+    const string M13 = "shop/v1.3";
+    const string M14 = "shop/v1.4";
+    const string M20 = "shop/v2.0";
+
+    static readonly PlannerOptions Asking = new() { ReleaseLabel = "release", Products = ReleaseIssues.Products(SampleWorkers.Options) };
+
+    static Plan Plan(Fixture board)
+    {
+        return SampleWorkers.Plan(board.Build(), Asking);
+    }
+
+    [Fact]
+    public void WithNoReleaseLabelAnIssueThatWearsItIsAStoryLikeAnyOther()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(7, "Ready", Release).Build());
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(WorkKind.Dev, item.Kind);
+        Assert.Equal(7, item.Story);
+    }
+
+    [Fact]
+    public void AnArmedReleaseWhoseScopeLandedIsPlannedOnceForItsProductsReleaseWorker()
+    {
+        var plan = Plan(new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, "Ready", Release).Wears(7, M13));
+
+        var item = Assert.Single(plan.Items, i => i.Kind == WorkKind.Release);
+        Assert.Equal(7, item.Story);
+        Assert.Equal("shop", item.Product);
+        Assert.Equal("release-shop", item.Worker);
+        Assert.Equal(ReleaseJob.AskedBy(7), item.Why);
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7 && i.Kind != WorkKind.Release);
+    }
+
+    // A release that pressed its workflow is no job's while the version may still come out: its job goes
+    // again once the code host shows the release, whatever holds the issue, or once the wait is over —
+    // to say so, and, with `hand` taken off after that word, to press again.
+    [Theory]
+    [InlineData(10, false, null, false, false)]
+    [InlineData(59, false, null, false, false)]
+    [InlineData(61, false, null, false, true)]
+    [InlineData(10, false, "shop/v1.3.0", false, true)]
+    [InlineData(90, true, null, true, false)]
+    [InlineData(90, true, "shop/v1.3.0", true, true)]
+    [InlineData(90, true, null, false, true)]
+    public void AReleaseThatPressedItsWorkflowIsTakenAgainOnceItsVersionIsOutOrItsWaitIsOver(int minutes, bool said, string? tag, bool hand, bool taken)
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, "In-Progress", hand ? $"{Release},hand" : Release).Wears(7, M13)
+            .Pressed(7, TimeSpan.FromMinutes(minutes), said, tag);
+
+        var plan = Plan(board);
+        var elsewhere = Plan(board.HeldBy(7, "dev2"));
+
+        Assert.Equal(taken, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release && i.Why == ReleaseJob.AskedBy(7)));
+        Assert.DoesNotContain(elsewhere.Items, i => i.Story == 7);
+        Assert.Equal(!taken && !hand, plan.Notes.Any(n => n.EndsWith($" waits for release-shop.yml to bring its version out: pressed {minutes} min ago, said after 60", StringComparison.Ordinal)));
+    }
+
+    // From its press on a release goes by what the press recorded: its milestone renamed since, it waits
+    // for its version and is taken once the wait is over, as any that pressed, and is no pair to say. Once
+    // the wait was said the cut is to make again, and the pair is read as it stands.
+    [Theory]
+    [InlineData(10, false, false)]
+    [InlineData(61, false, true)]
+    [InlineData(90, true, false)]
+    public void AReleaseWhoseMilestoneWasRenamedAfterItsPressWaitsAndIsTakenAsAnyThatPressed(int minutes, bool said, bool taken)
+    {
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, "Sprint 12").Story(7, "In-Progress", Release).Wears(7, "Sprint 12").Pressed(7, TimeSpan.FromMinutes(minutes), said);
+
+        var plan = Plan(board);
+        var snapshot = board.Build();
+        var refusals = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Refusals();
+
+        Assert.Equal(taken, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release));
+        Assert.Equal(said, plan.Notes.Any(n => n.Contains("reads as no version of Shop", StringComparison.Ordinal)));
+        Assert.Equal(said ? [7] : [], refusals.Select(r => r.Release));
+        Assert.Equal(!taken && !said, plan.Notes.Any(n => n.Contains(" waits for release-shop.yml to bring its version out", StringComparison.Ordinal)));
+    }
+
+    // A release that said it published and still stands In-Progress has steps to do: its job is due
+    // whatever it wears, waits for or is paired with.
+    [Theory]
+    [InlineData(Release, M13, true)]
+    [InlineData(Release + ",hand", M13, true)]
+    [InlineData(Release + ",hand", "Sprint 12", true)]
+    [InlineData(Release + ",hand", M13, false)]
+    public void AReleaseThatSaidItPublishedAndStillStandsInProgressIsTakenWhateverHoldsIt(string labels, string milestone, bool unsettled)
+    {
+        var board = new Fixture().Story(9, "Ready").Story(7, "In-Progress", labels, blockers: [9]).Wears(7, milestone);
+        if (unsettled) board.Unsettled(7);
+
+        var plan = Plan(board);
+
+        Assert.Equal(unsettled, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release && i.Why == ReleaseJob.AskedBy(7)));
+    }
+
+    // What a release waits for holds its cut, not the word that its press brought nothing out, nor its
+    // publishing; pressed again, it waits as any armed release.
+    [Theory]
+    [InlineData(10, false, null, false)]
+    [InlineData(61, false, null, true)]
+    [InlineData(10, false, "shop/v1.3.0", true)]
+    [InlineData(90, true, null, false)]
+    public void WhatAReleaseWaitsForHoldsNeitherTheWordOfItsPressNorItsPublishing(int minutes, bool said, string? tag, bool taken)
+    {
+        var plan = Plan(new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(9, "Ready").Story(7, "In-Progress", Release, blockers: [9]).Wears(7, M13)
+            .Pressed(7, TimeSpan.FromMinutes(minutes), said, tag));
+
+        Assert.Equal(taken, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release));
+        Assert.Equal(said, plan.Notes.Any(n => n.EndsWith(" waits for #9", StringComparison.Ordinal)));
+    }
+
+    // The building of a later version waits for the earlier one to cut its branch, not to publish: a
+    // release that pressed its workflow has cut it. The cut of the later version waits for it to publish.
+    [Theory]
+    [InlineData("Ready")]
+    [InlineData("Merged")]
+    public void AReleaseThatPressedItsWorkflowHasCutItsBranchAndHasNotPublished(string later)
+    {
+        var plan = Plan(new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, "In-Progress", Release).Wears(7, M13).Pressed(7, TimeSpan.FromMinutes(10))
+            .Story(4, later, "area:shop").Wears(4, M14).Story(8, "Ready", Release).Wears(8, M14));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story is 7 or 8);
+        if (later == "Ready") Assert.Contains(plan.Items, i => i.Story == 4 && i.Kind == WorkKind.Dev);
+        else Assert.Contains("release #8 waits for #7 (1.3.0) to publish", plan.Notes);
+    }
+
+    [Fact]
+    public void AReleaseBeingCutIsNotPlannedAgain()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).Cutting("release-shop.yml"));
+
+        Assert.Empty(plan.Items);
+    }
+
+    [Fact]
+    public void TheDaysCutAndAnIssuesReleaseOfOneProductAreOneCut()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).Due("release-shop.yml").Due("release-clinic.yml"));
+
+        var cuts = plan.Items.Where(i => i.Kind == WorkKind.Release).ToList();
+        Assert.Equal(["shop", "clinic"], cuts.Select(c => c.Product));
+        Assert.Equal([7, null], cuts.Select(c => c.Story));
+    }
+
+    // Whatever hangs from it: the reds its cut found are its children, and its analysis is still its own.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void InAnalyzeItsAnalysisTakesItWhateverHangsFromIt(int children)
+    {
+        var plan = Plan(new Fixture().Story(7, "Analyze", Release, subs: children));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(WorkKind.Analyze, item.Kind);
+        Assert.Equal(7, item.Story);
+    }
+
+    // No worker over stories takes it and no keeper moves it, an epic's among them: its children done close nothing.
+    [Theory]
+    [InlineData("Backlog", "")]
+    [InlineData("In-Progress", "hand")]
+    [InlineData("Review", "")]
+    [InlineData("Merged", "")]
+    [InlineData("QA", "")]
+    [InlineData("Ready", "hand")]
+    [InlineData("Ready", "ruling")]
+    [InlineData("Ready", "blocked")]
+    [InlineData("Ready", "stalled")]
+    [InlineData("Ready", "unwalkable")]
+    public void OutOfReadyOrUnderAHoldNoWorkerTakesIt(string stage, string hold)
+    {
+        var plan = Plan(new Fixture().Story(7, stage, $"{Release},{hold}", subs: 2, ownPercent: 100).Pr(7, 70));
+
+        Assert.Empty(plan.Items);
+        Assert.DoesNotContain(plan.Chores, c => c.Story == 7);
+    }
+
+    // In-Progress its release is running: the stage is its job's, which takes it again, and no builder's.
+    [Fact]
+    public void InProgressItIsItsReleaseJobsAgainAndNoStoryBeingBuilt()
+    {
+        var plan = SampleWorkers.Plan(new Fixture().Story(1, "Ready").Story(7, "In-Progress", Release).Pr(7, 70, CiState.Red).Build(), Asking with { WipLimit = 1 });
+
+        Assert.Equal([(WorkKind.Release, 7), (WorkKind.Dev, 1)], plan.Items.Select(i => (i.Kind, i.Story!.Value)));
+        Assert.DoesNotContain(plan.Chores, c => c.Story == 7);
+        Assert.Empty(plan.Stuck);
+    }
+
+    [Fact]
+    public void AnIssueOfItsMilestoneThatHasNotLandedHoldsItAndTheNoteNamesIt()
+    {
+        var plan = Plan(new Fixture().Story(3, "Ready", "area:shop").Wears(3, M13).Story(4, "Merged").Wears(4, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Contains("release #7 (Shop 1.3) waits for #3", plan.Notes);
+    }
+
+    // The scope is the milestone's issues: what hangs from the release and wears another milestone, or
+    // none, holds nothing and is said; a red hangs from it by right and another release issue is no scope.
+    [Fact]
+    public void WhatHangsFromItOutOfItsMilestoneIsNoScopeAndIsSaid()
+    {
+        var plan = Plan(new Fixture().Story(3, "Ready", "area:shop", parent: 7).Story(4, "Ready", parent: 7).Wears(4, "Sprint 12").Story(5, "Merged").Wears(5, M13)
+            .Story(6, "Analyze", "p1", title: "Regression red on main (Shop)", parent: 7).Story(7, "Ready", "release,area:shop,hand", title: "Shop 1.3", subs: 3).Wears(7, M13)
+            .Story(8, "Ready", Release, title: "A preview", subs: 1).Story(9, "Ready", parent: 8));
+
+        Assert.Equal(["release #7 (Shop 1.3): #3, #4 hang from it and wear another milestone or none — no scope of the release, which is the issues that wear its milestone"],
+            plan.Notes.Where(n => n.StartsWith("release #7 (Shop 1.3):", StringComparison.Ordinal)));
+        Assert.Contains("release #8 (A preview): #9 hangs from it — no scope: a release that wears no milestone is a preview, which cuts the default branch as it is", plan.Notes);
+        Assert.Contains(plan.Items, i => i.Story == 8 && i.Kind == WorkKind.Release);
+        Assert.True(Built(plan, 3));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("release #", StringComparison.Ordinal) && n.Contains("waits for", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ABlockerOutOfItsMilestoneHoldsItToo()
+    {
+        var plan = Plan(new Fixture().Story(5, "Review").Story(7, "Ready", Release, title: "Shop 1.3", blockers: [5]).Wears(7, M13));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Contains("release #7 (Shop 1.3) waits for #5", plan.Notes);
+    }
+
+    // A story merged into a pinned repository lands in the product once a release of that repository holds it.
+    [Fact]
+    public void AStoryMergedWhereAPinHasNotBroughtItHoldsIt()
+    {
+        var plan = Plan(new Fixture().Story(5, "Merged", "area:stack").Wears(5, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13).AwaitingRelease(5));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Contains("release #7 (Shop 1.3) waits for #5", plan.Notes);
+    }
+
+    // A sub-issue the board does not read (another repository's) wears no milestone of this one: no scope.
+    [Fact]
+    public void AnOpenChildTheBoardDoesNotReadHoldsNothing()
+    {
+        var plan = Plan(new Fixture().Story(3, "Merged").Wears(3, M13).Story(7, "Ready", Release, title: "Shop 1.3", subs: 1).OpenSubIssues(7, 1).Wears(7, M13));
+
+        Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
+    }
+
+    [Theory]
+    [InlineData("Ready", false)]
+    [InlineData("Merged", true)]
+    public void AnEpicOfItsMilestoneIsResolvedWhenEveryStoryUnderItIs(string last, bool due)
+    {
+        var plan = Plan(new Fixture().Story(3, "Backlog", subs: 2).Wears(3, M13).Story(31, "QA", parent: 3).Story(32, "Backlog", subs: 1, parent: 3).Story(321, last, "hand", parent: 32)
+            .Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13));
+
+        Assert.Equal(due, plan.Items.Any(i => i.Story == 7 && i.Kind == WorkKind.Release));
+        Assert.Equal(!due, plan.Notes.Contains("release #7 (Shop 1.3) waits for #3"));
+    }
+
+    // An armed release nobody would ever cut is said: a product no Release worker of the fleet names, or one
+    // released from another repository. One a worker of another machine cuts is that machine's, and silent.
+    [Theory]
+    [InlineData("area:books", "release #7 (Books 1.0) is Books's, which no Release worker cuts from the default repository (a worker's Product is the product's name in Harness:Products) — no release job takes it")]
+    [InlineData("area:admin", null)]
+    public void AnArmedReleaseOfAProductNoWorkerCutsIsSaid(string area, string? note)
+    {
+        var products = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase) { ["Shop"] = ["area:shop"], ["Books"] = ["area:books"], ["Admin"] = ["area:admin"] };
+        var here = SampleWorkers.Workers.Where(w => w.Options.Product != "Admin").ToList();
+
+        var plan = WorkerPlanner.Make(new Fixture().Story(7, "Ready", $"release,{area}", title: "Books 1.0").Build(), here, new PlannerOptions { ReleaseLabel = "release", Products = products, ReleaseProducts = ["Shop", "Clinic", "Admin"] });
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Equal(note is null ? [] : [note], plan.Notes.Where(n => n.StartsWith("release #7", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void AnArmedReleaseOfAProductReleasedFromAnotherRepositoryIsSaidAndNotCut()
+    {
+        var options = Scheduleless(label: true, check: true);
+        options.Repositories.Add(new RepositoryOptions { Name = "acme/lib", Label = "area:lib" });
+        options.Workers["release-shop"].Repository = "acme/lib";
+
+        var plan = WorkerPlanner.Make(new Fixture().Story(7, "Ready", Release, title: "Shop 1.3").Build(), Worker.Compile(options), new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(options) });
+
+        Assert.Empty(plan.Items);
+        Assert.Contains("release #7 (Shop 1.3) is Shop's, released from acme/lib: a release issue cuts only a product of the default repository — no release job takes it", plan.Notes);
+    }
+
+    // Published, the issue waits where its stories are walked: no worker's, no keeper's while one is open.
+    [Fact]
+    public void APublishedReleaseInQaIsNotPlannedAgainAndNoWorkerTakesIt()
+    {
+        var plan = WorkerPlanner.Make(new Fixture().Story(41, "QA", "area:shop").Wears(41, M13).Story(7, "QA", Release, title: "Shop 1.3").Wears(7, M13).ReleasePublished(7).Stamped(7).Build(),
+            ClosingEpics, Asking);
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.DoesNotContain(plan.Chores, c => c.Story == 7);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("#7", StringComparison.Ordinal));
+    }
+
+    // The keeper that closes an epic whose children are all closed closes a published release, and says the
+    // version is walked: once the walk of its tag stamped it, no open issue wears its milestone and nothing
+    // open hangs from it. One that has not published closes by its cut alone.
+    [Theory]
+    [InlineData(true, true, false, 0, true)]
+    [InlineData(true, true, true, 0, false)]
+    [InlineData(true, false, false, 0, false)]
+    [InlineData(true, true, false, 1, false)]
+    [InlineData(false, true, false, 0, false)]
+    public void APublishedReleaseClosesOnceItsVersionIsWalkedAndNotBefore(bool published, bool stamped, bool member, int hung, bool closes)
+    {
+        var board = new Fixture().Story(7, published ? "QA" : "In-Progress", Release, title: "Shop 1.3", subs: 1 + hung, ownPercent: 100).OpenSubIssues(7, hung).Wears(7, M13);
+        if (member) board.Story(41, "QA", "area:shop").Wears(41, M13);
+        if (published) board.ReleasePublished(7);
+        if (stamped) board.Stamped(7);
+
+        var plan = WorkerPlanner.Make(board.Build(), ClosingEpics, Asking);
+
+        var chores = plan.Chores.Where(c => c.Story == 7).Select(c => (c.Kind, c.Value)).ToList();
+        if (closes) Assert.Equal([(ChoreKind.MoveStage, "Closed"), (ChoreKind.Close, ""), (ChoreKind.Comment, "Every story of this release is closed: the version is walked.")], chores);
+        else Assert.Empty(chores);
+    }
+
+    // A preview wears no milestone: its stories are the open ones that wear the milestone titled as its
+    // tag, which the walk gave to what shipped wearing none. It closes once that walk stamped it, they
+    // are closed and so are its reds; a story that shipped in it wearing another milestone holds nothing.
+    [Theory]
+    [InlineData(true, null, 0, true)]
+    [InlineData(false, null, 0, false)]
+    [InlineData(true, "shop/v1.0.1", 0, false)]
+    [InlineData(true, "shop/v2.0", 0, true)]
+    [InlineData(true, null, 1, false)]
+    public void APublishedPreviewClosesOnceTheWalkOfItsTagStampedItAndTheStoriesOfThatTagAreClosed(bool stamped, string? worn, int hung, bool closes)
+    {
+        var board = new Fixture().Story(7, "QA", Release, subs: hung, ownPercent: 100).OpenSubIssues(7, hung).ReleasePublished(7).Story(41, "QA", "area:shop");
+        if (worn is not null) board.Wears(41, worn);
+        if (stamped) board.Stamped(7, "shop/v1.0.1");
+
+        var plan = WorkerPlanner.Make(board.Build(), ClosingEpics, Asking);
+
+        Assert.Equal(closes, plan.Chores.Any(c => c.Story == 7 && c.Kind == ChoreKind.Close));
+    }
+
+    // What holds another release is that this one published, not that its stories are walked.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReleaseThatPublishedHoldsNoReleaseItBlocksNorALaterVersion(bool published)
+    {
+        var board = new Fixture().Story(41, "QA", "area:shop").Wears(41, M13).Story(7, "QA", Release, title: "Shop 1.3").Wears(7, M13)
+            .Story(8, "Ready", Release, title: "Shop 1.4", blockers: [7]).Wears(8, M14);
+        if (published) board.ReleasePublished(7);
+
+        var plan = Plan(board);
+
+        Assert.Equal(published, plan.Items.Any(i => i.Story == 8 && i.Kind == WorkKind.Release));
+        Assert.Equal(!published, plan.Notes.Contains("release #8 (Shop 1.4) waits for #7"));
+    }
+
+    [Fact]
+    public async Task TheReleasesThatStandInQaAndSayTheyPublishedAreRead()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, "Shop 1.3", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", "harness"));
+        board.Add(8, "Shop 1.4", stage: Stages.Qa, labels: ["release", "area:shop"]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", "someone"));
+        board.Add(9, "Shop 1.5", stage: Stages.Ready, labels: ["release", "area:shop"]).Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", "harness"));
+        board.Add(10, "a story", stage: Stages.Qa);
+        var options = Scheduleless(label: true, check: true);
+        var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>> { ["get_Name"] = _ => "acme/app", ["Login"] = _ => Task.FromResult("harness") }), options.Repositories[0])]);
+
+        var published = await new SnapshotReader(board, repos, null!, options).ReadPublished(await board.Stories());
+
+        Assert.Equal([7], published);
+    }
+
+    static readonly IReadOnlyList<Worker> ClosingEpics = Worker.Compile(WithEpicsDone());
+
+    // The sample's workers and the keeper a deployment closes its epics with.
+    static HarnessOptions WithEpicsDone()
+    {
+        const string keeper = "Harness:Workers:epics-done";
+        var o = new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json")).AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [$"{keeper}:Type"] = "UpdateBoard",
+            [$"{keeper}:Priority"] = "121",
+            [$"{keeper}:Filter:Status"] = "!Closed",
+            [$"{keeper}:Filter:SubIssues"] = ">0",
+            [$"{keeper}:Filter:EpicDone"] = "true",
+            [$"{keeper}:On:Executed:0:MoveTo"] = "Closed",
+            [$"{keeper}:On:Executed:1:Close"] = "true",
+        }).Build().GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        foreach (var w in o.Workers.Values.Where(w => !w.Enabled)) w.Enabled = true;
+        return o;
+    }
+
+    // An epic may span two versions: what hangs from it and wears the later one's milestone is the later
+    // release's, and holds the earlier one no more than the earlier one's stories hold the later.
+    [Theory]
+    [InlineData(M13, M14)]
+    [InlineData(M14, M13)]
+    public void AnEpicThatSpansTwoVersionsHoldsEachReleaseByItsOwnStories(string epic, string child)
+    {
+        var board = new Fixture().Story(50, "Backlog", "area:shop", subs: 2).Wears(50, epic).Story(51, "Merged", "area:shop", parent: 50).Story(52, "Ready", "area:shop", parent: 50).Wears(52, child)
+            .Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13).Story(8, "Ready", Release, title: "Shop 1.4").Wears(8, M14);
+
+        var plan = Plan(board);
+
+        if (epic == M13)
+        {
+            Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
+            Assert.Contains("#52 waits: its release #8 is blocked by #7 (1.3.0 has not cut its branch)", plan.Notes);
+            return;
+        }
+        Assert.Contains("release #7 (Shop 1.3) waits for #52", plan.Notes);
+        Assert.True(Built(plan, 52));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("release #8 (Shop 1.4) waits for", StringComparison.Ordinal));
+    }
+
+    // A closed epic is in no read of the open stories: the milestone it wears places what hangs from it all
+    // the same, through another closed one between them.
+    [Fact]
+    public void AClosedEpicThatWearsTheMilestoneHidesNoOpenStoryFromTheRelease()
+    {
+        var board = new Fixture().Story(2, "Ready").Story(3, "Ready", "area:shop", parent: 5).Story(7, "Ready", Release, title: "Shop 1.3", blockers: [2]).Wears(7, M13);
+
+        var hidden = Plan(board);
+        var plan = Plan(board.Above(5, 4).ClosedWears(4, M13));
+
+        Assert.Contains("release #7 (Shop 1.3) waits for #2", hidden.Notes);
+        Assert.True(Built(hidden, 3));
+        Assert.Contains("release #7 (Shop 1.3) waits for #3, #2", plan.Notes);
+        Assert.True(Built(plan, 3));
+        Assert.Equal("epic", plan.Items.Single(i => i.Story == 3 && i.Kind == WorkKind.Dev).Tier);
+        Assert.Equal("rest", hidden.Items.Single(i => i.Story == 3 && i.Kind == WorkKind.Dev).Tier);
+    }
+
+    // The plan asks the board what a closed issue hangs from once, and only where an issue may be a release.
+    [Fact]
+    public async Task TheBoardSaysWhatAClosedParentOfAnOpenStoryHangsFrom()
+    {
+        var board = new MemoryBoard();
+        board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]).Children.Add(5);
+        board.Add(5, "an epic", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Children.Add(4);
+        board.Add(4, "an epic under it", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Children.Add(3);
+        board.Add(3);
+        board.Add(6, "an epic").Children.Add(61);
+        board.Add(61);
+        var issues = await board.Stories();
+        var reader = new SnapshotReader(board, null!, null!, Scheduleless(label: true, check: true));
+
+        var above = await reader.ReadAbove(issues);
+        await reader.ReadAbove(issues);
+        var off = await new SnapshotReader(board, null!, null!, new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] }).ReadAbove(issues);
+
+        Assert.Equal([(4, 5), (5, 7)], above.OrderBy(a => a.Key).Select(a => (a.Key, a.Value)));
+        Assert.Equal([4, 5], board.AskedAbove);
+        Assert.Empty(off);
+    }
+
+    // The milestone of a closed issue comes with what was read already: its open child's own read, or the
+    // answer that named it as a parent.
+    [Fact]
+    public async Task TheBoardSaysTheMilestoneAClosedIssueAboveAnOpenStoryWears()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13);
+        var epic = board.Add(5, "an epic", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        epic.Children.Add(4);
+        epic.Milestone = plan.Number;
+        board.Add(4, "an epic under it", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Children.Add(3);
+        board.Add(3);
+        var near = board.Add(6, "another", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        near.Children.Add(61);
+        near.Milestone = board.Plan(M14).Number;
+        board.Add(61);
+        var issues = await board.Stories();
+        var reader = new SnapshotReader(board, null!, null!, Scheduleless(label: true, check: true));
+
+        var worn = reader.ReadWorn(issues, await reader.ReadAbove(issues));
+
+        Assert.Equal([(5, M13), (6, M14)], worn.OrderBy(w => w.Key).Select(w => (w.Key, w.Value.Title)));
+        Assert.Equal([4, 5, 6], board.AskedAbove);
+    }
+
+    // The red its own cut filed hangs from it and is no scope, and the release is the red's job's while it is
+    // open: under a hold or another job's lock, the release waits with it and no pass runs its suite again.
+    [Theory]
+    [InlineData("p1,ruling")]
+    [InlineData("p1,blocked")]
+    [InlineData("p1")]
+    public void BesideAnOpenRedOfItsOwnCutTheReleaseWaitsAndTheRedIsNoScope(string labels)
+    {
+        var plan = Plan(new Fixture().Story(3, "Merged").Wears(3, M13).Story(9, "Analyze", labels, title: "Regression red on main (Shop)", parent: 7).Wears(9, M13)
+            .Story(7, "In-Progress", Release, title: "Shop 1.3", subs: 1).OpenSubIssues(7, 1).Wears(7, M13).HeldBy(9, "box2"));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 7);
+        Assert.Equal(["release #7 (Shop 1.3) waits for its red #9"], plan.Notes.Where(n => n.StartsWith("release #7", StringComparison.Ordinal)));
+    }
+
+    // Two entries of Harness:Products named alike but for their case are one product, and with no release
+    // label nothing reads the products at all.
+    [Fact]
+    public void ProductsNamedAlikeButForTheirCaseAreOneAndAreNotReadWithNoReleaseLabel()
+    {
+        var options = Scheduleless(label: true, check: true);
+        options.Products["store"] = new ProductOptions { Name = "shop", Labels = ["area:store"] };
+        var off = Scheduleless(label: false, check: true);
+        off.Products["store"] = new ProductOptions { Name = "shop", Labels = ["area:store"] };
+
+        var products = ReleaseIssues.Products(options);
+
+        Assert.Equal(["area:shop", "area:store"], Assert.Single(products).Value);
+        Assert.Equal("release", HarnessLoop.PlannerOptionsOf(options).ReleaseLabel);
+        Assert.Empty(HarnessLoop.PlannerOptionsOf(off).Products);
+    }
+
+    // An issue left asking for a version the product already published will never publish it.
+    [Fact]
+    public void AnIssueAskingForAVersionAlreadyPublishedHoldsNoLaterOne()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).Wears(7, M14).Story(8, "Backlog", Release).Wears(8, M13).Tagged("shop/v1.3.0"));
+
+        Assert.Contains(plan.Items, i => i.Story == 7 && i.Kind == WorkKind.Release);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OfTwoVersionsOfAProductTheLowerPublishesFirstWhereverItStands()
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", Release).Wears(7, M14).Story(8, "Backlog", Release).Wears(8, M13));
+
+        Assert.Empty(plan.Items);
+        Assert.Contains("release #7 waits for #8 (1.3.0) to publish", plan.Notes);
+    }
+
+    [Fact]
+    public void APreviewAndAnotherProductsReleaseWaitForNoVersion()
+    {
+        var plan = Plan(new Fixture().Story(6, "Ready", Release).Story(8, "Backlog", Release).Wears(8, "shop/v1.3.0")
+            .Story(9, "Ready", "release,area:clinic").Wears(9, "clinic/v2.0").Story(10, "Merged").Wears(10, "clinic/v2.0"));
+
+        Assert.Equal([(6, "shop"), (9, "clinic")], plan.Items.Where(i => i.Kind == WorkKind.Release).Select(i => (i.Story!.Value, i.Product!)));
+    }
+
+    // A release that blocks another holds its cut until it publishes, whatever the product.
+    [Fact]
+    public void AReleaseBlockedByAnotherIsCutOnceThatOnePublishes()
+    {
+        var plan = Plan(new Fixture().Story(7, "In-Progress", "release,area:clinic,hand").Story(8, "Ready", Release, title: "Shop 2.0", blockers: [7]));
+
+        Assert.DoesNotContain(plan.Items, i => i.Story == 8);
+        Assert.Contains("release #8 (Shop 2.0) waits for #7", plan.Notes);
+    }
+
+    [Theory]
+    [InlineData("release")]
+    [InlineData("release,area:shop,area:clinic")]
+    public void AReleaseOfNoOneProductIsNotCutAndThePlanSaysSo(string labels)
+    {
+        var plan = Plan(new Fixture().Story(7, "Ready", labels, title: "the next one"));
+
+        Assert.Empty(plan.Items);
+        Assert.Contains("release #7 (the next one) wears the label of no product, or of several — no release job takes it", plan.Notes);
+    }
+
+    [Fact]
+    public void AReleaseWaitsForTheCheckItsWorkerNeeds()
+    {
+        var options = Scheduleless(label: true, check: true);
+        var board = new Fixture().Story(7, "Ready", Release, title: "Shop 1.3").CheckHolds("release-shop.yml", "red at abcdef12").Build();
+
+        var plan = WorkerPlanner.Make(board, Worker.Compile(options), new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(options) });
+
+        Assert.Empty(plan.Items);
+        Assert.Contains("release #7 (Shop 1.3) waits for its Integration check: red at abcdef12", plan.Notes);
+    }
+
+    static HarnessOptions Scheduleless(bool label, bool check = false)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Harness:Board:ReleaseLabel"] = label ? "release" : null,
+            ["Harness:Products:shop:Name"] = "Shop",
+            ["Harness:Products:shop:Labels:0"] = "area:shop",
+            ["Harness:Workers:release-shop:Type"] = "Release",
+            ["Harness:Workers:release-shop:Product"] = "Shop",
+            ["Harness:Workers:release-shop:Workflow"] = "release-shop.yml",
+            ["Harness:Workers:release-shop:Paths"] = ".github/products/shop.paths",
+            ["Harness:Workers:release-shop:Command"] = "walk.sh",
+        };
+        if (check)
+        {
+            settings["Harness:Repositories:0:Name"] = "acme/app";
+            settings["Harness:Repositories:0:Build:Integration:0"] = "Acme.Data.Testing";
+            settings["Harness:Workers:integration:Type"] = "Release";
+            settings["Harness:Workers:integration:Product"] = "Integration";
+            settings["Harness:Workers:integration:Integration"] = "true";
+            settings["Harness:Workers:release-shop:Needs"] = "Integration";
+        }
+        return new ConfigurationBuilder().AddInMemoryCollection(settings).Build().GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+    }
+
+    // A deployment may run by release issues alone: its release workers have no schedule, nothing is ever
+    // due on its own, and an armed issue is cut.
+    [Fact]
+    public void WithNoScheduleAReleaseWorkerCutsOnlyWhatAnIssueAsksFor()
+    {
+        var options = Scheduleless(label: true);
+        var workers = Worker.Compile(options);
+        var none = new Dictionary<string, IReadOnlyList<StatusMark>>();
+        var asking = new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(options) };
+
+        var (due, notes) = HarnessLoop.DueReleases(workers, [], none, DateTimeOffset.UtcNow);
+        var idle = WorkerPlanner.Make(new Fixture().Story(1, "Merged").Build(), workers, asking);
+        var asked = WorkerPlanner.Make(new Fixture().Story(7, "Ready", Release).Build(), workers, asking);
+
+        Assert.Empty(due);
+        Assert.Empty(notes);
+        Assert.Empty(HarnessLoop.DueRehearsals(workers, [], [], DateTimeOffset.UtcNow).Due);
+        Assert.Empty(idle.Items);
+        var cut = Assert.Single(asked.Items);
+        Assert.Equal((WorkKind.Release, 7, "shop"), (cut.Kind, cut.Story, cut.Product));
+    }
+
+    [Fact]
+    public void AReleaseWorkerWithNoScheduleAndNoReleaseLabelIsRefused()
+    {
+        var refused = Assert.Throws<InvalidOperationException>(() => Worker.Compile(Scheduleless(label: false)));
+
+        Assert.Contains("Harness:Workers:release-shop: a Release needs When.Schedule (its day's cut) or Harness:Board:ReleaseLabel", refused.Message);
+    }
+
+    // The check a release's cut needs runs when a release asks for it, schedule or none, until it answers;
+    // meanwhile, and while it is red, the release waits.
+    [Fact]
+    public void ACheckAReleaseAskedForIsDueUntilItAnswersAndHoldsTheReleaseMeanwhile()
+    {
+        var workers = Worker.Compile(Scheduleless(label: true, check: true));
+        var none = new Dictionary<string, IReadOnlyList<StatusMark>>();
+        var now = DateTimeOffset.UtcNow;
+        var key = workers.Single(w => w.Options.Product == "Integration").Options.ReleaseKey!;
+        StatusMark Mark(string sha, string context, bool ok = true)
+        {
+            return new(sha, context, ok, now.AddMinutes(-5));
+        }
+        var asked = Mark("bbbbbbbbbbbb", Markers.AskedContext("integration"));
+        IReadOnlyList<StatusMark> unanswered = [asked, Mark("aaaaaaaaaaaa", Markers.SuiteContext("integration"))];
+        IReadOnlyList<StatusMark> green = [Mark("bbbbbbbbbbbb", Markers.SuiteContext("integration")), asked];
+        IReadOnlyList<StatusMark> red = [Mark("cccccccccccc", Markers.SuiteContext("integration"), ok: false), asked];
+
+        Assert.Equal([key], HarnessLoop.DueReleases(workers, unanswered, none, now).Due);
+        Assert.Empty(HarnessLoop.DueReleases(workers, green, none, now).Due);
+        Assert.Empty(HarnessLoop.DueReleases(workers, red, none, now).Due);
+        Assert.Equal("asked for at bbbbbbbb, no verdict since", HarnessLoop.ReleaseHolds(workers, unanswered, "bbbbbbbbbbbb")["release-shop.yml"]);
+        Assert.Empty(HarnessLoop.ReleaseHolds(workers, green, "bbbbbbbbbbbb"));
+        Assert.Equal("red at cccccccc", HarnessLoop.ReleaseHolds(workers, red, "cccccccccccc")["release-shop.yml"]);
+        // A red behind main's head says nothing of the head: the release is planned, and asks again there.
+        Assert.Empty(HarnessLoop.ReleaseHolds(workers, red, "dddddddddddd"));
+    }
+}

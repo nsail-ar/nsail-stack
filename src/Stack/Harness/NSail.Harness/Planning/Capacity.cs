@@ -17,10 +17,16 @@ public static class Capacity
         };
     }
 
-    // What this item holds while it runs: its kind's, less the browser for a release that opens none.
+    // What this item holds while it runs: its kind's, less the browser for a release that opens none,
+    // and a browser besides for a gate that runs the browser suites.
     public static IReadOnlyList<Resource> Needs(WorkItem item)
     {
-        return item is { Kind: WorkKind.Release, Browserless: true } ? [Resource.Build] : Needs(item.Kind);
+        return item switch
+        {
+            { Kind: WorkKind.Release, Browserless: true } => [Resource.Build],
+            { Kind: WorkKind.Gate, Suites: true } => [Resource.Build, Resource.Browser],
+            _ => Needs(item.Kind),
+        };
     }
 
     // A story started from the queue holds its agent for hours: it never takes the last one, so a

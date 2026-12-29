@@ -72,11 +72,14 @@ public class QaWalkTests
         card.Comments.Add(new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
         Assert.Equal(now.AddMinutes(-8) + QaJob.DoubtRecheck, (await run()).HeldUntil);
 
-        board.Lifts[1] = now.AddMinutes(-1);
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-2), own: true);
+        Assert.True((await run()).Idle);
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-1), by: "ana");
         Assert.Equal("NotApplicable", (await run()).Event);
 
-        board.Lifts.Clear();
-        card.Comments[0] = card.Comments[0] with { At = now - QaJob.DoubtRecheck - TimeSpan.FromMinutes(1) };
+        (board, run, _) = Walker();
+        card = board.Cards[1];
+        card.Comments.Add(new StoryComment(now - QaJob.DoubtRecheck - TimeSpan.FromMinutes(1), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "harness", 1));
         Assert.Equal("NotApplicable", (await run()).Event);
 
         card.Comments[0] = new StoryComment(now.AddMinutes(-8), $"QA no pudo caminarla.\n{WorkerTypes.QaDoubtMarker}", "someone", 1);
@@ -96,10 +99,45 @@ public class QaWalkTests
         Assert.Equal("DoubtAgain", (await judge("VERDICT: doubt")).Event);
         Assert.Equal("DoubtAgain", (await judge(horizon)).Event);
 
-        board.Lifts[1] = now.AddMinutes(-1);
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-2), own: true);
+
+        Assert.Equal("DoubtAgain", (await judge("VERDICT: doubt")).Event);
+
+        await board.Lift(1, Labels.Stalled, now.AddMinutes(-1), by: "ana");
 
         Assert.Equal("Doubt", (await judge("VERDICT: doubt")).Event);
         Assert.Equal("Doubt", (await judge(horizon)).Event);
+    }
+
+    // A shot the board refuses is named by its path in the report, and the log says which story's and why.
+    [Fact]
+    public async Task AShotTheBoardRefusesIsNamedByItsPathAndSaidInTheLog()
+    {
+        var dir = Directory.CreateTempSubdirectory("harness-shots").FullName;
+        try
+        {
+            var shots = Directory.CreateDirectory(Path.Combine(dir, ".qa", "shots")).FullName;
+            var shot = Path.Combine(shots, "01-sale.png");
+            await File.WriteAllBytesAsync(shot, [1, 2, 3]);
+            var board = new MemoryBoard { AttachThrows = new ProviderException("413 the upload is too large") };
+            board.Add(1, stage: Stages.Qa);
+            var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+            var logs = new DevJobRunTests.Lines();
+            var ctx = new JobContext(board, new RepositorySet([(new DevJobRunTests.FileRepository("nowhere"), options.Repositories[0])]), new Dictionary<string, Workspace>(),
+                new NoAgent(), options, [], logs, new BuildLeases(1));
+            var job = new QaJob(new WorkItem(WorkKind.Qa, 1, null, "rest", "rest", Worker: "test"), ctx, new JobHistory(Path.Combine(dir, "history")));
+
+            var evidence = await job.Evidence(1, dir, shots, DateTimeOffset.UtcNow.AddMinutes(-1), CancellationToken.None);
+
+            Assert.Contains($"- `{shot}`", evidence, StringComparison.Ordinal);
+            var said = Assert.Single(logs.Written, l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning).Text;
+            Assert.Contains("#1: 01-sale.png", said, StringComparison.Ordinal);
+            Assert.Contains("413 the upload is too large", said, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
     static (MemoryBoard Board, Func<Task<JobOutcome>> Run, Func<string, Task<(string Event, string Report, DateTimeOffset? Hold)>> Judge) Walker()
@@ -163,13 +201,14 @@ public class QaWalkTests
     }
 
     // A harness that just started reads its own record: a story it walked waits for the next cut as
-    // before the restart, and one a walk left to be tried again keeps the clock that walk set.
+    // before the restart, and one a doubt left to be tried again or a walk that ended
+    // NotLive, keeps the clock that walk set.
     [Fact]
     public void ARestartRemembersWhatItWalkedAndWhatItWasGoingToTryAgain()
     {
         var at = new DateTimeOffset(2026, 11, 20, 15, 0, 0, TimeSpan.Zero);
 
-        var (walked, again) = QaJob.Remembered(
+        var (walked, again, notLive) = QaJob.Remembered(
         [
             Walk(1, at, "walked: Ok"),
             Walk(2, at, "walked: Doubt"),
@@ -189,14 +228,17 @@ public class QaWalkTests
         Assert.Equal([1, 4], walked.Keys.Order());
 
         Assert.Equal(at.AddMinutes(20) + QaJob.DoubtRecheck, again[2]);
-        Assert.Equal(at.AddMinutes(20) + QaJob.NotLiveRecheck, again[3]);
         Assert.Equal(at.AddHours(2).AddMinutes(20) + QaJob.DoubtRecheck, again[5]);
         Assert.Equal(new DateTimeOffset(2026, 11, 21, 10, 0, 0, TimeSpan.Zero), again[9]);
-        Assert.Equal([2, 3, 5, 9], again.Keys.Order());
+        Assert.Equal([2, 5, 9], again.Keys.Order());
+
+        Assert.Equal(at.AddMinutes(20) + QaJob.DoubtRecheck, Assert.Single(notLive, n => n.Key == 3).Value);
+        Assert.Single(notLive);
     }
 
     // A walker sent to a tenant the board does not name found it behind: it is not seated again on the
-    // story while every build is the one it was said of, and a restart keeps the short clock.
+    // story while every build is the one it was said of. A tenant that stops answering has not changed its build; one that
+    // had said none and now does has.
     [Fact]
     public void AWalkersNotLiveStandsUntilABuildChanges()
     {
@@ -212,12 +254,12 @@ public class QaWalkTests
 
         Assert.True(QaJob.StoodNotLive(jobs, 1, "a/v1 b/v2"));
         Assert.False(QaJob.StoodNotLive(jobs, 1, "a/v1 b/v3"));
+        Assert.True(QaJob.StoodNotLive(jobs, 1, "a/v1 -"));
+        Assert.False(QaJob.StoodNotLive([Walk(1, at, "walked: NotLive at a/v1 -")], 1, "a/v1 b/v2"));
         Assert.False(QaJob.StoodNotLive(jobs, 2, "a/v1 b/v2"));
         Assert.False(QaJob.StoodNotLive(jobs, 3, "a/v1 b/v2"));
 
-        var (walked, again) = QaJob.Remembered(jobs);
-        Assert.Empty(walked);
-        Assert.Equal(at.AddHours(1).AddSeconds(5) + QaJob.NotLiveRecheck, again[1]);
+        Assert.Empty(QaJob.Remembered(jobs).Walked);
     }
 
     static JobRecord Walk(int story, DateTimeOffset started, string outcome)
@@ -226,7 +268,7 @@ public class QaWalkTests
     }
 
     [Fact]
-    public void ANotLiveOrDoubtedWalkIsTriedAgainOnItsOwnClockAndEveryOtherVerdictWaitsForTheCut()
+    public void ANotLiveOrDoubtedWalkDoesNotWaitForTheCutAndEveryOtherVerdictDoes()
     {
         foreach (var verdict in new[] { "NotLive", "Doubt" })
         {
@@ -237,12 +279,19 @@ public class QaWalkTests
         {
             Assert.True(QaJob.WaitsForTheCut(new JobOutcome($"walked: {verdict}", Event: verdict)));
         }
+    }
 
-        Assert.Equal(QaJob.NotLiveRecheck, QaJob.RecheckOf(new JobOutcome("walked: NotLive", Event: "NotLive")));
-        Assert.Equal(QaJob.DoubtRecheck, QaJob.RecheckOf(new JobOutcome("walked: Doubt", Event: "Doubt")));
-        Assert.Equal(QaJob.DoubtRecheck, QaJob.RecheckOf(new JobOutcome("walked: NotLive", Event: "NotLive", Report: "The tenant runs an older build.")));
-        Assert.InRange(QaJob.NotLiveRecheck, TimeSpan.FromMinutes(5), TimeSpan.FromHours(1));
-        Assert.True(QaJob.DoubtRecheck >= QaJob.NotLiveRecheck);
+    // An ending that walked nothing — the story moved before its walk, no product to walk it on, the quota
+    // wall — keeps no story until the cut; a command that ran and wrote no verdict still does.
+    [Fact]
+    public void AnEndingThatWalkedNothingDoesNotWaitForTheCut()
+    {
+        Assert.False(QaJob.WaitsForTheCut(new JobOutcome("walk stopped at the quota wall", DateTimeOffset.UtcNow.AddHours(1))));
+        Assert.False(QaJob.WaitsForTheCut(new JobOutcome("in Ready now — not walked", Idle: true)));
+        Assert.False(QaJob.WaitsForTheCut(new JobOutcome("no product to walk it on (Harness:Products)", Idle: true)));
+
+        Assert.True(QaJob.WaitsForTheCut(new JobOutcome("walked")));
+        Assert.True(QaJob.WaitsForTheCut(new JobOutcome("walk ended with exit 3", Failed: true)));
     }
 
     [Fact]

@@ -4,6 +4,7 @@
 using System.Globalization;
 using NSail.Harness.Agents;
 using NSail.Harness.Board;
+using NSail.Harness.Builds;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
@@ -15,16 +16,36 @@ namespace NSail.Harness.Jobs;
 // round's branch and the story's dossier in the slot, the builder codes, builds and commits, and
 // leaves its ending in .voyage/out/ — a PR's words, a ruling, a hand-off, a wall. The builder holds no
 // token and pushes nothing: the harness pushes what it committed and acts on its ending, and the
-// gate decides what follows. A release's red story is built on the release branch its cut failed on,
-// and its PR goes there (ReleaseAndon).
+// gate decides what follows. A pin's red story is built on the pin's branch (PinBumps.Hold); a release's, on
+// the default branch, by the release job that holds it (ReleaseJob.Mend).
 public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : IJob
 {
     const string Voyage = ".voyage";
 
-    // The branch the story's PR merges into when it is not the default one: a red release's branch.
+    // The turns a voyage's seat has, its returns included.
+    const int SeatTurns = 300;
+
+    // How often a voyage's seat is sent back to a red of its repository's guards; past it the push goes up red.
+    const int GuardReturns = 2;
+
+    // What a job stopped while its guards judged has to deliver the ending its seat left: within what the
+    // host's stop gives its running jobs to end (HarnessLoop.StopAsync).
+    static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(45);
+
+    // The branch the story's PR merges into when it is not the default one: a red pin's.
     string? _onto;
     // The story's open PRs when the voyage claimed it: one opened since is another job's (ParallelBuild).
     IReadOnlySet<(string Repo, int Number)> _openAtClaim = new HashSet<(string, int)>();
+    // Whether this voyage's one `Markers.Sailed` comment is settled: said, or owed by no voyage.
+    bool _sailed;
+    // Whether the usage wall ended the voyage: its seat left no ending of its own.
+    bool _walled;
+    // Whether the voyage's push did not reach the remote as the push of the story's voyage before it did not.
+    bool _undelivered;
+    // Whether the job was stopped while the guards judged what its seat had ended on: no run of the seat was cut.
+    bool _stoppedJudging;
+    // Whether the usage wall ended a run the seat was sent back for: the ending delivered is an earlier run's.
+    bool _returnWalled;
 
     public WorkItem Item { get; } = item;
 
@@ -68,7 +89,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
 
         // A story another harness stalled for these deaths is the analysis's. The labels are read again
         // after the thread: the stamp labels before it says, and the read above may predate both.
-        var (tries, stamped) = await DeadVoyages(n, ct);
+        var (tries, stamped) = await DeadVoyages(ctx, n, ct);
         if ((stamped || tries >= 2) && (await board.Labels(n, ct)).Contains(Labels.Stalled))
         {
             await board.RemoveLabel(n, Labels.Claimed);
@@ -103,7 +124,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var pr = Item.Pr is { } round ? await repo.Pr(round, ct) : null;
         var branch = pr?.HeadRef ?? ctx.Names.Branch(ctx.Repos.OptionsOf(repo).BranchPrefix, n);
         _onto = pr is not null ? (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch ? null : pr.Base)
-            : home ? await ReleaseJob.RedBranch(ctx.Options, title, work) : null;
+            : home ? await PinBumps.RedBranch(ctx, title, ct) : null;
         var (startedAt, from) = await Checkout(work, branch, _onto is null ? ctx.WorkspaceOf(repo).Tip : $"origin/{_onto}");
         await Exclude(work, Voyage);
         var voyage = Path.Combine(work, Voyage);
@@ -115,13 +136,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if ((await ScreenOf(ctx.Options, board, n)).Count == 0 && await Unkeep(work, branch, startedAt, await MergedOf(repo, n, ct)))
         {
             await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)} {title} — the screen lifted: the kept work is delivered, no seat runs{Environment.NewLine}", ct);
+            // The refused voyage that built this work already said its end.
+            _sailed = true;
             var delivered = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, new AgentResult(0, false, null, false, null), log, ct);
             return delivered.Outcome(null);
         }
 
         var dossier = new StoryDossier(ctx, history);
-        await dossier.WriteStory(n, voyage, ct);
-        await dossier.WritePrs(n, voyage, ct);
+        await dossier.WriteTurn(n, voyage, Seat.Signature, ct, await new StoryCounts(ctx, history).ForBuilder(Item, n, title, tries, ct));
         var env = await ctx.LaneEnv(axe, Item, Step, ct);
         env["HARNESS_BASE_BRANCH"] = _onto ?? repo.DefaultBranch;
         if (!home) Beside(env, dir, voyage);
@@ -144,18 +166,23 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         AgentResult result;
         try
         {
-            result = await ctx.RunSeat(new AgentRun(
+            var seat = new AgentRun(
                 prompt, work, model,
                 Access: AgentAccess.Builder,
-                MaxTurns: 300,
+                MaxTurns: SeatTurns,
                 Timeout: TimeSpan.FromMinutes(Step.Minutes),
                 Env: ctx.SeatEnv(env),
                 LogPath: logPath,
-                Marketplace: doctrine), ct);
+                Marketplace: doctrine);
+            var until = DateTimeOffset.UtcNow + seat.Timeout;
+            result = await ctx.RunSeat(seat, ct);
+            result = await Guarded(n, title, repo, seat, result, from, axe, until, log, ct);
         }
         catch
         {
-            // A cancelled or crashed run never reaches Deliver: the slot's next Prepare resets it.
+            // A cancelled or crashed run of the seat, its first or one it was sent back for, never reaches Deliver:
+            // the slot's next Prepare resets it. One that lost its lock pushes nothing: the story is another harness's.
+            if (ctx.Lost(Item)) throw;
             try
             {
                 await Rescue(n, repo, work, from, log, await ScreenOf(ctx.Options, ctx.Board, n));
@@ -165,6 +192,15 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 log.LogError(e, "#{Story}: the rescue push failed", n);
             }
             throw;
+        }
+
+        // A stop that came while the guards judged cut no seat: the voyage had ended, and its ending is delivered
+        // as it would have been with no guards to wait for, in the time a stopped job has left.
+        using var grace = new CancellationTokenSource();
+        if (_stoppedJudging)
+        {
+            grace.CancelAfter(StopGrace);
+            ct = grace.Token;
         }
 
         // A story closed while the seat ran (a red main's fixed by its green gate, on any machine) has
@@ -178,14 +214,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
 
         var ending = await Deliver(n, title, repo, work, branch, startedAt, from, claimedAt, result, log, ct);
-        return ending.Outcome(quotaUntil);
+        if (!_sailed) await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageEnded, ("machine", ctx.Options.Machine), ("outcome", ending.Summary))} {ctx.Texts.Signature}\n{Markers.Sailed}\n{Markers.SailedOnly}");
+        return ending.Outcome(_walled || _returnWalled ? quotaUntil : null);
     }
 
     // The analyst's last comment on the story: the one signed by a seat an Analyze worker sits.
     async Task<string> RefineryComment(int n, CancellationToken ct)
     {
-        var signatures = ctx.Options.Workers.Values.Where(w => w.Type == "Analyze" && w.Seat is not null)
-            .Select(w => ctx.Options.Seats.TryGetValue(w.Seat!, out var s) ? s.Signature : "").Where(s => s.Length > 0).ToList();
+        var signatures = StoryDossier.AnalystSignatures(ctx.Options);
         if (signatures.Count == 0) return "";
         return (await ctx.Board.Comments(n, ct)).LastOrDefault(c => signatures.Any(s => c.Body.Contains(s, StringComparison.Ordinal)))?.Body ?? "";
     }
@@ -384,16 +420,289 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         return null;
     }
 
+    // How often a push that does not reach the remote is sent, and the wait between two.
+    const int PushTries = 3;
+    static readonly TimeSpan PushWait = TimeSpan.FromSeconds(30);
+
+    // The voyage's push, sent again after a short wait while it does not reach the remote: an outage of
+    // seconds does not end an hour's work. A refusal is the remote's answer, and is sent once.
+    async Task Push(IRepository repo, string dir, string branch, string? startedAt, int n, ILogger log, CancellationToken ct)
+    {
+        for (var sent = 1; ; sent++)
+        {
+            try
+            {
+                await repo.Push(dir, branch, startedAt, ct);
+                return;
+            }
+            catch (ProviderException e) when (sent < PushTries)
+            {
+                log.LogWarning("#{Story}: {Failed} — sent again in {Seconds}s ({Sent} of {Tries})", n, e.Message.Split('\n')[0], PushWait.TotalSeconds, sent, PushTries);
+                await ctx.Delay(PushWait, ct);
+            }
+            catch (ProviderException e)
+            {
+                // Nobody refused the work: the job ends on the provider and counts no voyage. Nothing holds the commits
+                // for a hand, so the story is told what its next voyage here does to them. The second such push in a
+                // row is the story's: it ends as a refused one does.
+                if (await ctx.ProviderEnded(n, Markers.UndeliveredPush, HarnessTexts.Fill(ctx.Texts.PushNotDelivered, ("branch", branch), ("tries", PushTries), ("machine", ctx.Options.Machine)), branch, ct)) throw;
+                _undelivered = true;
+                throw new InvalidOperationException(e.Message, e);
+            }
+        }
+    }
+
+    // What the seat left in one of its out files, the story's marker taken out.
+    static string Left(string dir, string file)
+    {
+        var path = Path.Combine(dir, Voyage, "out", file);
+        return File.Exists(path) ? Markers.StripStory(File.ReadAllText(path)).Trim() : "";
+    }
+
+    // The endings Deliver reads before a PR's words.
+    static readonly string[] BeforePr = ["wall.md", "elsewhere.md", "done.md", "ruling.md", "handoff.md"];
+
+    // The protected paths the voyage's commits touch: none when a hand lifted the screen.
+    async Task<IReadOnlyList<string>> Touched(int n, IRepository repo, string dir, string since)
+    {
+        var screen = await ScreenOf(ctx.Options, ctx.Board, n);
+        return screen.Count == 0 ? [] : SeatOutput.Protected(await SeatOutput.Changed(dir, since, await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto)), screen);
+    }
+
+    // The repository's guards (BuildOptions.Guards) judge the commits a seat offers as a PR before they are
+    // pushed. A red is handed back to the same seat in the same voyage, within the voyage's own time and turns,
+    // GuardReturns times at most: its session goes on where the driver keeps one, else, or where the session
+    // could not be resumed (Unresumed), it is seated again on the same dossier with the order after its prompt.
+    // Nothing else holds the push: a run that judged nothing, a red no return is left for, a return that
+    // committed nothing and whatever breaks here leave it to the gate, and the log says which. The seat's ending
+    // stays where it left it, so a return that dies delivers what the first ending offered, and one that ends on
+    // anything but a PR's words is delivered as that ending. A stop of the job while they wait or run delivers
+    // the ending too (_stoppedJudging). Returns the seat's last run.
+    async Task<AgentResult> Guarded(int n, string title, IRepository repo, AgentRun seat, AgentResult result, string since, DateTimeOffset axe, DateTimeOffset until, ILogger log, CancellationToken ct)
+    {
+        var build = ctx.Repos.OptionsOf(repo).Build;
+        if (build is not { Guards.Count: > 0 } || ctx.BuilderOf(repo) is not { } builder) return result;
+        var dir = seat.WorkDir;
+        var turns = SeatTurns - (result.Turns ?? 0);
+        string? judged = null;
+        var returning = false;
+        try
+        {
+            for (var returns = 0; ; returns++)
+            {
+                if (Left(dir, "pr.md").Length == 0 || BeforePr.Any(f => Left(dir, f).Length > 0)) return result;
+                if (int.Parse((await Shell.GitOut(dir, "rev-list", "--count", $"{since}..HEAD")).Trim(), CultureInfo.InvariantCulture) == 0) return result;
+                if ((await Touched(n, repo, dir, since)).Count > 0) return result;
+                var head = (await Shell.GitOut(dir, "rev-parse", "HEAD")).Trim();
+                if (head == judged) return await ToTheGate($"still red: the return committed nothing past {head[..8]}");
+                if (Spent() is { } before) return await ToTheGate($"not run: {before}, so no return could follow a red");
+                if (await GuardsRed(title, repo, builder, build, seat, head, until, ct) is not { } failures) return result;
+                judged = head;
+                if (returns == GuardReturns) return await ToTheGate($"still red after {GuardReturns} returns");
+                if (Spent() is { } after) return await ToTheGate($"red, and {after}: no return follows");
+
+                log.LogInformation("#{Story}: the guards are red at {Head} — back to its seat, return {Return} of {Returns}", n, head[..8], returns + 1, GuardReturns);
+                await File.AppendAllTextAsync(seat.LogPath, $"== guards: red at {head[..8]} — back to the seat, return {returns + 1} of {GuardReturns}{Environment.NewLine}", ct);
+                var order = HarnessTexts.Fill(ctx.Texts.GuardsRed, ("projects", string.Join(", ", build.Guards.Select(g => $"`{g}`"))), ("failures", failures));
+                ct.ThrowIfCancellationRequested();
+                returning = true;
+                var afresh = seat with { Prompt = $"{seat.Prompt.TrimEnd()}\n\n{order}", MaxTurns = turns, Timeout = until - DateTimeOffset.UtcNow };
+                var back = result.Session is { } session ? afresh with { Prompt = order, Continues = session } : afresh;
+                result = await ctx.RunSeat(back, ct);
+                if (Unresumed(back, result))
+                {
+                    // The same return, seated as a driver that keeps no session is: once, and no return is counted for it.
+                    log.LogWarning("#{Story}: the session could not be resumed — its seat is seated again on its dossier and the order", n);
+                    await File.AppendAllTextAsync(seat.LogPath, $"== guards: the session could not be resumed — the seat is seated again on its dossier and the order{Environment.NewLine}", ct);
+                    result = await ctx.RunSeat(afresh with { Timeout = until - DateTimeOffset.UtcNow }, ct);
+                }
+                returning = false;
+                _returnWalled = result.QuotaRefused;
+                turns -= result.Turns ?? 0;
+            }
+        }
+        catch (Exception) when (ct.IsCancellationRequested && !returning && !ctx.Lost(Item))
+        {
+            // The stop cut the judging, not a run of the seat: what the seat left is the voyage's ending. A stop
+            // that cuts a seat sent back is the rescue's, as one that cuts its first run is.
+            _stoppedJudging = true;
+            log.LogInformation("#{Story}: stopped while its guards judged — the ending its seat left is delivered", n);
+            await File.AppendAllTextAsync(seat.LogPath, $"== guards: stopped while they judged — the ending the seat left is delivered{Environment.NewLine}", CancellationToken.None);
+            return result;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // Whatever broke here broke the judging, not the voyage: its last ending is delivered.
+            log.LogWarning(e, "#{Story}: the guards broke", n);
+            return await ToTheGate($"broke ({e.Message.Split('\n')[0]})");
+        }
+
+        // Why the voyage has no return left in it, if it has none.
+        string? Spent()
+        {
+            if (result.QuotaRefused) return "the seat ended on the account's usage wall";
+            if (result.ApiFailure is not null) return "the seat's agent ended it";
+            if (result.TimedOut || DateTimeOffset.UtcNow >= axe) return "the voyage's time is up";
+            return turns <= 0 ? "the voyage's turns are spent" : null;
+        }
+
+        async Task<AgentResult> ToTheGate(string why)
+        {
+            log.LogInformation("#{Story}: the guards — {Why}; the push is delivered and the gate judges it", n, why);
+            await File.AppendAllTextAsync(seat.LogPath, $"== guards: {why} — the push is delivered and the gate judges it{Environment.NewLine}", ct);
+            return result;
+        }
+    }
+
+    // Whether a run that was to go on in a session never did: its driver ended in an error before any turn, as
+    // one asked for a session it does not hold does, or its process ended with no result at all. A run the usage
+    // wall, the clock or the agent's API ended is not one.
+    static bool Unresumed(AgentRun run, AgentResult result)
+    {
+        return run.Continues is not null && result is { ExitCode: not 0, TimedOut: false, QuotaRefused: false } && (result.Turns ?? 0) == 0 && result.ApiFailure is null or { Exit: not null };
+    }
+
+    // One run of the guards over the checkout as the seat left it, what it left uncommitted included and said, in
+    // the seat's environment and account, under a build turn of the job's own as a build its seat starts takes
+    // one, or under the turn its job already holds. What the failed tests said, or null when the seat has no red
+    // of its own to answer: green, a red that is all main's (MainsOwn), or a run that judged nothing (no turn or
+    // no end within GuardMinutes or what is left of the voyage's time, a build that broke, a test host that
+    // died), which the log says.
+    async Task<string?> GuardsRed(string title, IRepository repo, IBuilder builder, BuildOptions build, AgentRun seat, string head, DateTimeOffset until, CancellationToken ct)
+    {
+        TimeSpan Clock()
+        {
+            var left = until - DateTimeOffset.UtcNow;
+            var most = TimeSpan.FromMinutes(build.GuardMinutes);
+            return left >= most ? most : left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+
+        await using var w = new StreamWriter(seat.LogPath, append: true) { AutoFlush = true };
+        await w.WriteLineAsync($"== guards: {string.Join(", ", build.Guards)} at {head[..8]}, before its push");
+
+        Task<string?> Unjudged(string why)
+        {
+            return Said($"== guards: not judged — {why}; the push is delivered and the gate judges it");
+        }
+
+        async Task<string?> Said(string line)
+        {
+            await w.WriteLineAsync(line);
+            return null;
+        }
+
+        // A builder run as a step of a job that holds the build turn (JobContext.Within) builds under that turn, as
+        // what its seat builds does: its guards queue for none of their own.
+        BuildLease? lease = null;
+        if (!seat.Env.ContainsKey("HARNESS_LEASE_HELD"))
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var line = Clock();
+            wait.CancelAfter(line);
+            try
+            {
+                lease = await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Lane, wait.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return await Unjudged($"no build turn came in {line.TotalMinutes:0.#} min");
+            }
+        }
+
+        GuardRun run;
+        IReadOnlyList<string> uncommitted = [];
+        var clock = Clock();
+        try
+        {
+            uncommitted = await Uncommitted(seat.WorkDir);
+            await w.WriteLineAsync(lease is null ? "== under the build turn its job holds" : "== build turn taken");
+            run = await builder.Guards(seat.WorkDir, new Dictionary<string, string>(seat.Env) { ["HARNESS_LEASE_HELD"] = "1" }, clock, w, ct, ctx.Options.RunCodeAs);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            return await Unjudged($"the run broke ({e.Message.Split('\n')[0]})");
+        }
+        finally
+        {
+            if (lease is not null) ctx.Leases.Release(lease.Id);
+            // The guards are the branch's code, run as the seat's account in its checkout: the push that follows runs git there.
+            await ctx.Restore();
+        }
+
+        var result = run.Result;
+        if (result is { ExitCode: 0, TimedOut: false })
+        {
+            return await Said(uncommitted.Count == 0 ? "== guards: green" : $"== guards: green — over a checkout with {uncommitted.Count} uncommitted file(s), which the push does not carry: {string.Join(", ", uncommitted.Take(UncommittedNamed))}");
+        }
+        // A run out of its time on a machine the kernel reports saturated is the machine's, as the gate reads one
+        // (GateJob.Judge): whatever it named, it judged nothing. On any other, a test a cut run named as failed
+        // failed, and is its red as it is the gate's.
+        if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading) return await Unjudged($"out of its {clock.TotalMinutes:0.#} min, the machine under pressure ({reading})");
+        var said = run.Tested ? GateJob.Detail(result.Output, seat.WorkDir) : "";
+        if (said.Length > 0)
+        {
+            if (await MainsOwn(title, repo, seat.WorkDir, GateJob.FailureSet(result.Output, seat.WorkDir), w, ct) is { } main) return await Said($"== guards: red only where main is red at {main[..8]} — the push is delivered and the gate judges it");
+            // A test's name carries its data: each is cut as a line of its entry is, so one name cannot take the order.
+            var names = GateJob.Failures(result.Output).Split('\n').Select(l => l.Length > GateJob.DetailLineChars ? $"{l[..GateJob.DetailLineChars]}…" : l);
+            var red = $"```\n{string.Join('\n', names)}\n```\n\n{HarnessTexts.Fill(ctx.Texts.RedDetail, ("entries", said))}";
+            if (uncommitted.Count == 0) return red;
+            var files = uncommitted.Take(UncommittedNamed).Select(f => $"- `{f}`").ToList();
+            if (uncommitted.Count > UncommittedNamed) files.Add($"- … and {uncommitted.Count - UncommittedNamed} more");
+            return $"{red}\n\n{HarnessTexts.Fill(ctx.Texts.GuardsUncommitted, ("files", string.Join('\n', files)))}";
+        }
+        if (!result.TimedOut) return await Unjudged($"{(run.Tested ? "its tests ended with none named as failed" : "it broke before its tests")} ({result.Failure(3, GateJob.IsFailureLine)})");
+        return await Unjudged($"out of its {clock.TotalMinutes:0.#} min");
+    }
+
+    // How many uncommitted files a guards' run names one by one.
+    const int UncommittedNamed = 30;
+
+    // What the checkout holds that no commit does, as git's status lists it past the clone's excludes: the guards
+    // judge the tree, and the push carries the commits alone.
+    static async Task<IReadOnlyList<string>> Uncommitted(string dir)
+    {
+        return (await Shell.GitOut(dir, "status", "--porcelain")).Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Contains(' ', StringComparison.Ordinal))
+            .Select(l => l[l.IndexOf(' ', StringComparison.Ordinal)..].Trim())
+            .ToList();
+    }
+
+    // The main a red of the guards is all of, when it is: every failed test is one main's gate found red at the
+    // commit of its base branch the voyage's branch stands on, as the gate reads a PR's red (GateJob.AllMains).
+    // The red-main story's own red is its work, and so is a red whose main no gate is known to have found red.
+    async Task<string?> MainsOwn(string title, IRepository repo, string dir, IReadOnlySet<string> failed, TextWriter w, CancellationToken ct)
+    {
+        if (failed.Count == 0 || !ctx.Repos.IsDefault(repo.Name) || title.StartsWith(ctx.Texts.MainRedTitle, StringComparison.Ordinal)) return null;
+        try
+        {
+            var main = (await Shell.GitOut(dir, "merge-base", "HEAD", await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto))).Trim();
+            return await MainGateJob.RedAt(ctx, main, ct) is { } mains && failed.IsSubsetOf(mains) ? main : null;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            await w.WriteLineAsync($"== guards: main's red could not be read ({e.Message.Split('\n')[0]}): the red is taken as the branch's");
+            return null;
+        }
+    }
+
     // What the builder committed goes up first, unless it touches a protected path: work is never lost to the axe.
     // Then its ending, exactly one: a PR's words, a ruling, a hand-off, a wall; none is a dead voyage. Commits the
     // screen refuses are kept on this machine and the story held for a hand's word.
     async Task<Ending> Deliver(int n, string title, IRepository repo, string dir, string branch, string? startedAt, string since, DateTimeOffset claimedAt, AgentResult result, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
+        // The voyage's first comment on the story carries its end (Markers.Sailed).
+        Task Say(string text)
+        {
+            if (_sailed) return board.Comment(n, text);
+            _sailed = true;
+            return board.Comment(n, $"{text}\n{Markers.Sailed}");
+        }
+
         string Out(string file)
         {
-            var path = Path.Combine(dir, Voyage, "out", file);
-            return File.Exists(path) ? Markers.StripStory(File.ReadAllText(path)).Trim() : "";
+            return Left(dir, file);
         }
 
         var remote = await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir);
@@ -401,8 +710,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var pushed = false;
         if (ahead > 0)
         {
-            var screen = await ScreenOf(ctx.Options, board, n);
-            var touched = screen.Count == 0 ? [] : SeatOutput.Protected(await SeatOutput.Changed(dir, since, await ctx.WorkspaceOf(repo).RemoteTip(dir, _onto)), screen);
+            var touched = await Touched(n, repo, dir, since);
             if (touched.Count > 0)
             {
                 var kept = true;
@@ -422,7 +730,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var said = kept
                     ? HarnessTexts.Fill(ctx.Texts.ProtectedPaths, ("paths", paths), ("label", Labels.AllowProtected))
                     : HarnessTexts.Fill(ctx.Texts.ProtectedPathsLost, ("paths", paths), ("label", Labels.AllowProtected));
-                await board.Comment(n, $"{said} {ctx.Texts.Signature}");
+                await Say($"{said} {ctx.Texts.Signature}");
                 if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
                 return kept
                     ? new Ending("push refused — protected paths touched, held for a hand", Failed: true)
@@ -430,7 +738,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
             try
             {
-                await repo.Push(dir, branch, startedAt, ct);
+                await Push(repo, dir, branch, startedAt, n, log, ct);
                 pushed = true;
             }
             catch (InvalidOperationException refused)
@@ -447,20 +755,28 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 }
                 var other = await ParallelBuild(n, dir, branch, startedAt, log, ct);
                 await board.RemoveLabel(n, Labels.Claimed);
-                await board.Comment(n, Said((other, rescue) switch
+                await Say(Said((other, rescue) switch
                 {
+                    _ when _undelivered => HarnessTexts.Fill(rescue is null ? ctx.Texts.PushNotDeliveredTwiceKept : ctx.Texts.PushNotDeliveredTwice, ("branch", branch), ("tries", PushTries), ("machine", ctx.Options.Machine), ("rescue", rescue ?? "")),
                     (null, null) => HarnessTexts.Fill(ctx.Texts.PushRefusedKept, ("branch", branch)),
                     (null, _) => HarnessTexts.Fill(ctx.Texts.PushRefused, ("branch", branch), ("rescue", rescue)),
                     (_, null) => HarnessTexts.Fill(ctx.Texts.ParallelBuildKept, ("branch", branch), ("other", other)),
                     _ => HarnessTexts.Fill(ctx.Texts.ParallelBuild, ("branch", branch), ("other", other), ("rescue", rescue)),
-                }, claimedAt));
+                }, claimedAt) + (_undelivered ? $"\n{Markers.ProviderEnded(Markers.UndeliveredPush)}" : ""));
                 if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
                 var built = other is null ? "" : $" — built in parallel by {other}";
-                return new Ending(rescue is null ? $"push refused{built} — work kept local" : $"push refused{built} — work on {rescue}", Failed: true);
+                var push = _undelivered ? "push did not reach the remote twice in a row" : "push refused";
+                return new Ending(rescue is null ? $"{push}{built} — work kept local" : $"{push}{built} — work on {rescue}", Failed: true);
             }
         }
 
         await board.RemoveLabel(n, Labels.Claimed);
+
+        // The builder's words, signed, with when its turn started: the next turn's dossier is cut there.
+        string Words(string text)
+        {
+            return $"{JobContext.Signed(text, Seat)}\n{Markers.TurnFrom(claimedAt)}";
+        }
 
         if (Out("close-pr.md") is { Length: > 0 } close)
         {
@@ -475,14 +791,6 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
         }
 
-        if (result.QuotaRefused)
-        {
-            // The usage wall is no story's fault: it does not count as a dead voyage.
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.QuotaWall, ("until", HarnessLoop.WallClock((result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1)).ToUniversalTime(), DateTimeOffset.UtcNow)))} {ctx.Texts.Signature}");
-            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
-            return "quota";
-        }
-
         // A builder that adds nothing to a story whose merge is already on main has nothing to build, whatever
         // else it says: its words go up, the harness says what it read, and the story lands instead of
         // going round again (a hand-off sends it to Ready, a ruling to the analyst, who sends it back).
@@ -491,8 +799,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             if (pushed) return null;
             var evidence = await Landing.NothingToBuild(ctx.Repos, board, n, await board.Labels(n, ct), WorkerTypes.QaBugMarker, ct, ctx.Markers, await ctx.Repo.Login(ct));
             if (evidence is null) return null;
-            await board.Comment(n, JobContext.Signed(words, Seat));
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.LandedNothingToBuild, ("evidence", evidence))} {ctx.Texts.Signature}");
+            await Say(Words(words));
+            await Say($"{HarnessTexts.Fill(ctx.Texts.LandedNothingToBuild, ("evidence", evidence))} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing left to build — {Evidence}", n, evidence);
             return new Ending($"nothing left to build — {evidence}", "Landed");
         }
@@ -501,7 +809,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         async Task<Ending?> RedQuestion()
         {
             if (!ctx.Texts.IsRed(title)) return null;
-            await board.Comment(n, $"{ctx.Texts.RedQuestion} {ctx.Texts.Signature}");
+            await Say($"{ctx.Texts.RedQuestion} {ctx.Texts.Signature}");
             return (await repo.PrsOf(n, "open", ct)).Count == 0
                 ? new Ending("a release red's question — to the analyst", "Reanalyze")
                 : new Ending("a release red's question — the next round decides it", "HandedOff");
@@ -550,7 +858,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             {
                 log.LogDebug("no gate status on {Sha}: {Error}", on.Head[..Math.Min(8, on.Head.Length)], e.Message);
             }
-            await board.Comment(n, words is null ? $"{said} {ctx.Texts.Signature}" : $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            await Say(words is null ? $"{said} {ctx.Texts.Signature}" : $"{Words(words)}\n\n{said} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing pushed on PR #{Pr}, red only where main is red at {Main}", n, on.Pr, on.Main);
             return new Ending($"PR #{on.Pr}: nothing pushed, red only where main is red at {on.Main[..Math.Min(8, on.Main.Length)]} — waits for main to move");
         }
@@ -583,7 +891,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         {
             var at = on.Head[..Math.Min(8, on.Head.Length)];
             var said = HarnessTexts.Fill(ctx.Texts.GatedOnceMore, ("pr", on.Pr), ("head", at));
-            await repo.Comment(on.Pr, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n\n{said} {ctx.Texts.Signature}\n{Markers.GateLapsed(on.Head, on.Main)}\n{Markers.GateRerun(on.Head)}");
+            await repo.Comment(on.Pr, $"{Words(ctx.Markers.Strip(words))}\n\n{said} {ctx.Texts.Signature}\n{Markers.GateLapsed(on.Head, on.Main)}\n{Markers.GateRerun(on.Head)}");
             try
             {
                 await repo.SetStatus(on.Head, Markers.GateContext, "pending", "its round's words bought one more gate: gated again", ct);
@@ -592,7 +900,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             {
                 log.LogDebug("no gate status on {Sha}: {Error}", at, e.Message);
             }
-            await board.Comment(n, $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            await Say($"{Words(words)}\n\n{said} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing pushed on PR #{Pr}'s own red, said why — gated once more at {Head}", n, on.Pr, at);
             return new Ending($"PR #{on.Pr}: nothing pushed on its own red, said why — gated once more at {at}");
         }
@@ -618,8 +926,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
             var at = read.HeadSha[..Math.Min(8, read.HeadSha.Length)];
             var said = HarnessTexts.Fill(ctx.Texts.CiOnceMore, ("pr", number), ("head", at));
-            await repo.Comment(number, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n\n{said} {ctx.Texts.Signature}");
-            await board.Comment(n, $"{JobContext.Signed(words, Seat)}\n\n{said} {ctx.Texts.Signature}");
+            await repo.Comment(number, $"{Words(ctx.Markers.Strip(words))}\n\n{said} {ctx.Texts.Signature}");
+            await Say($"{Words(words)}\n\n{said} {ctx.Texts.Signature}");
             log.LogInformation("#{Story}: nothing pushed on PR #{Pr}'s CI red, said why — its failed jobs run once more at {Head}", n, number, at);
             return new Ending($"PR #{number}: nothing pushed on its CI's red, said why — its failed jobs run once more at {at}");
         }
@@ -627,13 +935,13 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         // What follows a dead voyage, as the count will read it once this one's comment is on the story.
         async Task<string> Next()
         {
-            return (await DeadVoyages(n, ct, (claimedAt, DateTimeOffset.UtcNow))).Tries >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
+            return (await DeadVoyages(ctx, n, ct, (claimedAt, DateTimeOffset.UtcNow))).Tries >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
         }
 
         if (Out("wall.md") is { Length: > 0 } wall)
         {
             if (await NothingToBuild(wall) is { } landed) return landed;
-            await board.Comment(n, JobContext.Signed(wall, Seat));
+            await Say(Words(wall));
             if (await RedQuestion() is { } red) return red;
             await WrittenBlockers.Link(board, n, wall, ctx.Names.Key, ct, ctx.Repos);
             return new Ending("a wall — blocked until it is lifted", "Walled");
@@ -648,7 +956,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             var routed = (await ctx.Repos.PrsOf(n, "open", ct)).Count > 0;
             // Labeled before the marker: a `stalled` labeled after it is another stall (RoutedElsewhere).
             if (routed) await board.AddLabels(n, Labels.Stalled);
-            await board.Comment(n, JobContext.Signed(elsewhere, Seat) + (routed ? $"\n{Markers.ElsewhereAsked}" : ""));
+            // A product's red carries it with no PR too: its release job reverts nothing past that word (ReleaseJob.Steps).
+            await Say(Words(elsewhere) + (routed || ReleaseJob.IsSuiteRed(ctx.Options, title) ? $"\n{Markers.ElsewhereAsked}" : ""));
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
         }
 
@@ -657,14 +966,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Out("done.md") is { Length: > 0 } done)
         {
             if (await NothingToBuild(done) is { } landed) return landed;
-            await board.Comment(n, JobContext.Signed(done, Seat));
+            await Say(Words(done));
             return new Ending("its work is already on main — to the analyst", "Reanalyze");
         }
 
         if (Out("ruling.md") is { Length: > 0 } question)
         {
             if (await NothingToBuild(question) is { } landed) return landed;
-            await board.Comment(n, JobContext.Signed(question, Seat));
+            await Say($"{Words(question)}\n{Markers.Asked}");
             if (await RedQuestion() is { } red) return red;
             return new Ending("ruling", "Ruling");
         }
@@ -674,7 +983,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             if (await NothingToBuild(handoff) is { } landed) return landed;
             if (pushed)
             {
-                await board.Comment(n, JobContext.Signed(handoff, Seat));
+                await Say(Words(handoff));
                 return new Ending("handed off, work pushed", "HandedOff");
             }
             // A hand-off that pushed nothing moved nothing: one that names what it waits for is a wall,
@@ -682,17 +991,17 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             // of a third builder reading the same note.
             if (!ctx.Texts.IsRed(title) && (await WrittenBlockers.Link(board, n, handoff, ctx.Names.Key, ct, ctx.Repos)).Count > 0)
             {
-                await board.Comment(n, JobContext.Signed(handoff, Seat));
+                await Say(Words(handoff));
                 return new Ending("handed off with nothing pushed, waiting on a blocker — blocked until it lands", "Walled");
             }
             if (await MovedUnder(null) is { } movedOff)
             {
-                await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n\n{HeadMoved(movedOff)}");
+                await Say($"{Words(handoff)}\n\n{HeadMoved(movedOff)}");
                 return new Ending($"handed off with nothing pushed, PR #{movedOff.Pr} moved under the round — the gate judges its new head");
             }
             if (await OnMainsRed(null) is { } mainsOff) return await WaitsOnMain(mainsOff, handoff);
             if (await CiAgain(null, handoff) is { } ranOff) return ranOff;
-            await board.Comment(n, $"{JobContext.Signed(handoff, Seat)}\n{Markers.Voyage}\n{Markers.VoyageFrom(claimedAt)}");
+            await Say($"{Words(handoff)}\n{Markers.Voyage}\n{Markers.VoyageFrom(claimedAt)}");
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
 
@@ -705,31 +1014,42 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 var prTitle = ctx.Names.Untitled(lines[0]);
                 var story = HarnessTexts.Fill(ctx.Texts.PrStory, ("story", $"{ctx.Repo.Name}#{n}"));
                 var number = await repo.CreatePr(branch, ctx.Names.PrTitle(n, prTitle.Length > 0 ? prTitle : title),
-                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{story}".TrimStart(), ct, _onto);
+                    $"{(lines.Length > 1 ? lines[1].Trim() : "")}\n\n{story}\n{Markers.TurnFrom(claimedAt)}".TrimStart(), ct, _onto);
                 return new Ending($"PR #{number} opened; the gate decides", "Opened");
             }
             if (!pushed)
             {
                 if (await MovedUnder(open.Number) is { } moved)
                 {
-                    await board.Comment(n, HeadMoved(moved));
+                    await Say(HeadMoved(moved));
                     return new Ending($"PR #{moved.Pr} moved under the round, nothing pushed — the gate judges its new head");
                 }
                 if (await OnMainsRed(open.Number) is { } mains) return await WaitsOnMain(mains, null);
                 if (await Answers(open.Number) is { } answered)
                 {
                     var at = answered[..Math.Min(8, answered.Length)];
-                    await repo.Comment(open.Number, $"{JobContext.Signed(ctx.Markers.Strip(words), Seat)}\n{ctx.Markers.Review("answered", answered)}");
-                    await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.AnsweredInWords, ("pr", open.Number), ("head", at))} {ctx.Texts.Signature}");
+                    await repo.Comment(open.Number, $"{Words(ctx.Markers.Strip(words))}\n{ctx.Markers.Review("answered", answered)}");
+                    await Say($"{HarnessTexts.Fill(ctx.Texts.AnsweredInWords, ("pr", open.Number), ("head", at))} {ctx.Texts.Signature}");
                     return new Ending($"PR #{open.Number} answered in words, nothing pushed — read again at {at}", "Answered");
                 }
                 if (await Rerun(open.Number) is { } again) return await GatesAgain(again, words);
                 if (await CiAgain(open.Number, words) is { } ran) return ran;
-                await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number), ("next", await Next())), claimedAt));
+                await Say(Said(HarnessTexts.Fill(ctx.Texts.NothingPushed, ("pr", open.Number), ("next", await Next())), claimedAt));
                 return new Ending($"PR #{open.Number} open, nothing pushed — dead", Failed: true);
             }
-            await repo.Comment(open.Number, JobContext.Signed(ctx.Markers.Strip(words), Seat));
+            await repo.Comment(open.Number, Words(ctx.Markers.Strip(words)));
             return new Ending($"PR #{open.Number} updated; the gate decides", "Pushed");
+        }
+
+        // An ending the seat wrote before it met the usage wall is read above, as any other: the wall ended only a run that left none.
+        if (result.QuotaRefused)
+        {
+            // The usage wall is no story's fault: it does not count as a dead voyage, nor as a voyage.
+            _sailed = true;
+            _walled = true;
+            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.QuotaWall, ("until", HarnessLoop.WallClock((result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1)).ToUniversalTime(), DateTimeOffset.UtcNow)))} {ctx.Texts.Signature}");
+            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
+            return "quota";
         }
 
         if (await Landed(n, claimedAt, ct))
@@ -738,21 +1058,25 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         }
 
         // The agent's API ended the round, not the story: said with no voyage marker, so it counts toward no
-        // `stalled`, and the loop ends the job on the provider, to be sent again after the backoff.
+        // `stalled`, and the loop ends the job on the provider, to be sent again after the backoff. The second seat
+        // in a row that left no result is a dead voyage, said as one below.
+        var silent = "";
         if (result.ApiFailure is { } failure)
         {
-            await board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.VoyageProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
-            throw new AgentApiException(failure, result.Result);
+            var kind = failure.Exit is null ? Markers.FailedApi : Markers.SilentSeat;
+            if (await ctx.ProviderEnded(n, kind, HarnessTexts.Fill(ctx.Texts.VoyageProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said)), failure.Said, ct)) throw new AgentApiException(failure, result.Result);
+            silent = $"\n{Markers.ProviderEnded(kind)}";
         }
 
         var why = result.TimedOut ? "timeout" : $"exit {result.ExitCode}";
         if (await MovedUnder(null) is { } movedDead)
         {
-            await board.Comment(n, HeadMoved(movedDead));
+            await Say(HeadMoved(movedDead));
             return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head");
         }
         if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null);
-        await board.Comment(n, Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", await Next())), claimedAt));
+        var next = silent.Length > 0 ? $"{ctx.Texts.SeatSilentTwice} {await Next()}" : await Next();
+        await Say(Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", next)), claimedAt) + silent);
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
         return new Ending($"dead voyage ({why})", Failed: true);
     }
@@ -767,13 +1091,14 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // Dead voyages in a row since a hand last lifted a hold or the story was stalled, with `also` (a
-    // voyage ending now) after them, and whether it was stalled for dead voyages since the lift. The stall
+    // voyage ending now) after them, and whether it was stalled for dead voyages since anyone's last lift. The stall
     // is read from its label and its comment, not from the lift: the events a lift is read from lag the
     // clear that follows the stall. A stall said before its comment carried `DeadStalled` is known by its
     // notice, which is no voyage: at or after the label, only that notice does not say when its voyage started.
-    async Task<(int Tries, bool Stamped)> DeadVoyages(int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
+    internal static async Task<(int Tries, bool Stamped)> DeadVoyages(JobContext ctx, int n, CancellationToken ct, (DateTimeOffset From, DateTimeOffset At)? also = null)
     {
-        var lift = await ctx.Board.LastLift(n, Labels.Lifts, ct);
+        var lift = await ctx.LastLift(n, ct);
+        var ended = await ctx.Board.LastLiftByAnyone(n, ct);
         var labeled = (await ctx.Board.LabeledAt(n, [Labels.Stalled], ct)).TryGetValue(Labels.Stalled, out var at) && (lift is null || at > lift) ? at : (DateTimeOffset?)null;
         var login = await ctx.Repo.Login(ct);
         var thread = (await ctx.Board.Comments(n, ct)).Where(c => lift is null || c.At > lift).OrderBy(c => c.At).ToList();
@@ -783,8 +1108,8 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var since = new[] { lift, labeled, stall }.Max();
         var said = voyages.Where(v => (since is null || v.At > since) && (labeled is null || v.From is not null)).ToList();
         if (also is { } now) said.Add((now.From, now.At));
-        var pushes = await ctx.Repo.PushTimes(n, ct);
-        return (Count(said, pushes, since), stall is not null || notice);
+        var pushes = await ctx.PushTimes(n, ct);
+        return (Count(said, pushes, since), stall is { } s && (ended is null || s > ended) || notice && (ended is null || labeled > ended));
     }
 
     // A voyage is dead unless a branch of the story moved while it ran (`From`, when its comment says,

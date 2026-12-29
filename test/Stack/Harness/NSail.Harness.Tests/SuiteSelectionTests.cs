@@ -91,6 +91,181 @@ public class SuiteSelectionTests
         Assert.Equal(160, chosen.Seconds);
     }
 
+    static SuiteRecord Marked(params (string Name, SuiteClass Class)[] marked)
+    {
+        return Record with { Classes = Record.Classes.Concat(marked.Select(m => KeyValuePair.Create(m.Name, m.Class))).ToDictionary() };
+    }
+
+    [Fact]
+    public void ASharedFileSaysItsReachBesideWhatElseWasChosen()
+    {
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true })), _ => false, ["test/Shared/Ui/KnownReds.cs", "test/App.E2E/SalesTests.cs"], _ => "public class X { }", f => f == "test/Shared/Ui/KnownReds.cs");
+
+        Assert.Equal("1 it always runs; SalesTests changed; KnownReds.cs changed, which every class may use", chosen!.Why);
+    }
+
+    static SuiteClass Walk(double seconds, params (string Project, int Pages)[] pages)
+    {
+        return new() { Seconds = seconds, Narrows = "pages", Projects = [.. pages.Select(p => p.Project)], Pages = [.. pages.SelectMany(p => Enumerable.Range(0, p.Pages).Select(i => new SuitePage($"/{p.Project}/{i}", p.Project)))] };
+    }
+
+    [Fact]
+    public void AnAlwaysRunClassIsChosenWhateverTheChangeReaches()
+    {
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true })), _ => false, [], _ => null);
+
+        var piece = Assert.Single(chosen!.Classes);
+        Assert.Equal(("App.E2E.DrawerTests.", PieceRank.Always, 90d), (piece.Class, piece.Rank, piece.Seconds));
+    }
+
+    // The story's own tests: a class the record names, one newer than the record by its name alone at
+    // the record's average, and none of another suite's folder; they are spent right after what always runs.
+    [Fact]
+    public void WhatTheStorysAnalysisListedIsChosenWhateverTheChangeReaches()
+    {
+        StoryTest[] listed = [new("test/App.E2E", "ApiOnlyTests"), new("test/App.E2E", "RefundTests"), new("test/Other.E2E", "SalesTests")];
+
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true })), p => p == "Sales.Web", [], _ => null, listed: listed);
+
+        Assert.Equal("1 it always runs; 2 the story's analysis listed; 1 opening a page of a project the change reaches", chosen!.Why);
+        Assert.Equal([(".RefundTests.", PieceRank.Listed, 62.5), ("App.E2E.ApiOnlyTests.", PieceRank.Listed, 10d), ("App.E2E.DrawerTests.", PieceRank.Always, 90d), ("App.E2E.SalesTests.", PieceRank.Reached, 120d)],
+            chosen.Classes.Select(c => (c.Class!, c.Rank, c.Seconds)));
+        Assert.Equal(["App.E2E.DrawerTests.", "App.E2E.ApiOnlyTests.", ".RefundTests.", "App.E2E.SalesTests."], SelectedRun.Ordered(chosen.Classes).Select(c => c.Class));
+    }
+
+    // At the rank of what the change reaches: a change to the whole solution leaves them to the cut with the rest.
+    [Fact]
+    public void AListedSuiteWithNoClassNamedIsEveryClassOfIt()
+    {
+        StoryTest[] listed = [new("test/App.E2E")];
+
+        var chosen = SuiteRecords.Select(Record, _ => false, [], _ => null, listed: listed);
+
+        Assert.Equal(3, chosen!.Terms.Count);
+        Assert.All(chosen.Classes, c => Assert.Equal(PieceRank.Reached, c.Rank));
+        Assert.Equal("the suite the story's analysis listed whole", chosen.Why);
+        Assert.Empty(SuiteRecords.Whole(Record, listed).Runs);
+        Assert.Null(SuiteRecords.Select(Record, _ => false, [], _ => null, listed: [new StoryTest("test/Other.E2E")]));
+    }
+
+    // A suite listed whole does not spend the budget before the change's own classes: the class of another
+    // suite whose file changed goes first, and the listed suite's classes take what is left.
+    [Fact]
+    public void AChangedClassOfAnotherSuiteGoesBeforeTheClassesOfASuiteListedWhole()
+    {
+        var other = Record with { Suite = "test/Other.E2E/Other.E2E.csproj", Classes = new Dictionary<string, SuiteClass> { ["Other.E2E.CartTests"] = new() { Seconds = 400 } } };
+        StoryTest[] listed = [new("test/App.E2E")];
+
+        var whole = SuiteRecords.Asked(Record, listed);
+        var changed = SuiteRecords.Select(other, _ => false, ["test/Other.E2E/CartTests.cs"], _ => "public class CartTests { }", listed: listed);
+        var (fit, past) = SelectedRun.Within(SelectedRun.Ordered([.. whole!.Classes, .. changed!.Classes]), 450);
+
+        Assert.Equal(["Other.E2E.CartTests.", "App.E2E.ApiOnlyTests.", "App.E2E.SignInTests."], fit.Select(p => p.Class));
+        Assert.Equal(["App.E2E.SalesTests."], past.Select(p => p.Class));
+    }
+
+    // A suite the change does not affect runs the listed classes alone, not even what it always runs; a
+    // change to the whole solution runs them beside what always runs, and leaves the rest.
+    [Fact]
+    public void AListedClassRunsAloneInASuiteNotAffectedAndBesideWhatAlwaysRunsInAWholeChange()
+    {
+        var record = Marked(("App.E2E.DrawerTests", new() { Seconds = 90, Always = true }));
+        StoryTest[] listed = [new("test/App.E2E", "SalesTests")];
+
+        var alone = SuiteRecords.Asked(record, listed);
+        var (runs, others) = SuiteRecords.Whole(record, listed);
+
+        Assert.Equal(("App.E2E.SalesTests.", PieceRank.Listed), (Assert.Single(alone!.Classes).Class, alone.Classes[0].Rank));
+        Assert.Equal(["App.E2E.DrawerTests.", "App.E2E.SalesTests."], runs.Select(p => p.Class));
+        Assert.Equal(["App.E2E.ApiOnlyTests.", "App.E2E.SignInTests."], others.Select(p => p.Class));
+    }
+
+    [Fact]
+    public void AFileTheSuiteLinksReachesEveryClassAndAChangedClassStillGoesBeforeThem()
+    {
+        var chosen = SuiteRecords.Select(Record, _ => false, ["test/Shared/Ui/KnownReds.cs", "test/App.E2E/SalesTests.cs"], _ => "public class X { }", f => f == "test/Shared/Ui/KnownReds.cs");
+
+        Assert.Equal(3, chosen!.Terms.Count);
+        Assert.Equal("App.E2E.SalesTests.", Assert.Single(chosen.Classes, c => c.Rank == PieceRank.Changed).Class);
+        Assert.Null(SuiteRecords.Select(Record, _ => false, ["test/Shared/Ui/KnownReds.cs"], _ => "public class X { }"));
+    }
+
+    [Fact]
+    public void AWalkIsPlannedAtTheShareOfItsPagesReachedAndGoesOverTheirProjects()
+    {
+        var record = Marked(("App.E2E.WalkTests", Walk(300, ("NSail.Accounting.Uruguay.Shared", 4), ("NSail.Accounting.Shared", 8), ("NSail.Sales.Shared", 48))));
+
+        var chosen = SuiteRecords.Select(record, p => p.StartsWith("NSail.Accounting", StringComparison.Ordinal), [], _ => null);
+
+        Assert.Equal(60, Assert.Single(chosen!.Classes).Seconds);
+        Assert.Equal("NSail.Accounting.Shared;NSail.Accounting.Uruguay.Shared", chosen.Reached);
+        Assert.Null(SuiteRecords.Select(record, _ => false, [], _ => null));
+    }
+
+    // With no page of it reached, a walk whose own code changed would walk nothing: it walks them all.
+    [Fact]
+    public void AWalkWithNoPageReachedWalksWhole()
+    {
+        var chosen = SuiteRecords.Select(Marked(("App.E2E.WalkTests", Walk(300, ("Sales.Shared", 60)))), _ => false, ["test/App.E2E/WalkTests.cs"], _ => "class WalkTests { [Fact] }");
+
+        Assert.Equal(300, chosen!.Seconds);
+        Assert.Null(chosen.Reached);
+    }
+
+    [Fact]
+    public void AKitNewToTheProductAddsItsPagesToTheWalk()
+    {
+        var record = Marked(("App.E2E.WalkTests", Walk(300, ("Sales.Shared", 60))));
+
+        var chosen = SuiteRecords.Select(record, p => p == "Uruguay.Shared", [], _ => null, holding: new Dictionary<string, int> { ["Uruguay.Shared"] = 6 }, composed: p => p == "Uruguay.Shared");
+
+        Assert.Equal(("App.E2E.WalkTests.", 30d), (Assert.Single(chosen!.Classes).Class, chosen.Seconds));
+        Assert.Equal("Uruguay.Shared", chosen.Reached);
+    }
+
+    [Theory]
+    [InlineData("""[{ "page": "/a", "project": "A.Shared" }, { "path": "/b", "project": "B.Shared" }, { "page": "/c" }]""")]
+    [InlineData("""{ "/a": "A.Shared", "/b": { "project": "B.Shared" }, "/c": null }""")]
+    public void TheMarksAndThePagesOfAMapAreReadAndKept(string pages)
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var file = Path.Combine(root, "map.json");
+            File.WriteAllText(file, $$"""{ "classes": { "W": { "seconds": 3, "projects": [], "narrows": "pages", "always": true, "pages": {{pages}} } } }""");
+            SuiteRecords.Save(root, "org/repo", Record with { Classes = SuiteRecords.ReadMap(file) });
+
+            var read = Assert.Single(SuiteRecords.Load(root, "org/repo")).Classes["W"];
+
+            Assert.True(read.Always);
+            Assert.True(read.NarrowsByPage);
+            Assert.Equal([new SuitePage("/a", "A.Shared"), new SuitePage("/b", "B.Shared")], read.Pages);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // The clock of a pin's gate holds what its suites took and the cut of a test that hangs in the last one.
+    [Fact]
+    public void APinsClockHoldsItsSuitesAndOneHangCut()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var options = new HarnessOptions { WorkRoot = root, Workers = { [Record.Worker] = new WorkerOptions { Type = "Release", Product = "App" } } };
+            Assert.Equal(TimeSpan.Zero, GateJob.SuitesTime(options, "org/repo"));
+            SuiteRecords.Save(root, "org/repo", Record);
+
+            Assert.Equal(TimeSpan.FromSeconds(160) + TimeSpan.FromMinutes(10), GateJob.SuitesTime(options, "org/repo"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     // A project's part is the folder a pattern matches above it, segment for segment: a kit's test
     // project and its sources share the kit's name.
     [Fact]
@@ -159,6 +334,9 @@ public class SuiteSelectionTests
 
             Assert.Equal(12.5, classes["App.E2E.SignInTests"].Seconds);
             Assert.Equal(["Iam.Web"], classes["App.E2E.SignInTests"].Projects);
+            Assert.False(classes["App.E2E.SignInTests"].Always);
+            Assert.False(classes["App.E2E.SignInTests"].NarrowsByPage);
+            Assert.Empty(classes["App.E2E.SignInTests"].Pages);
         }
         finally
         {

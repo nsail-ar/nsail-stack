@@ -27,6 +27,7 @@
         {
             <NsTh For="() => context.Kind" />
         }
+        <NsTh For="() => context.At" />
         <NsTh />
     </HeaderContent>
     <RowTemplate Context="row">
@@ -39,6 +40,7 @@
         {
             <NsTd For="() => row.Kind">@row.Kind</NsTd>
         }
+        <NsTd For="() => row.At">@row.At</NsTd>
         <NsTd />
     </RowTemplate>
 </NsTable>
@@ -133,7 +135,8 @@
             Total = 10m + index,
             Share = 0.25m,
             On = new DateOnly(2026, 1, 1).AddDays(index % 300),
-            Kind = index % 2 == 0 ? ExportRowKind.Person : ExportRowKind.Shop
+            Kind = index % 2 == 0 ? ExportRowKind.Person : ExportRowKind.Shop,
+            At = new DateTime(2026, 1, 1, 14, 30, 0, DateTimeKind.Utc).AddMinutes(index)
         };
     }
 }

@@ -254,6 +254,20 @@ public class BuildLeasesTests
         Assert.Equal(0, leases.Held);
     }
 
+    // A pin's gate holds its turn past the longest step by its browser suites' time: the sweep leaves it that long.
+    [Fact]
+    public async Task ATurnAskedBeyondTheLongestStepOutlastsTheSweepByThatMuch()
+    {
+        var leases = new BuildLeases(1);
+        await leases.Acquire("pin", 5, BuildTurn.Suite, default, beyond: TimeSpan.FromHours(3));
+        var age = HarnessLoop.TurnAge(SampleWorkers.Workers);
+
+        Assert.Equal(0, leases.Sweep(age, DateTimeOffset.UtcNow.Add(age).AddMinutes(1)));
+        Assert.Equal(0, leases.Sweep(age, DateTimeOffset.UtcNow.Add(age).AddHours(2)));
+        Assert.Equal(1, leases.Held);
+        Assert.Equal(1, leases.Sweep(age, DateTimeOffset.UtcNow.Add(age).AddHours(3).AddMinutes(1)));
+    }
+
     [Fact]
     public async Task ATurnWhoseProcessIsGoneGoesToTheNextInLine()
     {
@@ -378,13 +392,19 @@ public class BuildLeasesTests
         var fired = DateTimeOffset.UtcNow.AddMinutes(-200);
         StatusMark Said(string sha, bool ok, int minutes) => new(sha, Markers.SuiteContext("integration"), ok, fired.AddMinutes(minutes));
 
-        Assert.True(HarnessLoop.NeedMet([], null, fired));
-        Assert.False(HarnessLoop.NeedMet([], "Integration", fired));
-        Assert.True(HarnessLoop.NeedMet([Said("b", true, 60)], "Integration", fired));
-        Assert.False(HarnessLoop.NeedMet([Said("b", false, 60)], "Integration", fired));
+        string? Why(string? needs, params StatusMark[] marks)
+        {
+            return HarnessLoop.NeedWaits(marks, needs, fired, TimeZoneInfo.Utc);
+        }
+        var none = $"no verdict since the firing at {fired:HH:mm}";
+
+        Assert.Null(Why(null));
+        Assert.Null(Why("Integration", Said("b", true, 60)));
+        Assert.Equal(none, Why("Integration"));
+        Assert.Equal("red at bbbbbbbb", Why("Integration", Said("bbbbbbbbbbbb", false, 60)));
         // Yesterday's green is not the day's; a red on a newer commit hides the green under it.
-        Assert.False(HarnessLoop.NeedMet([Said("a", true, -600)], "Integration", fired));
-        Assert.False(HarnessLoop.NeedMet([Said("b", false, 60), Said("a", true, 30)], "Integration", fired));
+        Assert.Equal(none, Why("Integration", Said("a", true, -600)));
+        Assert.Equal("red at b", Why("Integration", Said("b", false, 60), Said("a", true, 30)));
     }
 
     [Fact]

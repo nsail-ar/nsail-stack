@@ -21,27 +21,343 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var home = repos.Default;
         var running = await home.RunningWorkflows(ct);
         var flight = own with { ReleaseWorkflows = own.ReleaseWorkflows.Union(running.Where(Release)).ToHashSet() };
+        await ReadStamps(ct);
         var issues = (await board.Stories(ct)).ToList();
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
-        var backs = new List<MergeBackPr>();
         var main = await home.Head(home.DefaultBranch, ct);
-        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, backs));
+        var unlinked = new List<UnlinkedPr>();
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, main, ct, bumps, unlinked: unlinked));
+        // Before the releases: the stamp of a tag is opened after the tag publishes, so a milestone in this
+        // list is never newer than the releases it is read against.
+        var milestones = await ReadMilestones(ct);
         var releases = await home.Releases(ct);
-        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct);
+        var lit = new Dictionary<int, DateTimeOffset>();
+        var awaited = new Dictionary<int, string>();
+        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
+        var published = await ReadPublished(issues, ct);
+        var stamped = await ReadStamped(issues, published, ct);
+        var above = await ReadAbove(issues, ct);
         return new BoardSnapshot(issues, prs, flight, candidates, null, releases.FirstOrDefault()?.PublishedAt,
             await ReadLockAges(issues, flight, now, ct), now, home.Name)
         {
             LockHolders = await locks.Holders(ct),
             MainSha = main,
             Bumps = bumps,
-            MergeBacks = backs,
+            Unlinked = unlinked,
             MergedStories = await ReadMerged(issues, prs, flight, ct),
             AwaitingRelease = await ReadAwaitingRelease(issues, ct),
-            Unshipped = await ReadUnshipped(releases, ct),
+            Above = above,
+            WornAbove = ReadWorn(issues, above),
+            PublishedReleases = published,
+            StampedReleases = StampedBefore(stamped),
+            StampedTags = StampedAs(StampedBefore(stamped)),
+            StampedMilestones = StampedIn(StampedBefore(stamped)),
+            Dispatched = await ReadDispatched(issues, releases, ct),
+            UnsettledReleases = Unsettled(issues),
+            Milestones = milestones,
+            NewestVersions = await ReadNewest(releases, milestones, ct),
+            HandHeld = await ReadHandHeld(issues, ct),
+            Unshipped = await Unstamped(await ReadUnshipped(releases, ct), issues, stamped, ct),
+            Published = releases,
             ShippedFixes = shipped,
+            RedsLit = lit,
+            RedsAwaited = awaited,
         };
     }
+
+    // What each closed issue hangs from, as the board last said it: asked again once the answer is old,
+    // since a hand may hang a closed issue elsewhere.
+    readonly ConcurrentDictionary<int, (int Parent, DateTimeOffset At)> _above = new();
+
+    static readonly TimeSpan AboveFresh = TimeSpan.FromMinutes(15);
+
+    // The parent of each closed issue an open story hangs from, and of the closed ones above it: a closed
+    // issue is in no read of the open ones, and a release's tree goes on through it (ReleaseIssues). Read
+    // only where an issue may be a release; one the board fails to answer for is asked again next pass.
+    internal async Task<IReadOnlyDictionary<int, int>> ReadAbove(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var above = new Dictionary<int, int>();
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel)) return above;
+        var open = issues.Select(i => i.Number).ToHashSet();
+        foreach (var start in issues.Select(i => i.Parent).Where(p => p != 0 && !open.Contains(p)).Distinct())
+        {
+            var at = start;
+            for (var depth = 0; depth < AboveMost && at != 0 && !open.Contains(at) && !above.ContainsKey(at); depth++)
+            {
+                if (!_above.TryGetValue(at, out var known) || DateTimeOffset.UtcNow - known.At > AboveFresh)
+                {
+                    try
+                    {
+                        var parent = await board.Parent(at, ct);
+                        known = (parent?.Number ?? 0, DateTimeOffset.UtcNow);
+                        if (parent is not null) _worn[parent.Number] = parent.Milestone;
+                    }
+                    catch (ProviderException)
+                    {
+                        break;
+                    }
+                    _above[at] = known;
+                }
+                above[at] = known.Parent;
+                at = known.Parent;
+            }
+        }
+        return above;
+    }
+
+    // The milestone of each issue the board answered as a parent, as it last said it.
+    readonly ConcurrentDictionary<int, Milestone?> _worn = new();
+
+    // The milestone each of those closed issues wears, where it wears one: a story with no milestone of its
+    // own is placed by its nearest ancestor's (ReleaseIssues.ReleaseOf), closed or not. The parent of an open
+    // story comes with the story's own read, the ones above it with the answer that named them.
+    internal IReadOnlyDictionary<int, Milestone> ReadWorn(IReadOnlyList<Issue> issues, IReadOnlyDictionary<int, int> above)
+    {
+        var worn = new Dictionary<int, Milestone>();
+        foreach (var closed in above.Keys)
+        {
+            var milestone = issues.FirstOrDefault(i => i.Parent == closed) is { } child ? child.ParentMilestone : _worn.GetValueOrDefault(closed);
+            if (milestone is not null) worn[closed] = milestone;
+        }
+        return worn;
+    }
+
+    // A release that published stays published: it is not asked again.
+    readonly HashSet<int> _published = [];
+
+    // The release issues that stand where stories are walked and say they published (ReleaseIssues.SaysPublished):
+    // the stage alone says nothing, a hand may have put one there.
+    internal async Task<IReadOnlySet<int>> ReadPublished(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var published = new HashSet<int>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return published;
+        foreach (var i in issues.Where(i => i.Stage == Stages.Qa && i.Has(label)))
+        {
+            if (!_published.Contains(i.Number) && !await ReleaseIssues.SaysPublished(board, i.Number, _markers, await repos.Default.Login(ct), ct)) continue;
+            _published.Add(i.Number);
+            published.Add(i.Number);
+        }
+        return published;
+    }
+
+    // What each release issue In-Progress last said of a press, by when the issue was last touched: it is
+    // asked again only once something touches it.
+    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseDispatch? Last, bool Published)> _dispatched = [];
+
+    // Whether a tag holds a commit, as the code host answered: neither moves.
+    readonly Dictionary<(string Tag, string Sha), bool> _holds = [];
+
+    // The press each release issue In-Progress waits on (ReleaseDispatch), with the release it came out as
+    // once the releases this pass read show it: a version's by its tag; a preview's is asked of the code
+    // host, once for each release of its product since the press.
+    internal async Task<IReadOnlyDictionary<int, ReleaseDispatch>> ReadDispatched(IReadOnlyList<Issue> issues, IReadOnlyList<Release> releases, CancellationToken ct = default)
+    {
+        var dispatched = new Dictionary<int, ReleaseDispatch>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return dispatched;
+        var products = ReleaseIssues.Products(options);
+        var prefixes = Prefixes();
+        foreach (var i in issues.Where(i => i.Stage == Stages.InProgress && i.Has(label)))
+        {
+            if (!_dispatched.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                var said = await board.Comments(i.Number, ct);
+                var login = await repos.Default.Login(ct);
+                known = (i.TouchedAt, ReleaseDispatch.Last(said, _markers, login), said.Any(c => _markers.Says(c, Markers.ReleasePublished, login)));
+                _dispatched[i.Number] = known;
+            }
+            if (known.Last is not { } pressed) continue;
+            string? tag = null;
+            if (ReleaseIssues.ProductOf(i.Labels, products) is { } product && prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is { } prefix)
+            {
+                foreach (var candidate in pressed.Candidates(prefix, releases))
+                {
+                    if (pressed.Version is null && !await Holds(candidate, pressed.Sha, ct)) continue;
+                    tag = candidate;
+                    break;
+                }
+            }
+            dispatched[i.Number] = pressed with { Tag = tag };
+        }
+        return dispatched;
+    }
+
+    // The release issues In-Progress that say they published, as ReadDispatched found their thread: what
+    // follows that word did not all land (ReleaseJob.Settle).
+    internal IReadOnlySet<int> Unsettled(IReadOnlyList<Issue> issues)
+    {
+        return issues.Where(i => i.Stage == Stages.InProgress && _dispatched.GetValueOrDefault(i.Number).Published).Select(i => i.Number).ToHashSet();
+    }
+
+    // One the code host fails to answer for is asked again next pass.
+    async Task<bool> Holds(string tag, string sha, CancellationToken ct)
+    {
+        if (_holds.TryGetValue((tag, sha), out var held)) return held;
+        try
+        {
+            held = await repos.Default.Holds(tag, sha, ct);
+        }
+        catch (ProviderException)
+        {
+            return false;
+        }
+        _holds[(tag, sha)] = held;
+        return held;
+    }
+
+    // A release the walk of its tag stamped stays stamped, with the tag and the milestone the walk named:
+    // it is not asked again.
+    readonly Dictionary<int, (string? Tag, int? Milestone)> _stamped = [];
+
+    // The published releases the last pass found unstamped, the ones this pass asked before it read the
+    // issues, and the ones it found stamped only after.
+    readonly HashSet<int> _unstamped = [];
+    readonly HashSet<int> _askedFirst = [];
+    readonly HashSet<int> _stampedLate = [];
+
+    // The walk gives its milestone to what shipped and then says its word: a stamp closes its release only
+    // against issues read after it. So the releases the last pass left unstamped are asked before this
+    // pass reads the board.
+    internal async Task ReadStamps(CancellationToken ct = default)
+    {
+        _askedFirst.Clear();
+        _stampedLate.Clear();
+        foreach (var n in _unstamped.ToList())
+        {
+            await Stamp(n, ct);
+            _askedFirst.Add(n);
+        }
+    }
+
+    async Task<bool> Stamp(int n, CancellationToken ct)
+    {
+        var login = await repos.Default.Login(ct);
+        if ((await board.Comments(n, ct)).LastOrDefault(c => _markers.Says(c, Markers.ReleaseStamped, login)) is not { } said) return false;
+        _stamped[n] = (Markers.ReleaseTagOf(said.Body), Markers.ReleaseMilestoneOf(said.Body));
+        return true;
+    }
+
+    // The published release issues that say the walk of their tag stamped it (Markers.ReleaseStamped): a
+    // version's milestone stays open until the issue closes and a preview wears none, so the word is what
+    // says the tag was walked. One first found published by this pass is asked here, after the issues.
+    internal async Task<IReadOnlySet<int>> ReadStamped(IReadOnlyList<Issue> issues, IReadOnlySet<int> published, CancellationToken ct = default)
+    {
+        var stamped = new HashSet<int>();
+        _unstamped.Clear();
+        foreach (var i in issues.Where(i => published.Contains(i.Number)))
+        {
+            if (!_stamped.ContainsKey(i.Number))
+            {
+                if (_askedFirst.Contains(i.Number) || !await Stamp(i.Number, ct))
+                {
+                    _unstamped.Add(i.Number);
+                    continue;
+                }
+                _stampedLate.Add(i.Number);
+            }
+            stamped.Add(i.Number);
+        }
+        _askedFirst.Clear();
+        return stamped;
+    }
+
+    // The stamped releases whose word was read before the issues: the ones a pass may close.
+    internal IReadOnlySet<int> StampedBefore(IReadOnlySet<int> stamped)
+    {
+        return stamped.Where(n => !_stampedLate.Contains(n)).ToHashSet();
+    }
+
+    // The tag the walk named on each of these stamped releases.
+    internal IReadOnlyDictionary<int, string> StampedAs(IReadOnlySet<int> stamped)
+    {
+        return stamped.Where(n => _stamped.GetValueOrDefault(n).Tag is not null).ToDictionary(n => n, n => _stamped[n].Tag!);
+    }
+
+    // The milestone the walk gave to what shipped in each of these stamped releases, where it named one.
+    internal IReadOnlyDictionary<int, int> StampedIn(IReadOnlySet<int> stamped)
+    {
+        return stamped.Where(n => _stamped.GetValueOrDefault(n).Milestone is not null).ToDictionary(n => n, n => _stamped[n].Milestone!.Value);
+    }
+
+    (DateTimeOffset At, IReadOnlyList<Milestone> Open)? _milestones;
+
+    // The board's open milestones, read only where an issue may be a release, and listed again once the
+    // last list is Board:MilestonesMinutes old: a milestone a story wears comes with the story.
+    internal async Task<IReadOnlyList<Milestone>> ReadMilestones(CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel)) return [];
+        if (_milestones is { } listed && DateTimeOffset.UtcNow - listed.At < TimeSpan.FromMinutes(options.Board.MilestonesMinutes)) return listed.Open;
+        var open = await board.Milestones(ct);
+        _milestones = (DateTimeOffset.UtcNow, open);
+        return open;
+    }
+
+    // The newest published version of each product an open milestone reads as a version of and the newest
+    // page of releases names nowhere: a product idle past that page is asked for by its prefix, so the
+    // milestone of a cut it already made is never read as one still to make.
+    internal async Task<IReadOnlyDictionary<string, string>> ReadNewest(IReadOnlyList<Release> releases, IReadOnlyList<Milestone> milestones, CancellationToken ct = default)
+    {
+        var newest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (milestones.Count == 0) return newest;
+        foreach (var (product, prefix) in Prefixes())
+        {
+            var start = $"{prefix}v";
+            if (releases.Any(r => r.Tag.StartsWith(start, StringComparison.Ordinal)) || !milestones.Any(m => Jobs.ReleaseVersion.Titled(prefix, m.Title) is not null)) continue;
+            if (await repos.Default.LatestRelease(start, ct) is { } last && Jobs.ReleaseVersion.Read(last.Tag[start.Length..]) is { } version) newest[product] = version;
+        }
+        return newest;
+    }
+
+    IReadOnlyDictionary<string, string> Prefixes()
+    {
+        return ReleaseIssues.PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // The tags whose version's short title was asked for and found not walked: asked once.
+    readonly HashSet<string> _shortAsked = [];
+
+    // A tag is walked, too, once its release issue says the walk stamped it — the one whose walk named the
+    // tag, whatever it wears since — and an open one of its version answers by that word alone. With none open, the milestone of its version closed under its short
+    // title (`X.Y` for `X.Y.0`) is asked for, once a tag: a pair closed after its walk reads so.
+    async Task<Dictionary<string, string>> Unstamped(Dictionary<string, string> unshipped, IReadOnlyList<Issue> issues, IReadOnlySet<int> stamped, CancellationToken ct)
+    {
+        if (unshipped.Count == 0 || options.Board.ReleaseLabel is not { Length: > 0 } label) return unshipped;
+        var prefixes = Prefixes();
+        var products = ReleaseIssues.Products(options);
+        foreach (var (product, tag) in unshipped.ToList())
+        {
+            if (prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)) is not { Key: { } name, Value: { } prefix }) continue;
+            if (Jobs.ReleaseVersion.Titled(prefix, tag) is not { } version) continue;
+            var asking = issues.Where(i => i.Has(label) && string.Equals(ReleaseIssues.ProductOf(i.Labels, products), name, StringComparison.OrdinalIgnoreCase)
+                && Jobs.ReleaseVersion.Titled(prefix, i.Milestone?.Title) == version).ToList();
+            if (!stamped.Any(n => _stamped.GetValueOrDefault(n).Tag == tag) && !asking.Any(i => stamped.Contains(i.Number)))
+            {
+                if (asking.Count > 0) continue;
+                if (Jobs.ReleaseVersion.ShortTitle(prefix, version) is not { } title || !_shortAsked.Add(tag) || !await Walked(title, ct)) continue;
+            }
+            Shipped[tag] = true;
+            unshipped.Remove(product);
+        }
+        return unshipped;
+    }
+
+    // A closed milestone says its version was walked where the walk's own word does, on a release issue
+    // that wore it, or where no release issue ever wore it: a person may close one before the walk.
+    async Task<bool> Walked(string title, CancellationToken ct)
+    {
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return await board.VersionClosed(title, ct);
+        if (await board.Version(title, ct) is not { Open: false } closed) return false;
+        var wore = await board.Wearing(closed.Number, label, ct);
+        var login = wore.Count == 0 ? "" : await repos.Default.Login(ct);
+        foreach (var release in wore)
+        {
+            if ((await board.Comments(release.Number, ct)).Any(c => _markers.Says(c, Markers.ReleaseStamped, login))) return true;
+        }
+        return wore.Count == 0;
+    }
+
+    // How many closed issues in a row a tree is followed through.
+    const int AboveMost = 6;
 
     // A release is shipped once its version is closed on the board; the ones known shipped are
     // not asked again, so a pass costs a call only while a new release waits for its walk.
@@ -62,7 +378,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var product = worker.Product!.ToLowerInvariant();
             if (await Newest(releases, $"{worker.TagPrefixOf(product)}v", repos.Default, ct) is not { } newest) continue;
             if (Shipped.ContainsKey(newest.Tag)) continue;
-            if (await board.VersionClosed(newest.Tag, ct)) Shipped[newest.Tag] = true;
+            if (await Walked(newest.Tag, ct)) Shipped[newest.Tag] = true;
             else result[product] = newest.Tag;
         }
         return result;
@@ -79,7 +395,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     async Task<HashSet<int>> ReadMerged(List<Issue> issues, List<StoryPr> prs, Flight flight, CancellationToken ct)
     {
         var merged = new HashSet<int>();
-        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number)))
+        foreach (var i in issues.Where(i => Stages.Building(i.Stage) && i.SubIssues == 0 && prs.All(p => p.Story != i.Number) && !flight.DevStories.Contains(i.Number) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
         {
             foreach (var repo in repos.All)
             {
@@ -89,6 +405,24 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             }
         }
         return merged;
+    }
+
+    // When each story held for a hand was last touched as it was found so: what ends a hold touches the story.
+    readonly Dictionary<int, DateTimeOffset?> _handHeld = [];
+
+    // The `stalled` stories an analysis would take but for a hold said on the thread. One found held is not
+    // asked again until something touches it: it may wait for days, and each ask is a few calls.
+    async Task<HashSet<int>> ReadHandHeld(List<Issue> issues, CancellationToken ct)
+    {
+        var held = new HashSet<int>();
+        foreach (var i in issues.Where(i => i.Has(Labels.Stalled) && Stages.Stalls(i.Stage) && !Labels.NotAnalyzed.Any(i.Has)))
+        {
+            if (i.TouchedAt is { } at && _handHeld.GetValueOrDefault(i.Number) == at
+                || await board.HeldForHand(i.Number, _markers, await repos.Default.Login(ct), ct)) held.Add(i.Number);
+        }
+        _handHeld.Clear();
+        foreach (var i in issues.Where(i => held.Contains(i.Number))) _handHeld[i.Number] = i.TouchedAt;
+        return held;
     }
 
     // A release that took a merge keeps it: a blocker found released is not asked again while it stays Merged.
@@ -126,14 +460,41 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return null;
     }
 
+    // The open PR of a red's own, proved before its two hours revert anything: among those read, any whose head no verdict
+    // stands red at (the gate's; its CI's where the harness gates nothing), a conflict with its base
+    // included. The revert the harness opened is none while its head is the one it pushed (Markers.Revert).
+    StoryPr? AwaitedOf(int red, IEnumerable<StoryPr> prs, IReadOnlyList<StoryComment> comments, string login)
+    {
+        return prs.FirstOrDefault(p => p.Story == red
+            && (options.Gate && repos.Gates(p.Repo) ? p.Gate : p.Ci) != CiState.Red
+            && !comments.Any(c => _markers.Says(c, Markers.Revert(p.Sha), login)));
+    }
+
+    // The same PR read now, for the job that halves or reverts, named as a person reads it; null with none.
+    internal async Task<string?> AwaitedNow(int red, CancellationToken ct = default)
+    {
+        var prs = new List<StoryPr>();
+        // main's head only tells a head that waits on it from an ungated one: neither is red.
+        foreach (var repo in repos.All) prs.AddRange(await ReadPrs(repo, "", ct, only: red));
+        return prs.Count > 0 && AwaitedOf(red, prs, await board.Comments(red, ct), await repos.Default.Login(ct)) is { } pr ? Named(pr) : null;
+    }
+
+    // `PR #n`, after its repository's short name when it is not the default one.
+    string Named(StoryPr pr)
+    {
+        return repos.IsDefault(pr.Repo) ? $"PR #{pr.Number}" : $"{pr.Repo.Split('/')[^1]} PR #{pr.Number}";
+    }
+
     bool Release(string workflow)
     {
         return options.Releases.Any(r => r.Workflow == workflow);
     }
 
-    // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, and a release branch's merge-back
-    // to backs, read only where the gate judges.
-    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, List<MergeBackPr>? backs = null)
+    // A pin's PR (PinOptions.Branch) names no story: it goes to bumps, read only
+    // where the gate judges. Any other PR of the crew that names no story goes to
+    // unlinked. Only, when given, is the one story whose PRs are read.
+    internal async Task<List<StoryPr>> ReadPrs(IRepository repo, string main, CancellationToken ct, List<PinBump>? bumps = null, int? only = null,
+        List<UnlinkedPr>? unlinked = null)
     {
         var home = repo == repos.Default;
         var gated = options.Gate && repos.Gates(repo.Name);
@@ -152,18 +513,25 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (!IsCrews(pr, repo)) continue;
             if (_names.StoryOf(pr.Title, pr.Head) is not { } story)
             {
-                if (bumps is not null && home && options.Gate && repos.BumpOf(pr.Head) is { } bump)
+                var pin = repos.BumpOf(pr.Head);
+                if (pin is null)
+                {
+                    unlinked?.Add(new UnlinkedPr(repo.Name, pr.Number, pr.Title, pr.Head, pr.CreatedAt, Markers.UnlinkedPrSaid(await Bodies(repo, pr, ct))));
+                }
+                else if (bumps is not null && home && options.Gate && pin is { } bump)
                 {
                     var waits = bump.Pin.Lands is { End.Length: > 0 } window && !Workers.Conditions.IsOpen(window, DateTimeOffset.UtcNow);
                     var released = waits ? Jobs.PinBumps.StoryOf((await repo.Pr(pr.Number, ct)).Body, _names.Key) : null;
-                    bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict, waits, released));
-                }
-                else if (backs is not null && home && options.Gate && Jobs.ReleaseJob.IsBranch(pr.Head))
-                {
-                    backs.Add(new MergeBackPr(pr.Number, pr.Sha, pr.Head, Markers.GateAt(await Bodies(repo, pr, ct), pr.Sha, main), pr.Ci == CiState.Conflict));
+                    var said = await Bodies(repo, pr, ct);
+                    bumps.Add(new PinBump(pr.Number, pr.Sha, bump.Version, Jobs.PinBumps.Standing(options, Markers.GateAt(said, pr.Sha, main), said, pr.Sha), pr.Ci == CiState.Conflict, waits, released)
+                    {
+                        Held = Markers.PinHeldAt(said, pr.Sha),
+                        HeldSince = Markers.PinHeldSince(said),
+                    });
                 }
                 continue;
             }
+            if (only is { } one && story != one) continue;
             // A red the CI decides (no gate judges this repository) that main's own newest CI shares is no round.
             var shared = false;
             if (pr.Ci == CiState.Red && !gated)
@@ -187,7 +555,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var read = home || gated ? _markers.ReviewAt(bodies, pr.Sha) : null;
             var word = green ? read ?? _markers.ReviewAt(bodies, pr.Sha) : null;
             var queued = gated && (pr.Base.Length == 0 || pr.Base == repo.DefaultBranch);
-            result.Add(new StoryPr(story, pr.Number, pr.Sha, pr.Ci, pr.Repo, word, gate, pr.GreenAt, shared, queued));
+            var selecting = gate == CiState.Green && Markers.SelectedAt(bodies, pr.Sha) is { State: CiState.Pending } owed && owed.Until > DateTimeOffset.UtcNow;
+            result.Add(new StoryPr(story, pr.Number, pr.Sha, pr.Ci, pr.Repo, word, gate, pr.GreenAt, shared, queued, read == "approved", selecting));
         }
         return result;
     }
@@ -265,42 +634,76 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return unjudged;
     }
 
-    // The merged red-suite stories, as two answers. Candidates: a fix merged, nobody cutting its
-    // product, and fewer than two cuts since the merge; the release job runs the suite on main's
-    // head, which holds the fix. Shipped: the product published a release after the merge, so the
-    // fix is out whatever the walk of that release has or has not moved yet (a cut that red-failed
-    // after the merge sends the story back to Ready, so a Merged story has no such cut). Shipped is
-    // read for every product a Release worker names, enabled on this machine or not, as the andon
-    // is lit (ReleaseAndon.Read); a candidate only for one this machine cuts.
-    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct)
+    // The open red-suite stories, as two answers. Candidates: a red no hand holds, nobody cutting its
+    // product, whose worker this machine runs: the product's next release job takes it from wherever the
+    // board and the repository say it stands (ReleaseJob.Mend), a merged fix's twice at most by a workflow
+    // since the merge. One whose fix waits for a pin is none until the default branch holds that pin
+    // (RedLanding), and one blocked on anything else is none until it lifts. A Merged one with no fix on the
+    // default branch is one only when a PR of it merged into another branch, which the job says
+    // (RedLanding.Astray). Shipped: the product published a release after the fix merged, whatever the walk
+    // of that release has or has not moved yet. Shipped is read for every product a Release worker names,
+    // enabled on this machine or not, as the andon is lit (ReleaseAndon.Read).
+    // Lit, when given, takes when each open red's newest red was reported (ReleaseJob.LitAt): the andon's
+    // two hours run from it. Awaited takes the open PR of its own each red has (AwaitedOf, among prs).
+    internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null,
+        IReadOnlyList<StoryPr>? prs = null, Dictionary<int, string>? awaited = null)
     {
         var result = new List<ReleaseCandidate>();
         var shipped = new HashSet<int>();
         var named = options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && w.Product is not null).ToList();
-        foreach (var i in issues.Where(i => i.Stage == Stages.Merged))
+        // A merged fix first: its product ships soonest.
+        foreach (var i in issues.Where(i => i.Stage is not (Stages.Released or Stages.Qa or Stages.Closed)).OrderBy(i => i.Stage == Stages.Merged ? 0 : 1))
         {
-            // Only a red suite names its product; a red main's fix is cut with the next day's cut.
             var ofTitle = named.Where(r => i.Title == HarnessTexts.Fill(options.Texts.SuiteRedTitle, ("product", r.Product!))).ToList();
             var release = ofTitle.FirstOrDefault(r => r.Enabled) ?? ofTitle.FirstOrDefault();
             if (release?.ReleaseKey is not { } wf) continue;
-            if (await StoryLanding.Of(repos, board, _markers, i.Number, ct) is not { } merge) continue;
-            var product = release.Product!;
-            // A release of another repository publishes there, under its own tags.
-            var prefix = $"{release.TagPrefixOf(product)}v";
-            // A check has no tag to ask for.
-            var newest = release.Workflow is null && !release.Ships ? null
-                : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
-            if (newest is not null && newest.PublishedAt > merge.At)
+            var takes = release.Enabled && !flight.ReleaseWorkflows.Contains(wf) && !i.Has(Labels.Hand) && result.All(c => c.Workflow != wf);
+            if (i.Stage == Stages.Merged)
             {
-                shipped.Add(i.Number);
+                var home = release.Repository is { } house ? repos.Of(house) : null;
+                if ((home is null ? await StoryLanding.Of(repos, board, _markers, i.Number, ct) : await home.MergeOf(i.Number, ct)) is not { } merge)
+                {
+                    if (!takes) continue;
+                    var landing = await Landing(i, null, release);
+                    if (landing.Fix is { } carried) result.Add(new ReleaseCandidate(i.Number, wf, carried.Sha));
+                    else if (landing.Astray is not null) result.Add(new ReleaseCandidate(i.Number, wf, null));
+                    continue;
+                }
+                var product = release.Product!;
+                // A release of another repository publishes there, under its own tags.
+                var prefix = $"{release.TagPrefixOf(product)}v";
+                // A check has no tag to ask for.
+                var newest = release.Workflow is null && !release.Ships ? null
+                    : await Newest(release.Repository is null ? releases : [], prefix, release.Repository is { } other ? repos.Of(other) : repos.Default, ct);
+                if (newest is not null && newest.PublishedAt > merge.At)
+                {
+                    shipped.Add(i.Number);
+                    continue;
+                }
+                if (!takes) continue;
+                // A worker that presses nothing has no runs to count.
+                if (release.Workflow is not null && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
+                result.Add(new ReleaseCandidate(i.Number, wf, merge.Sha));
                 continue;
             }
-            if (!release.Enabled || flight.ReleaseWorkflows.Contains(wf)) continue;
-            // A worker that presses nothing has no runs to count: its own run moves the story out of
-            // Merged either way (closed on green, back to Ready on red).
-            if (release.Workflow is not null && await repos.Default.RunsSince(wf, merge.At, ct) >= 2) continue;
-            result.Add(new ReleaseCandidate(i.Number, wf, merge.Sha));
+            var login = await repos.Default.Login(ct);
+            var comments = await board.Comments(i.Number, ct);
+            var since = Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login));
+            if (since is { } litAt) lit?.TryAdd(i.Number, litAt);
+            if (AwaitedOf(i.Number, prs ?? [], comments, login) is { } own) awaited?.TryAdd(i.Number, Named(own));
+            if (!takes || i.Has(Labels.Ruling) || i.Has(Labels.Unwalkable)) continue;
+            var fix = await Landing(i, comments, release);
+            if (fix.Waits || fix.Fix is null && i.Has(Labels.Blocked)) continue;
+            result.Add(new ReleaseCandidate(i.Number, wf, fix.Fix?.Sha));
         }
         return (result, shipped);
+
+        async Task<RedLanding> Landing(Issue i, IReadOnlyList<StoryComment>? comments, WorkerOptions release)
+        {
+            comments ??= await board.Comments(i.Number, ct);
+            var login = await repos.Default.Login(ct);
+            var since = Jobs.ReleaseJob.LitAt(comments, i.CreatedAt, c => _markers.Wrote(c, login)) ?? DateTimeOffset.MinValue;
+            return await RedLanding.Of(repos, board, _markers, i.Number, comments, since, login, ct, release.Repository is { } named ? repos.Of(named) : null);
+        }
     }
 }

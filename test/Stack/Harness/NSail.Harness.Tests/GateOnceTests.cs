@@ -19,7 +19,7 @@ public class GateOnceTests
     static readonly ShellResult TimedOut = new(-1, "Build succeeded.\n", TimedOut: true);
 
     // The PR's one thread, shared by every harness that reads it, and the statuses set on its head.
-    sealed class OneThread() : DevJobRunTests.FileRepository("unused")
+    internal sealed class OneThread() : DevJobRunTests.FileRepository("unused")
     {
         public List<(string Sha, string State)> Statuses { get; } = [];
 
@@ -41,13 +41,13 @@ public class GateOnceTests
     }
 
     // One harness's gate job on the shared thread. Its machine has no workspace: a job that builds throws.
-    static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
+    internal static (GateJob Job, DevJobRunTests.Lines Log) Gate(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
     {
         var (ctx, log) = Context(repo, machine, title, board);
         return (new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx), log);
     }
 
-    static (JobContext Ctx, DevJobRunTests.Lines Log) Context(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
+    internal static (JobContext Ctx, DevJobRunTests.Lines Log) Context(OneThread repo, string machine, string title = "a story", MemoryBoard? board = null)
     {
         var options = new HarnessOptions
         {
@@ -67,13 +67,13 @@ public class GateOnceTests
     }
 
     // A main no process of this test run has gated: its red is known only from what a gate wrote.
-    static string UngatedMain()
+    internal static string UngatedMain()
     {
         return Guid.NewGuid().ToString("N")[..16];
     }
 
     // The open red-main story as main's gate on another harness left it: its report carries main's red at `main`.
-    static MemoryBoard RedOnTheBoard(string main, string author = "harness", params string[] failed)
+    internal static MemoryBoard RedOnTheBoard(string main, string author = "harness", params string[] failed)
     {
         var board = new MemoryBoard();
         var card = board.Add(9001, "CI red on main: NSail.A.T.One", stage: Stages.Ready);
@@ -130,6 +130,25 @@ public class GateOnceTests
         var judged = await other.Judge(Pr, Sha, unsigned, "/w/slots/slot-1", new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false), otherLog, CancellationToken.None);
 
         Assert.True(judged.Failed);
+    }
+
+    // Whatever it says of whichever PR, a verdict names who gave it; a gate that broke is no verdict.
+    [Fact]
+    public async Task EveryVerdictNamesItsMachineAndHarnessVersion()
+    {
+        var main = UngatedMain();
+        var by = Markers.GateBy(Sha, "emma i9", HarnessVersion.Current!);
+        foreach (var result in new[] { new ShellResult(0, "", TimedOut: false), new ShellResult(1, "  Failed NSail.A.T.Mine [3 ms]\n", TimedOut: false), new ShellResult(1, "  Failed NSail.A.T.One [3 ms]\n", TimedOut: false), TimedOut })
+        {
+            var repo = new OneThread();
+            var (job, log) = Gate(repo, "emma i9", board: RedOnTheBoard(main, failed: ["Failed NSail.A.T.One"]));
+
+            await job.Judge(Pr, Sha, main, "/w/slots/slot-1", result, log, CancellationToken.None);
+
+            var said = Assert.Single(repo.Said).Body;
+            Assert.Contains($"Gated by emma i9, Harness {HarnessVersion.Current}.", said);
+            Assert.EndsWith(by, said);
+        }
     }
 
     // What main's gate reports on the red-main story is what a gate on another box reads back.

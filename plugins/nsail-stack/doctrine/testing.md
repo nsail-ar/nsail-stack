@@ -12,15 +12,29 @@ Each layer proves one kind of truth. A test in the wrong layer proves nothing tw
 Stack unit tests, Shared/bUnit, the app tests that touch no Postgres and `Architecture.Tests`.
 Everything that runs against real Postgres (every test project on `NSail.Data.Testing`: the kit
 handler harnesses, the apps' web and scenario tests, the migration script sweep) runs on main with
-the browser suites at each release cut, twice a day, and a product is cut from the last commit
-where both are green. What is slow runs at the cut, and the cut runs often enough that a red
-points at half a day of commits; the gate stays the build and the fast tests. The gate still
-builds the integration projects a change touches, so a compile error stays the PR's; and where the
-product's Harness turns it on (`GateIntegration`, `GateSuiteMinutes`, `Parts`: the Harness README), a
-PR's gate also runs the integration projects of the kits and apps its change touches and the
-browser classes that open their screens — the map the cut leaves says which — with what the cut
-found red left out. Main's gate never does: the cut is its net. **A builder runs, before
-its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what
+the browser suites at each release cut, and a product is cut from the last commit where both are
+green. Where the product's Harness names a rehearsal schedule (`Rehearse`: the Harness README), its
+browser suite also runs whole on main's head at each of its firings, ships nothing, and its red
+points at what merged since the last rehearsal, not at the day, and a cut ships the head a rehearsal
+found green. A red of either is fixed on main by the release job that found it, in the same turn, and
+only that fix is carried to the release branch (the Harness README, the release andon). What is slow
+runs on main; the gate stays the build and the fast tests. The gate still builds the integration
+projects a change touches, so a compile error stays the PR's; and where the product's Harness
+turns it on (`GateIntegration`, `GateMinutes`, `Parts`: the Harness README), a PR's gate also runs the integration projects of the kits and apps its change touches — an app's for a
+kit it composes — and the browser classes that open their screens — the map the newest cut leaves
+for the whole fleet says which, whatever machine cut it, and which run whatever the change opens —
+with what the cut found red left out, class by class under one budget of minutes for the whole PR,
+what did not fit named in the verdict, and beside
+the review rather than before it: the PR lands only once both are green. What its machine cannot
+run (a database that does not answer there, a browser that does not launch) is left to the cut,
+named, and does not make it red. Main's gate never does: the cut and the rehearsals are its net. A Stack pin's PR is the one gate that
+runs every product's browser suite whole, as the cut would: it moves every project at once, so it
+lands only on a gate that ran them all to their end. It answers for what it breaks: a test that run finds
+red is tried once more on main without the pin, and one red there too is filed as main's and does not hold
+the pin. A red the run finds after the pin landed lights the
+product's andon as soon as it ends (the Harness README, `PinBumps`).
+
+**A builder runs, before its push, the Postgres suites of the kits and apps its change touches**, as it runs the E2E of what
 it touched: the cut's run is the net, not the first time a new handler test runs. One red there
 holds every product's cut of that round, as a failed browser suite holds its own.
 
@@ -31,7 +45,7 @@ holds every product's cut of that round, as a failed browser suite holds its own
 | Kit handler harnesses | **handler doctrine against real Postgres** — round trips, Problem contracts (AlreadyExists names the typed value, dangling refs answer NotFound), invariants (double entry balances), `@me` denial through the real evaluator | `test/Kits/.../WebApi.Tests` on `NSail.Data.Testing` |
 | Shared/bUnit | screen behavior through real DOM events (dirty tracking, validation speaking first, vocabulary gating) | `test/Kits/.../Shared.Tests`, `test/Stack/Components` |
 | App tests | **composition seams** — where a product wires kits: contributors, outlets, starter packs, the screens' own message payloads | `test/Apps/...` |
-| Browser e2e | **what only a real browser sees** — WASM-vs-server divergence, surface geometry, and the golden paths end to end. A THIN layer on purpose: the bulk of a flow is proven at message level by the scenarios, and a screen's contract by bUnit | `test/Apps/.../E2E` on Playwright |
+| Browser e2e | **what only a real browser sees** — WASM-vs-server divergence, surface geometry, and the golden paths end to end. A THIN layer on purpose: the bulk of a flow is proven at message level by the scenarios, and a screen's contract by bUnit | `test/Apps/.../E2E` on Playwright; a Stack component's own geometry in `test/Stack/Components/NSail.Components.Browser.Tests`, which serves the component on a host of its own and runs with the Stack unit tests |
 
 The kits are covered. **The Apps layer is where defects pool** — a screen sending
 `Guid.Empty`, a pack missing a verb — because a handler test cannot see what a screen
@@ -179,8 +193,8 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
     after** — *cerrar caja* and *cerrar caja con diferencia* are two paths, two tests, two
     paragraphs. **The test's name, the path's name and the `##` title of its guide paragraph
     are the same words**, so "which E2E does this change touch" is a grep and not a
-    judgement. The suites run whole with the Postgres suites at the product's release cut, and a
-    PR's gate runs only the classes whose screens its change touches, where the product turns
+    judgement. The suites run whole at the product's release cut, with the Postgres suites, and
+    at its rehearsals on main, and a PR's gate runs only the classes whose screens its change touches, where the product turns
     that on (the layer map, *Where each layer runs*), so a path's proof is still the builder's
     own run before the push. This bounds nothing in ruling 7:
     an outcome the product promises is a contract, and the anecdote it refuses is a second
@@ -191,6 +205,9 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
 
 ### Every harness
 
+- **"waiting for a build turn" on stderr means queued, not hung.** The `dotnet` shim says it
+  after a few seconds without a turn and repeats it every few minutes; a `dotnet test` that
+  prints nothing else meanwhile is in line, and the line says how many wait. Killing it loses the place in line — wait for the turn.
 - **A phone number is the one unique value a Guid cannot spell, so it is drawn —
   `Handsets.Draw()` (`test/Shared/Directory/Handsets.cs`), never an expression that writes
   the plan's admitted band itself.** Which digits a numbering plan admits is not derivable
@@ -251,13 +268,16 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
   it is held in that server** — a session advisory lock, not a file in a temp directory one
   container owns. Every runner slot on a machine shares its Postgres, so a permit kept per
   container bounds a container and leaves the server carrying slots-times-figure fixtures.
-  The figure is `TestDatabase`'s own default unless the run declares
-  `NSAIL_TESTDB_CONCURRENCY`, and the largest figure any live process declared is the one
-  that binds.
+  The figure is the gate's own default (`TestDatabaseGate`) unless the run declares
+  `NSAIL_TESTDB_CONCURRENCY`. A run that declares more than the default holds permits apart from
+  the default's: a browser suite keeps every one of its own while it runs, and out of one set it
+  would leave the runs beside it without a turn. So the fixtures alive at once are at most the
+  default figure and the largest one a live run declared above it.
 - A whole assembly failing instantly on connects is that server under cross-slot load, never
   its connection ceiling: `pg_locks` joined to `pg_stat_activity` says which fixture holds
   each permit — the permit's session is named for its own database — and
-  `NSAIL_TESTDB_CONCURRENCY` is the figure to move.
+  `NSAIL_TESTDB_CONCURRENCY` is the figure to move: under the default to ease the server, never
+  over it for a suite of handler harnesses, which would add its fixtures to the default's.
 - **One suite connects as a role the row policies apply to**, and it is the Stack's own tenancy
   suite: a superuser bypasses every forced policy, so the second wall's behaviour is measured
   there or nowhere (data-tenancy.md, The second wall). It mints its own role per cell and owns
@@ -394,7 +414,7 @@ Numbered; code and docs cite them by number ("testing.md, ruling 8").
 - **A browser suite is cut into lanes by measured minutes, not by area.** xunit serializes
   within a collection and parallelizes across them, so a suite's wall time is its LONGEST
   lane — never its total — and its floor is how many fixtures may live at once
-  (`TestDatabase`'s permits: its own default, unless the run declares
+  (`TestDatabaseGate`'s permits: its own default, unless the run declares
   `NSAIL_TESTDB_CONCURRENCY`, which the release worker's `Variables` set). Each lane is a fixture of
   its own — own host, own database, own Chromium — so no two share mutable state and a test
   arranges what it needs inside its own class. The lanes are the suite's collection
