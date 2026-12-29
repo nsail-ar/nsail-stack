@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using NSail.Harness.Jobs;
 using NSail.Harness.Repositories;
 
 namespace NSail.Harness.GitHub;
@@ -538,6 +539,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             .Where(r => !r.GetProperty("draft").GetBoolean() && r.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String)
             .Select(r => new Release(r.GetProperty("tag_name").GetString() ?? "", r.GetProperty("published_at").GetDateTimeOffset(),
                 r.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() ?? "" : ""))
+            .Where(r => !ReleaseVersion.PreRelease(r.Tag))
             .OrderByDescending(r => r.PublishedAt).ToList();
     }
 
@@ -673,7 +675,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         var data = await gh.GraphQl(TagsQuery, new { o = Owner, n = repo.Split('/')[1], q = prefix }, ct);
         return data.GetProperty("repository").GetProperty("refs").GetProperty("nodes").EnumerateArray()
             .Select(t => t.GetProperty("name").GetString() ?? "")
-            .FirstOrDefault(name => name.StartsWith(prefix, StringComparison.Ordinal));
+            .FirstOrDefault(name => name.StartsWith(prefix, StringComparison.Ordinal) && !ReleaseVersion.PreRelease(name));
     }
 
     public async Task<bool> Holds(string reference, string sha, CancellationToken ct = default)

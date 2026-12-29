@@ -1091,7 +1091,10 @@ the files it leaves.
     kept until the milestone's list of issues shows the new one (asked a few times, seconds apart); one left in no column — its
     column write failed — is put in Backlog by the next pass. A milestone an open release issue recorded at
     its cut (`harness:release-milestone`, with its press, its published word or its walk) has its issue,
-    whatever that issue wears since: no second one is filed for it. A milestone of a version the
+    whatever that issue wears since: no second one is filed for it. A build published with a suffix
+    (`x.y.z-suffix`, a pre-release) is no release of its product: it is neither its last release nor a line's
+    newest, a cut carries what landed since the last plain version, no walk is made for it, and its tag holds no
+    commit against a version, which may publish that same build. A milestone of a version the
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
     not, it gets no issue, holds no later line and keeps no number — a pass lists the milestones before it
     reads the releases, and asks the code host for the product's newest release again under the lock before

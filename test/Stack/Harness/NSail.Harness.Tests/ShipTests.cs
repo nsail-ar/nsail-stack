@@ -61,7 +61,7 @@ public sealed class ShipTests : IDisposable
     DevJobRunTests.FileRepository? _repo;
 
     async Task<(MemoryBoard Board, string Log)> Walk(string title, bool cutBeforeFix = false, bool unlinked = false, int walks = 1, bool clinicHere = true, bool secondOnly = false, string[]? labels = null,
-        bool releases = false, Action<MemoryBoard>? arrange = null, bool lined = false, bool ships = false)
+        bool releases = false, Action<MemoryBoard>? arrange = null, bool lined = false, bool ships = false, string? alsoTagged = null)
     {
         Directory.CreateDirectory(_root);
         var remote = Path.Combine(_root, "remote.git");
@@ -78,6 +78,7 @@ public sealed class ShipTests : IDisposable
         if (cutBeforeFix) await Shell.Git(seed, "tag", "shop/v1.1.0");
         var second = await Commit(seed, "app#7: fix the second red (#13)");
         if (!cutBeforeFix) await Shell.Git(seed, "tag", "shop/v1.1.0");
+        if (alsoTagged is not null) await Shell.Git(seed, "tag", alsoTagged, first);
         await Shell.Git(seed, "push", "-q", "origin", "--all");
         await Shell.Git(seed, "push", "-q", "origin", "--tags");
 
@@ -307,6 +308,17 @@ public sealed class ShipTests : IDisposable
         Assert.Equal("shop/v1.1.0", Markers.ReleaseTagOf(board.Cards[9].Comments[1].Body));
         Assert.Contains(Markers.ReleaseStamped, board.Cards[9].Comments[1].Body);
         Assert.Single(board.Cards[10].Comments);
+    }
+
+    // A build published with a suffix is no release: the walk of a version reads what shipped since the version
+    // before it, whatever pre-release stands between them.
+    [Fact]
+    public async Task TheWalkOfAVersionReadsSinceTheVersionBeforeItAndNoPreRelease()
+    {
+        var (board, log) = await Walk("a story", secondOnly: true, alsoTagged: "shop/v1.0.5-rc.1");
+
+        Assert.Contains("== ship shop/v1.1.0 (since shop/v1.0.0)", log);
+        Assert.Equal("Released", board.Cards[7].Stage);
     }
 
     // A machine's own cut died between the release's page and its word: the tag is walked with the preview still

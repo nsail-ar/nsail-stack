@@ -89,7 +89,8 @@ public interface IRepository
 
     Task Dispatch(string workflow, object inputs, CancellationToken ct = default);
 
-    // The published releases, newest first: a tag pushed by a cut that died before publishing is not one.
+    // The published releases, newest first: a tag pushed by a cut that died before publishing is not one, nor is
+    // a pre-release (ReleaseVersion.PreRelease).
     Task<IReadOnlyList<Release>> Releases(CancellationToken ct = default);
 
     // The newest published release whose tag starts with the prefix, however far back it was published:
@@ -120,7 +121,7 @@ public interface IRepository
     // The branches whose name starts with the prefix.
     Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default);
 
-    // The newest tag whose name starts with the prefix, by its commit's date; null with none.
+    // The newest tag whose name starts with the prefix, by its commit's date, a pre-release's aside; null with none.
     Task<string?> NewestTag(string prefix, CancellationToken ct = default);
 
     // Whether the history of the reference (a tag, a branch, a commit) holds the commit.

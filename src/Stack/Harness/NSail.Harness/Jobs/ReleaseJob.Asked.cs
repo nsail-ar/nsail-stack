@@ -475,13 +475,14 @@ public sealed partial class ReleaseJob
     {
         var n = release.Issue.Number;
         var listed = await Shell.Run("git", ["tag", "--points-at", cut, "--list", $"{release.Prefix}v*"], dir, ct: ct, stdoutOnly: true);
-        var on = listed.ExitCode == 0 ? listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+        // A pre-release holds no commit against a version: the same build may publish as one.
+        string[] on = listed.ExitCode == 0 ? [.. listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(t => !ReleaseVersion.PreRelease(t))] : [];
         if (on.Contains(release.Tag)) return null;
         var tag = on.FirstOrDefault();
         if (tag is null)
         {
             var newest = await Shell.Run("git", ["tag", "--list", $"{release.Prefix}v*", "--sort=-v:refname"], dir, ct: ct, stdoutOnly: true);
-            var last = newest.ExitCode == 0 ? newest.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() : null;
+            var last = newest.ExitCode == 0 ? ReleaseVersion.Last(release.Prefix, newest.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) : null;
             if (last is null || (await Shell.Run("git", ["merge-base", "--is-ancestor", cut, $"{last}^{{commit}}"], dir, ct: ct)).ExitCode != 0) return null;
             tag = last;
         }

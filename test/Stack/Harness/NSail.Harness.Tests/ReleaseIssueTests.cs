@@ -1297,7 +1297,22 @@ public partial class ReleaseIssueTests
 
     // The commit the version would be cut at already carries another tag of the product: the workflow publishes
     // nothing there. With something new for the product on main's head the check is asked for there; with nothing
-    // new, the release would publish a build that is out, said once, for a hand.
+    // new, the release would publish a build that is out, said once, for a hand. A pre-release holds no commit
+    // against a version: the build it published is cut as the version.
+    [FactOn("linux")]
+    public async Task AVersionIsCutOnACommitThatCarriesOnlyAPreReleaseOfItsProduct()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        await Shell.Git(rig.Seed, "push", "-q", "origin", $"{head}:refs/tags/shop/v1.3.0-rc.1");
+        Issue(rig, M13, scope: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+    }
+
     [TheoryOn("linux")]
     [InlineData(false, "none")]
     [InlineData(true, "shop")]
