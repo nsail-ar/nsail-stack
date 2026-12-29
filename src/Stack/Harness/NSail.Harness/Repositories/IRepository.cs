@@ -114,6 +114,9 @@ public interface IRepository
     // sha back. A branch of that name already there is refused, never moved.
     Task<string> Commit(string branch, string path, string content, string message, CancellationToken ct = default);
 
+    // The merged PRs that name a story and whose base branch starts with the prefix, each with its story.
+    Task<IReadOnlyList<(int Story, PrRef Pr)>> MergedInto(string prefix, CancellationToken ct = default);
+
     // The branches whose name starts with the prefix.
     Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default);
 

@@ -103,14 +103,19 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // release that opens a later line is cut from that branch, and would publish without the fix.
     (int Story, string Line)? Lacks(Issue release, string product)
     {
-        if (VersionOf(release) is not { } version || !ReleaseVersion.OpensLine(version)) return null;
+        return Lacking(release, product).Select(l => ((int, string)?)l).FirstOrDefault();
+    }
+
+    // Every such story, lowest first.
+    IEnumerable<(int Story, string Line)> Lacking(Issue release, string product)
+    {
+        if (VersionOf(release) is not { } version || !ReleaseVersion.OpensLine(version)) yield break;
         var prefix = ReleaseJob.BranchPrefix(product.ToLowerInvariant());
         foreach (var (story, branch) in OwesMain.OrderBy(o => o.Key))
         {
             if (!branch.StartsWith(prefix, StringComparison.Ordinal) || ReleaseVersion.Read(branch[prefix.Length..]) is not { } line) continue;
-            if (ReleaseVersion.LineBefore(line, version)) return (story, ReleaseVersion.LineOf(line));
+            if (ReleaseVersion.LineBefore(line, version)) yield return (story, ReleaseVersion.LineOf(line));
         }
-        return null;
     }
 
     // What the tags of each product a Release worker cuts from the default repository start with, before
@@ -405,7 +410,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // What a pass owes each release issue to say once, with the marker that says it was said (ReleasePairs.Tell).
     public IReadOnlyList<(int Release, string Marker, string Text)> Words(HarnessTexts texts)
     {
-        return [.. Returned().Select(r => (r.Release, Markers.ReleaseReturned(r.Story), HarnessTexts.Fill(texts.ReleaseReturned, ("story", r.Story))))];
+        var returned = Returned().Select(r => (r.Release, Markers.ReleaseReturned(r.Story), HarnessTexts.Fill(texts.ReleaseReturned, ("story", r.Story))));
+        // A closed story is in no worker's plan: the release that waits for its carry says what settles it.
+        var lacking = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number)
+            .SelectMany(i => (ProductOf(i.Labels, products) is { } product ? Lacking(i, product) : []).Where(l => !_byNumber.ContainsKey(l.Story)).Select(l => (Release: i.Number, l.Story)))
+            .Select(l => (l.Release, Markers.ReleaseLacks(l.Story), HarnessTexts.Fill(texts.ReleaseLacks, ("story", l.Story), ("branch", OwesMain[l.Story]))));
+        return [.. returned, .. lacking];
     }
 
     // The same as a job asks it, off the board as it stands: the closed issues above the story are followed
@@ -568,6 +578,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             {
                 notes.Add($"{product} has a line's branch ({string.Join(", ", lines.Select(l => $"`{l}`"))}): only a release issue that names its version publishes {product} — the day's cut, a red's cut and a preview publish nothing");
             }
+        }
+        // A debt to main no builder's plan holds: its story is closed, has parts, or stands landed.
+        foreach (var (story, branch) in OwesMain.OrderBy(o => o.Key))
+        {
+            var why = !_byNumber.TryGetValue(story, out var owing) ? "it is closed" : owing.SubIssues > 0 ? "it has sub-issues" : Stages.Landed.Contains(owing.Stage) ? $"it stands in {owing.Stage}" : null;
+            if (why is not null) notes.Add($"#{story} owes main the fix it merged into `{branch}`, and no builder carries it: {why} — back in Ready with no sub-issue its carry is made, or it wears `no-carry`");
         }
         foreach (var milestone in Milestones.Where(m => m.Open).OrderBy(m => m.Number))
         {

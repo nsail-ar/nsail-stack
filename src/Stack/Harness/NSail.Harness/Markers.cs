@@ -389,6 +389,12 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:release-red:{red} -->";
     }
 
+    // On a release issue that opens a line: the closed story whose fix main lacks, said once per story.
+    public static string ReleaseLacks(int story)
+    {
+        return $"<!-- harness:release-lacks:{story} -->";
+    }
+
     // On a published release issue: a story that wears its milestone is worked again, said once per story.
     public static string ReleaseReturned(int story)
     {

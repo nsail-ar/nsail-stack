@@ -852,6 +852,25 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal(!ends, board.Cards[1].Comments.Any(c => c.Body.Contains("merged into `release/shop/1.3` (#8) and `main` does not hold it yet", StringComparison.Ordinal) && c.Body.Contains(Markers.AnalysisDied, StringComparison.Ordinal)));
     }
 
+    // Closed, or hidden under its parts, the story would leave its merge into the line owed to no one: neither verdict
+    // ends it while main lacks the carry.
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("split")]
+    public async Task AVerdictThatEndsAStoryWhoseFixMainIsStillOwedIsRefused(string verdict)
+    {
+        _lined = true;
+        _repo = new DevJobRunTests.FileRepository(Remote);
+        _repo.Merged.Add(new PrRef(8, "app#1: fix: the price", "story/app-1", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", "abc", "release/shop/1.3"));
+
+        var (board, outcome) = await Run(verdict == "split" ? Splitter() : new Analyst(null, "closed"), "a story", b => b.Cards[1].Labels.Add(Labels.Telemetry));
+
+        Assert.True(outcome.Failed);
+        Assert.Null(board.Cards[1].ClosedAt);
+        Assert.Equal(2, board.Cards.Count);
+        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"`main` does not hold it yet: `{verdict}` would end the story short of its carry", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AClosedVerdictOnAStoryWithoutTelemetryIsRefusedAndSentAgain()
     {

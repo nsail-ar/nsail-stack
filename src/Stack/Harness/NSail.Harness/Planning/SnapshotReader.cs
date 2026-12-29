@@ -36,7 +36,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
         var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
-        var owes = await ReadOwesMain(issues, ct);
+        var lineBranches = await ReadLineBranches(ct);
+        var owes = await ReadOwesMain(issues, lineBranches, ct);
         var givenUp = new List<string>();
         var published = await ReadPublished(issues, ct);
         var stamped = await ReadStamped(issues, published, ct);
@@ -62,7 +63,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Milestones = milestones,
             NewestVersions = newest,
             Lines = await ReadLines(releases, milestones, newest, ct),
-            LineBranches = await ReadLineBranches(ct),
+            LineBranches = lineBranches,
             HandHeld = await ReadHandHeld(issues, ct),
             Unshipped = await ReadUnshipped(releases, ct, flight.ShipTags, givenUp, issues, stamped),
             WalksGivenUp = givenUp,
@@ -524,18 +525,28 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         return result;
     }
 
-    // The stories not yet landed whose merge into a line's branch the default branch is still owed
-    // (Carries), each with that branch. One that wears `no-carry` owes nothing. Lines are cut
-    // only where release issues are: with no release label, or no line's work known in the repository
-    // (RepositorySet.Lined), nothing is read.
-    internal async Task<IReadOnlyDictionary<int, string>> ReadOwesMain(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    // The merges into a line's branch that nothing settled, which stay settled once found so.
+    readonly HashSet<int> _carried = [];
+
+    // The stories whose merge into a line's branch the default branch is still owed (Carries.Debts), each with
+    // that branch, whatever became of the story: the debt is the merge's, and a story closed, split or landed
+    // still owes it. One that wears `no-carry` owes nothing. Lines are cut only where release issues are: with
+    // no release label, or no line's branch on the code host, nothing is read.
+    internal async Task<IReadOnlyDictionary<int, string>> ReadOwesMain(IReadOnlyList<Issue> issues, IReadOnlyList<string> lineBranches, CancellationToken ct = default)
     {
         var owes = new Dictionary<int, string>();
-        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || !repos.Lined) return owes;
-        var names = options.Names();
-        foreach (var i in issues.Where(i => i.SubIssues == 0 && !Stages.Landed.Contains(i.Stage) && !i.Has(Labels.NoCarry) && !ReleaseIssues.Is(i, options.Board.ReleaseLabel)))
+        if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || lineBranches.Count == 0) return owes;
+        repos.Lines();
+        var open = issues.ToDictionary(i => i.Number);
+        foreach (var (story, line, owed) in await Jobs.Carries.Debts(repos, board, _markers, options.Names(), ct, _carried))
         {
-            if (await Jobs.Carries.Owed(repos, board, _markers, names, i.Number, ct) is { Count: > 0 } owed) owes[i.Number] = owed[^1].Base;
+            if (open.TryGetValue(story, out var issue) ? issue.Has(Labels.NoCarry) : (await board.Labels(story, ct)).Contains(Labels.NoCarry))
+            {
+                // On a closed story the label is the last word: nothing lands it, and nothing is carried.
+                if (issue is null) _carried.UnionWith(owed.Select(pr => pr.Number));
+                continue;
+            }
+            owes[story] = line;
         }
         return owes;
     }

@@ -222,6 +222,14 @@ public partial class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
+        // The story a merged PR names, by its title (`app#41: ...`) or its branch (`story/app-41`, its carry's).
+        public Task<IReadOnlyList<(int Story, PrRef Pr)>> MergedInto(string prefix, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<(int, PrRef)>>([.. Merged.Where(pr => pr.Base.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(pr => (Story: System.Text.RegularExpressions.Regex.Match($"{pr.Title} {pr.Head}", @"#(\d+):|-(\d+)(-carry)?$"), Pr: pr)).Where(m => m.Story.Success)
+                .Select(m => (int.Parse(m.Story.Groups[1].Success ? m.Story.Groups[1].Value : m.Story.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), m.Pr))]);
+        }
+
         public async Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
         {
             if (!Directory.Exists(remote)) return [];

@@ -13,9 +13,30 @@ namespace NSail.Harness.Jobs;
 // was on its way carried the earlier one alone.
 internal static class Carries
 {
-    public static async Task<IReadOnlyList<PrRef>> Owed(RepositorySet repos, IBoard board, Markers markers, StoryNames names, int story, CancellationToken ct = default)
+    public static Task<IReadOnlyList<PrRef>> Owed(RepositorySet repos, IBoard board, Markers markers, StoryNames names, int story, CancellationToken ct = default)
     {
-        if (!repos.Lined) return [];
+        return repos.Lined ? Unsettled(repos, board, markers, names, story, ct) : Task.FromResult<IReadOnlyList<PrRef>>([]);
+    }
+
+    // What the default branch is owed of every merge into a line's branch, whatever became of its story — closed,
+    // split, landed: the debt is the merge's. Asked of the code host for real, whatever line's work this process
+    // has seen. `settled` keeps the merges found settled, which stay so: a later call does not ask for them.
+    public static async Task<IReadOnlyList<(int Story, string Line, IReadOnlyList<PrRef> Prs)>> Debts(RepositorySet repos, IBoard board, Markers markers, StoryNames names, CancellationToken ct = default,
+        ISet<int>? settled = null)
+    {
+        var debts = new List<(int, string, IReadOnlyList<PrRef>)>();
+        var onLines = (await repos.Default.MergedInto("release/", ct)).Where(m => m.Pr.MergeSha is not null && ReleaseJob.IsLineBranch(m.Pr.Base)).ToList();
+        foreach (var of in onLines.Where(m => settled?.Contains(m.Pr.Number) != true).GroupBy(m => m.Story).OrderBy(g => g.Key))
+        {
+            var owed = await Unsettled(repos, board, markers, names, of.Key, ct);
+            foreach (var merge in of.Where(m => owed.All(pr => pr.Number != m.Pr.Number))) settled?.Add(merge.Pr.Number);
+            if (owed.Count > 0) debts.Add((of.Key, owed[^1].Base, owed));
+        }
+        return debts;
+    }
+
+    static async Task<IReadOnlyList<PrRef>> Unsettled(RepositorySet repos, IBoard board, Markers markers, StoryNames names, int story, CancellationToken ct)
+    {
         var home = repos.Default;
         var merged = await home.PrsOf(story, "merged", ct);
         var onLines = merged.Where(pr => pr.MergeSha is not null && ReleaseJob.IsLineBranch(pr.Base)).OrderBy(pr => pr.MergedAt).ToList();

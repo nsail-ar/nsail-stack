@@ -491,6 +491,27 @@ public partial class ReleaseIssueTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("never had the line", StringComparison.Ordinal));
     }
 
+    // A story that owes main and that no builder's plan holds is named in the plan, with why; the release that waits
+    // for a closed one is owed the word that says what settles it.
+    [Fact]
+    public void ADebtToMainNoBuilderCarriesIsSaidInThePlanAndOwedToTheReleaseThatWaitsForIt()
+    {
+        var board = new Fixture().Story(4, "Merged", "area:shop").Story(5, "Ready", "area:shop", subs: 2).Story(1, "Ready", "area:shop").Story(8, "Ready", "release,area:shop").Wears(8, "shop/v1.4")
+            .OwesMain(4, "release/shop/1.3").OwesMain(5, "release/shop/1.3").OwesMain(1, "release/shop/1.3").OwesMain(6, "release/shop/1.2");
+
+        var plan = Plan(board);
+        var snapshot = board.Build();
+        var words = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Words(new HarnessTexts());
+
+        Assert.Contains("#4 owes main the fix it merged into `release/shop/1.3`, and no builder carries it: it stands in Merged — back in Ready with no sub-issue its carry is made, or it wears `no-carry`", plan.Notes);
+        Assert.Contains(plan.Notes, n => n.StartsWith("#5 owes main", StringComparison.Ordinal) && n.Contains("it has sub-issues", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.StartsWith("#6 owes main", StringComparison.Ordinal) && n.Contains("it is closed", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("#1 owes main", StringComparison.Ordinal));
+        var word = Assert.Single(words, w => w.Marker == Markers.ReleaseLacks(6));
+        Assert.Equal(8, word.Release);
+        Assert.StartsWith("This release waits for #6, which is closed: its fix merged into `release/shop/1.2`", word.Text);
+    }
+
     // A product that has a line's branch publishes by its release issues alone: the plan says so on every pass,
     // with the branch, and of no product that has none.
     [Fact]

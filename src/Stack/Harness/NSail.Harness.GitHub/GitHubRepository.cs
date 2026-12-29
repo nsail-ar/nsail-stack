@@ -650,6 +650,11 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         return written.GetProperty("commit").GetProperty("sha").GetString()!;
     }
 
+    public async Task<IReadOnlyList<(int Story, PrRef Pr)>> MergedInto(string prefix, CancellationToken ct = default)
+    {
+        return [.. (await Merged(ct)).Where(m => m.Pr.Base.StartsWith(prefix, StringComparison.Ordinal)).Select(m => (m.Story, m.Pr)).OrderBy(m => m.Pr.MergedAt)];
+    }
+
     public async Task<IReadOnlyList<string>> Branches(string prefix, CancellationToken ct = default)
     {
         try

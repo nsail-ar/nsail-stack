@@ -238,28 +238,37 @@ public class ReleasePlannerTests
         Assert.Contains("shop/v1.3.1's walk was started 3 times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it ends it", plan.Notes);
     }
 
-    // Story 1 merged into a line with no carry since; 2 the same and wears `no-carry`; 3 merged onto main only; 4 already landed.
+    // The debt is the merge's, whatever became of its story. Story 1 merged into a line with no carry since; 2 the same
+    // and wears `no-carry`; 3 merged onto main only; 4 stands landed, 5 has sub-issues and 6 is closed, each with its
+    // merge into the line unsettled; 7 is closed and wears `no-carry`.
     [Theory]
-    [InlineData("release", "1")]
+    [InlineData("release", "1,4,5,6")]
     [InlineData("", "")]
-    public async Task TheStoriesThatOweMainAreTheOpenOnesMergedIntoALineWithNoCarrySince(string label, string owes)
+    public async Task WhatOwesMainIsEveryMergeIntoALineNothingSettledWhateverBecameOfItsStory(string label, string owes)
     {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Board.ReleaseLabel = label;
+        PrRef Of(int story)
+        {
+            return new PrRef(10 + story, "t", $"story/app-{story}", DateTimeOffset.UtcNow, "acme/app", "sha", story == 3 ? "main" : "release/depot/1.3");
+        }
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
-            ["PrsOf"] = a => Task.FromResult<IReadOnlyList<PrRef>>([new PrRef(10, "t", $"story/app-{a[0]}", DateTimeOffset.UtcNow, "acme/app", "sha", (int)a[0]! == 3 ? "main" : "release/depot/1.3")]),
+            ["MergedInto"] = _ => Task.FromResult<IReadOnlyList<(int, PrRef)>>([.. new[] { 1, 2, 4, 5, 6, 7 }.Select(s => (s, Of(s)))]),
+            ["PrsOf"] = a => Task.FromResult<IReadOnlyList<PrRef>>([Of((int)a[0]!)]),
             ["Login"] = _ => Task.FromResult("harness"),
             ["get_DefaultBranch"] = _ => "main",
         });
         var repos = new RepositorySet([(repo, options.Repositories[0])]);
-        repos.Lines();
-        var reader = new SnapshotReader(new MemoryBoard(), repos, null!, options);
-        var issues = new Fixture().Story(1).Story(2, "Ready", Labels.NoCarry).Story(3).Story(4, "Merged").Build().Issues;
+        var board = new MemoryBoard();
+        board.Add(6, "closed", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+        board.Add(7, "closed, not to be carried", stage: Stages.Closed, labels: [Labels.NoCarry], closedAt: DateTimeOffset.UtcNow);
+        var reader = new SnapshotReader(board, repos, null!, options);
+        var issues = new Fixture().Story(1).Story(2, "Ready", Labels.NoCarry).Story(3).Story(4, "Merged").Story(5, "Ready", subs: 2).Build().Issues;
 
-        var read = await reader.ReadOwesMain(issues);
+        var read = await reader.ReadOwesMain(issues, ["release/depot/1.3"]);
 
-        Assert.Equal(owes, string.Join(",", read.Keys));
+        Assert.Equal(owes, string.Join(",", read.Keys.Order()));
         Assert.All(read.Values, line => Assert.Equal("release/depot/1.3", line));
     }
 
@@ -288,30 +297,27 @@ public class ReleasePlannerTests
         Assert.Equal([1], read);
     }
 
-    // A pass over a repository with no line's work known asks it for no story's merges.
+    // A pass over a repository with no line's branch asks it for no merge; with one, for the merges into lines once.
     [Theory]
-    [InlineData(false, false, 0)]
-    [InlineData(true, false, 2)]
-    [InlineData(false, true, 2)]
-    public async Task APassAsksForWhatOwesMainOnlyWhereAFixReleaseIsOpenOrALinesBranchWasSeen(bool fixes, bool lines, int asked)
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task APassAsksForWhatOwesMainOnlyWhereTheCodeHostHasALinesBranch(bool branch, int asked)
     {
         var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
         options.Board.ReleaseLabel = "release";
         var reads = 0;
         var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
-            ["PrsOf"] = _ => { reads++; return Task.FromResult<IReadOnlyList<PrRef>>([]); },
+            ["MergedInto"] = _ => { reads++; return Task.FromResult<IReadOnlyList<(int, PrRef)>>([]); },
             ["get_DefaultBranch"] = _ => "main",
         });
         var repos = new RepositorySet([(repo, options.Repositories[0])]);
-        repos.Fixes(fixes);
-        if (lines) repos.Lines();
 
-        var read = await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadOwesMain(new Fixture().Story(1).Story(2).Build().Issues);
+        var read = await new SnapshotReader(new MemoryBoard(), repos, null!, options).ReadOwesMain(new Fixture().Story(1).Story(2).Build().Issues, branch ? ["release/depot/1.3"] : []);
 
         Assert.Empty(read);
         Assert.Equal(asked, reads);
-        Assert.Equal(fixes || lines, repos.Lined);
+        Assert.Equal(branch, repos.Lined);
     }
 
     // Nothing is merged back from a release branch: a story or a PR about one holds no cut.

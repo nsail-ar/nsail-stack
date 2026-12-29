@@ -220,7 +220,7 @@ public sealed class HarnessTexts
     public string RedIdle { get; set; } = "The release job still ends with nothing done on this red, {minutes} min after its fix merged: {why}.\n\n`hand`: no release job takes it again until a hand lifts it.";
     public string NamedRan { get; set; } = "The red's tests ran on it: {tests}.";
     public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
-    public string DoneOwesMain { get; set; } = "This story's fix merged into `{branch}` ({prs}) and `{default}` does not hold it yet: `done` would land the story short of its carry. The analysis ends `ready`, for the builder to carry it; a fix `{default}` must not get wears `no-carry`, a hand's label.";
+    public string DoneOwesMain { get; set; } = "This story's fix merged into `{branch}` ({prs}) and `{default}` does not hold it yet: `{verdict}` would end the story short of its carry. The analysis ends `ready`, for the builder to carry it; a fix `{default}` must not get wears `no-carry`, a hand's label.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
     // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag
@@ -253,6 +253,9 @@ public sealed class HarnessTexts
     public string ReleaseFiled { get; set; } = "The release of {product} `{milestone}`: the act of sending that milestone to test. Its scope is the open issues that wear the milestone; Ready arms its cut.";
     public string ReleaseStamped { get; set; } = "The walk of `{tag}` is done: what shipped in it wears this release's milestone.{kept}";
     public string ReleasePreviewStamped { get; set; } = "The walk of `{tag}`, this preview's cut, is done: what shipped in it and wore no milestone wears `{tag}`'s.";
+    // What a release that opens a line says once of a closed story it waits for: its merge into an earlier line's
+    // branch (`{branch}`) is still owed to the default branch.
+    public string ReleaseLacks { get; set; } = "This release waits for #{story}, which is closed: its fix merged into `{branch}` and the default branch does not hold it. Only its carry settles that, or `no-carry` on the story: reopened to Ready, the story is carried.";
     // What a published release issue says once of a story that wears its milestone and is worked again.
     public string ReleaseReturned { get; set; } = "QA found a bug in #{story}, which this version published: what is built for it now is in no cut of this version, and it is built on the default branch. Put it in a new patch's milestone, or in the next version's.";
     public string ReleaseKept { get; set; } = " Shipped in it and left in the open milestone each wears: {stories}.";

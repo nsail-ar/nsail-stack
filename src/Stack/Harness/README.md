@@ -1153,7 +1153,12 @@ the files it leaves.
     that they are carried under the same names as on the line's branch, never re-created (`CarryListed`), with
     what the deployment adds about them (`CarryListedNote`). The story is Merged when the carry is: until then its merge into
     the line is no landing, whatever a seat says: a builder's "nothing to build" does not land it, and an analysis
-    that ends `done` is refused (`DoneOwesMain`). A fix main must not get wears `no-carry`, a hand's label with
+    that ends `done`, `closed` or `split` is refused (`DoneOwesMain`). The debt is the merge's, whatever becomes
+    of its story: a pass reads every merge into a line's branch that nothing settled (`IRepository.MergedInto`),
+    and a story that owes one and that no builder's plan holds — closed, with sub-issues, standing landed — is
+    named in the plan's notes (`#N owes main the fix it merged into ...`); a closed one is also said once on
+    the release that waits for it (`ReleaseLacks`, `harness:release-lacks:<n>`). Only its carry or `no-carry`
+    settles it. A fix main must not get wears `no-carry`, a hand's label with
     the reason on the story: its merge into the line is then its landing, and nothing is carried. The label counts
     whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`), and a
     story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). Taken off a story already
@@ -1168,7 +1173,8 @@ the files it leaves.
     carry is no new story: an ancestor's blocker and the WIP limit do not hold it.
     None of it costs a repository that has no line's work: until a pass reads an open issue that wears a fix's
     milestone, or whose parent does, or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage
-    does not read the board for its story's milestone and a pass asks for no story's merges to find what owes main.
+    does not read the board for its story's milestone, and a pass asks for the merges into lines only where the
+    code host lists a line's branch.
   - **The cut.** An armed issue with its scope resolved is due at once, for its product's release worker, on one
     machine: it takes the cut's lock (`HarnessLoop.CutOf`), so it never runs beside the day's cut, a red's or a
     rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
