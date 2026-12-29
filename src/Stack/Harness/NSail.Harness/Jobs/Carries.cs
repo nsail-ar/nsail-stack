@@ -20,7 +20,8 @@ internal static class Carries
 
     // What the default branch is owed of every merge into a line's branch, whatever became of its story — closed,
     // split, landed: the debt is the merge's. Asked of the code host for real, whatever line's work this process
-    // has seen, but for the merges found settled, which stay so (RepositorySet.Settled).
+    // has seen, but for the merges found settled, which stay so (RepositorySet.Settled). A story that owes two
+    // lines is given once for each.
     public static async Task<IReadOnlyList<(int Story, string Line, IReadOnlyList<PrRef> Prs)>> Debts(RepositorySet repos, IBoard board, Markers markers, StoryNames names, CancellationToken ct = default)
     {
         var debts = new List<(int, string, IReadOnlyList<PrRef>)>();
@@ -28,7 +29,7 @@ internal static class Carries
         foreach (var of in onLines.Where(m => !repos.Settled.ContainsKey(m.Pr.Number)).GroupBy(m => m.Story).OrderBy(g => g.Key))
         {
             var owed = await Unsettled(repos, board, markers, names, of.Key, ct);
-            if (owed.Count > 0) debts.Add((of.Key, owed[^1].Base, owed));
+            foreach (var line in owed.GroupBy(pr => pr.Base)) debts.Add((of.Key, line.Key, [.. line]));
         }
         return debts;
     }

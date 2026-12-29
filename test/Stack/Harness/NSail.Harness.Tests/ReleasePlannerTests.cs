@@ -297,6 +297,32 @@ public class ReleasePlannerTests
         Assert.Equal([1], read);
     }
 
+    // A story that owes main the fixes of two lines holds the versions past each: it is read with the earliest.
+    [Fact]
+    public async Task AStoryThatOwesTwoLinesIsReadWithTheEarliest()
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = "release";
+        IReadOnlyList<PrRef> merged = [new PrRef(11, "t", "story/app-1", DateTimeOffset.UtcNow.AddHours(-2), "acme/app", "old", "release/depot/1.2"),
+            new PrRef(12, "t", "story/app-1", DateTimeOffset.UtcNow.AddHours(-1), "acme/app", "new", "release/depot/1.4")];
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["MergedInto"] = _ => Task.FromResult<IReadOnlyList<(int, PrRef)>>([.. merged.Select(pr => (1, pr))]),
+            ["PrsOf"] = _ => Task.FromResult(merged),
+            ["Login"] = _ => Task.FromResult("harness"),
+            ["get_DefaultBranch"] = _ => "main",
+        });
+        var repos = new RepositorySet([(repo, options.Repositories[0])]);
+        var board = new MemoryBoard();
+        board.Add(1, "a story");
+
+        var read = await new SnapshotReader(board, repos, null!, options).ReadOwesMain(new Fixture().Story(1).Build().Issues, ["release/depot/1.2", "release/depot/1.4"]);
+        var debts = await Carries.Debts(repos, board, new Markers("review"), options.Names());
+
+        Assert.Equal("release/depot/1.2", read[1]);
+        Assert.Equal(["release/depot/1.2", "release/depot/1.4"], debts.Select(d => d.Line));
+    }
+
     // A pass over a repository with no line's branch asks it for no merge; with one, for the merges into lines once.
     [Theory]
     [InlineData(false, 0)]

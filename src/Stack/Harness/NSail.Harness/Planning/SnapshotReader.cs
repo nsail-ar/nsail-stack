@@ -636,9 +636,16 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 }
                 continue;
             }
-            owes[story] = line;
+            // Of the lines a story owes, the earliest of a product holds every release a later one would.
+            if (!owes.TryGetValue(story, out var held) || Earlier(line, held)) owes[story] = line;
         }
         return owes;
+    }
+
+    static bool Earlier(string line, string than)
+    {
+        var (a, b) = (line.LastIndexOf('/') + 1, than.LastIndexOf('/') + 1);
+        return line[..a] == than[..b] && Jobs.ReleaseVersion.Read(line[a..]) is { } x && Jobs.ReleaseVersion.Read(than[b..]) is { } y && Jobs.ReleaseVersion.LineBefore(x, y);
     }
 
     // The stories in Ready that wear `no-carry` over a merge into a line's branch nothing settled yet: the label
