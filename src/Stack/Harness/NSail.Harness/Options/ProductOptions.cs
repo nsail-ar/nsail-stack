@@ -53,15 +53,26 @@ public sealed class RingOptions
     // None, and each has its own, which Ops makes.
     public string? Url { get; set; }
 
-    // The domain the rings Ops makes answer under (`shop.test` for `https://r7.shop.test`): the walker's user and
-    // password are taken to no other address, whoever names it.
+    // The domain the rings Ops makes answer under (`shop.test` for `https://r7.shop.test`), with the port where it is not
+    // https' own (`shop.test:8443`): the walker's user and password are taken to no other address, whoever names it.
     public string? Domain { get; set; }
 
-    // Whether a ring of the product may answer at the address: over https, at Url's host or at one under Domain.
+    // The domain and its port; null for one that reads as none.
+    internal (string Host, int Port)? Under()
+    {
+        var parts = (Domain ?? "").Split(':');
+        var port = 443;
+        return parts.Length <= 2 && Uri.CheckHostName(parts[0]) == UriHostNameType.Dns && parts[0].All(char.IsAscii)
+            && (parts.Length == 1 || int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) && port is > 0 and < 65536) ? (parts[0], port) : null;
+    }
+
+    // Whether a ring of the product may answer at the address: over https and all in ASCII, since a character that only
+    // looks like a dot or a slash is read as one, at Url's host or at one under Domain, and at that one's port.
     internal bool Allows(string? address)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var at) || at.Scheme != "https" || at.UserInfo.Length > 0) return false;
-        return Url is null ? Domain is { Length: > 0 } domain && at.Host.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase) : string.Equals(at.Host, new Uri(Url).Host, StringComparison.OrdinalIgnoreCase);
+        if (address?.All(char.IsAscii) != true || !Uri.TryCreate(address, UriKind.Absolute, out var at) || at.Scheme != "https" || at.UserInfo.Length > 0) return false;
+        if (Url is null) return Under() is var (host, port) && at.Port == port && at.Host.EndsWith($".{host}", StringComparison.OrdinalIgnoreCase);
+        return Uri.TryCreate(Url, UriKind.Absolute, out var kept) && at.Port == kept.Port && string.Equals(at.Host, kept.Host, StringComparison.OrdinalIgnoreCase);
     }
 
     // What a build has to carry to be put on a ring: with an older one no release is cut. None, any build is.

@@ -97,6 +97,38 @@ public class ConfigurationTests
         Valid(new LiveOptions { Tag = "shop/v", TagOnly = true }).Validate();
     }
 
+    // The walker's user and password go to no address but one a ring of the product answers at.
+    [Theory]
+    [InlineData("https://r7.shop.test", true)]
+    [InlineData("https://R7.SHOP.Test/x", true)]
+    [InlineData("https://r7.shop.test:443", true)]
+    [InlineData("https://r7.shop.test:8443", false)]
+    [InlineData("https://r7.shop.test:8443", true, "shop.test:8443")]
+    [InlineData("https://r7.shop.test", false, "shop.test:8443")]
+    [InlineData("https://shop.test", false)]
+    [InlineData("https://evil-shop.test", false)]
+    [InlineData("https://r7.shop.test.", false)]
+    [InlineData("https://r7.shop.test.evil.net", false)]
+    [InlineData("https://r7.shop.test@evil.net", false)]
+    [InlineData("https://u:p@r7.shop.test", false)]
+    [InlineData("https://evil.net/.shop.test", false)]
+    [InlineData("https://evil.net#.shop.test", false)]
+    [InlineData("https://evil.net\\.shop.test", false)]
+    [InlineData("https://evil.net%2F.shop.test", false)]
+    [InlineData("https://evil.net\uFF0F.shop.test", false)]
+    [InlineData("https://evil.net\uFF03.shop.test", false)]
+    [InlineData("https://evil.net\uFF1F.shop.test", false)]
+    [InlineData("https://r7\u3002shop.test", false)]
+    [InlineData("http://r7.shop.test", false)]
+    [InlineData("//r7.shop.test", false)]
+    [InlineData("https://ring.web.test", true, null, "https://ring.web.test")]
+    [InlineData("https://ring.web.test:8443", false, null, "https://ring.web.test")]
+    [InlineData("https://ring.web.test:8443", true, null, "https://ring.web.test:8443")]
+    public void ARingAnswersOnlyUnderItsDomainOrAtItsUrl(string address, bool allowed, string? domain = "shop.test", string? url = null)
+    {
+        Assert.Equal(allowed, new RingOptions { Domain = domain, Url = url }.Allows(address));
+    }
+
     static HarnessOptions Ringed(RingOptions ring, string? domain = "shop.test")
     {
         ring.Domain = domain;
@@ -147,9 +179,12 @@ public class ConfigurationTests
         silent.Products["shop"].Tenant = "https://test.shop.test";
         silent.Products["shop"].Live = new LiveOptions { Tag = "shop/v", TagOnly = true };
         packed.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Packages = new PackagesOptions { Pack = "Shop.sln", Feed = "https://feed.example/index.json" } };
+        var dashed = Ringed(new RingOptions());
+        dashed.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", TagPrefix = "shop-" };
 
         foreach (var (o, why) in new[]
         {
+            (dashed, "its tags start with `shop-`"),
             (unlabelled, "ReleaseLabel"),
             (unasked, "neither Harness:Ops:Rings nor Harness:Ops names a Url"),
             (Ringed(new RingOptions { Mode = RingMode.None, Url = "https://ring.shop.test" }), "Ring.Mode is None"),
@@ -157,6 +192,8 @@ public class ConfigurationTests
             (Ringed(new RingOptions { Url = "http://ring.shop.test" }), "no https address"),
             (Ringed(new RingOptions(), domain: null), "nor the Domain"),
             (Ringed(new RingOptions(), domain: "https://shop.test"), "nor the Domain"),
+            (Ringed(new RingOptions(), domain: "shop.test:none"), "nor the Domain"),
+            (Ringed(new RingOptions(), domain: "sh\u00F6p.test"), "nor the Domain"),
             (Ringed(new RingOptions { Mode = RingMode.None }), "names no Tenant"),
             (Ringed(new RingOptions { Needs = new RingNeedsOptions { Repository = "acme/lib", Version = "1.0.0" } }), "Ring.Needs"),
             (packed, "cuts packages"),

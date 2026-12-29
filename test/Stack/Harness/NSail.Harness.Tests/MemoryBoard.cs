@@ -228,9 +228,13 @@ sealed class MemoryBoard : IBoard
     // The stories whose thread was read, in order.
     public List<int> ThreadReads { get; } = [];
 
+    // The stories whose thread does not read.
+    public HashSet<int> Unreadable { get; } = [];
+
     public Task<IReadOnlyList<StoryComment>> Comments(int story, CancellationToken ct = default)
     {
         ThreadReads.Add(story);
+        if (Unreadable.Contains(story)) throw new ProviderException("the thread did not read", 502);
         return Task.FromResult<IReadOnlyList<StoryComment>>(Cards.TryGetValue(story, out var card) ? card.Comments.ToList() : []);
     }
 

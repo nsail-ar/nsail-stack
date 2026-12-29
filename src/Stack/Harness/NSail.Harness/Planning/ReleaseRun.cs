@@ -25,11 +25,22 @@ public sealed record ReleaseRun
 
     public ReleaseBuild? Last => Builds.Count == 0 ? null : Builds[^1];
 
-    // The newest build, where it is one of something else than the issue asks for now (For).
-    public ReleaseBuild? Other { get; init; }
+    // The builds of something else than the issue asks for now (For).
+    public IReadOnlyList<ReleaseBuild> Past { get; init; } = [];
 
-    // The ring as last said up, since the last one said gone.
+    // The newest build, where it is one of those.
+    public ReleaseBuild? Other => Past.Count > 0 && (Last is null || Past[^1].At > Last.At) ? Past[^1] : null;
+
+    // The stories its builds brought, every one of them to be walked before its version.
+    public IReadOnlyList<int> Shipped => [.. Builds.SelectMany(b => b.Shipped ?? []).Distinct()];
+
+    // The ring as last said up by any login of the fleet, since the last one said gone: where it stands is read from it,
+    // and never where a password is taken (Address).
     public (string Url, string Tag, DateTimeOffset At)? Ring { get; init; }
+
+    // The address this harness's own login said for it, and at what build: the walker's user and password go there and
+    // to what no other login says.
+    public (string Url, string Tag)? Address { get; init; }
 
     // When the ring was first asked for, since the last one said gone: its age is counted from here.
     public DateTimeOffset? Since { get; init; }
@@ -53,7 +64,12 @@ public sealed record ReleaseRun
     public bool Held { get; init; }
 
     // The ring was said gone after the last build: what that build brought was walked there.
-    public bool Left { get; init; }
+    public bool Left => LeftAt is not null;
+
+    public DateTimeOffset? LeftAt { get; init; }
+
+    // The issue said that its ring, gone by its word, is still not removed.
+    public bool Stays { get; init; }
 
     public bool Published { get; init; }
 
@@ -71,11 +87,11 @@ public sealed record ReleaseRun
             var before = run;
             if (Markers.ReleaseBuiltOf(c.Body) is { } built && run.Builds.All(b => b.Tag != built.Tag))
             {
-                run = run with { Builds = [.. run.Builds, new ReleaseBuild(built.Tag, built.Sha, c.At)], Left = false };
+                run = run with { Builds = [.. run.Builds, new ReleaseBuild(built.Tag, built.Sha, c.At)], LeftAt = null };
             }
             else if (Markers.BuildShippedOf(c.Body) is { } shipped)
             {
-                run = run with { Builds = [.. run.Builds.Select(b => b.Tag == shipped.Tag && b.Shipped is null ? b with { Shipped = shipped.Stories, ShippedAt = c.At } : b)] };
+                run = run with { Builds = [.. run.Builds.Select(b => b.Tag == shipped.Tag ? b with { Shipped = [.. (b.Shipped ?? []).Union(shipped.Stories)], ShippedAt = b.ShippedAt ?? c.At } : b)] };
                 continue;
             }
             else if (markers.Says(c, Markers.RingWaits, login))
@@ -83,26 +99,31 @@ public sealed record ReleaseRun
                 run = run with { Waits = true };
                 continue;
             }
+            else if (markers.Says(c, Markers.RingStays, login))
+            {
+                run = run with { Stays = true };
+                continue;
+            }
             else if (Markers.RingAskedOf(c.Body) is { } asked)
             {
-                run = run with { Asked = (asked, c.At), Since = run.Since ?? c.At, Failed = run.Held ? null : run.Failed, Anew = null, Held = false, Left = false };
+                run = run with { Asked = (asked, c.At), Since = run.Since ?? c.At, Failed = run.Held ? null : run.Failed, Anew = null, Held = false, LeftAt = null, Stays = false };
             }
-            // The walker's user and password go to this address: another login's word of it is not taken, not even the fleet's.
-            else if (Markers.ReleaseRingOf(c.Body) is { } up && string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase))
+            else if (Markers.ReleaseRingOf(c.Body) is { } up)
             {
-                run = run with { Ring = (up.Url, up.Tag, c.At), Since = run.Since ?? c.At, Asked = null, Failed = null, Anew = null, Waits = false, Held = false, Left = false };
+                var own = string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase);
+                run = run with { Ring = (up.Url, up.Tag, c.At), Address = own ? up : run.Address, Since = run.Since ?? c.At, Asked = null, Failed = null, Anew = null, Waits = false, Held = false, LeftAt = null, Stays = false };
             }
             else if (Markers.RingFailedOf(c.Body) is { } failed)
             {
                 run = run with { Failed = (failed, c.At), Asked = null, Anew = null, Held = false };
             }
-            else if (markers.Says(c, Markers.RingAnew, login)) run = run with { Ring = null, Asked = null, Failed = null, Anew = c.At, Held = false, Left = false };
+            else if (markers.Says(c, Markers.RingAnew, login)) run = run with { Ring = null, Address = null, Asked = null, Failed = null, Anew = c.At, Held = false, LeftAt = null };
             else if (markers.Says(c, Markers.RingHeld, login))
             {
                 // One a person took down is said gone and a hand's in one comment.
-                run = markers.Says(c, Markers.RingGone, login) ? run with { Ring = null, Since = null, Asked = null, Failed = null, Held = true } : run with { Asked = null, Held = true };
+                run = markers.Says(c, Markers.RingGone, login) ? run with { Ring = null, Address = null, Since = null, Asked = null, Failed = null, Held = true } : run with { Asked = null, Held = true };
             }
-            else if (markers.Says(c, Markers.RingGone, login)) run = run with { Ring = null, Since = null, Asked = null, Failed = null, Held = false, Left = true };
+            else if (markers.Says(c, Markers.RingGone, login)) run = run with { Ring = null, Address = null, Since = null, Asked = null, Failed = null, Held = false, LeftAt = c.At, Stays = false };
             else if (markers.Says(c, Markers.ReleasePublished, login)) run = run with { Published = true };
             if (!ReferenceEquals(run, before)) run = run with { Moved = c.At };
         }
@@ -118,7 +139,7 @@ public sealed record ReleaseRun
         var prefix = ReleaseJob.TagPrefixOf(options, product);
         var mine = worn is null ? null : ReleaseVersion.Titled(prefix, worn.Title) is { } version ? $"{ReleaseVersion.TagOf(prefix, version)}-rc." : "";
         IReadOnlyList<ReleaseBuild> builds = [.. Builds.Where(b => mine is null ? b.Tag.EndsWith(ReleaseVersion.Preview(release), StringComparison.Ordinal) : mine.Length > 0 && b.Tag.StartsWith(mine, StringComparison.Ordinal))];
-        return this with { Builds = builds, Other = builds.Contains(Builds[^1]) ? null : Builds[^1] };
+        return this with { Builds = builds, Past = [.. Builds.Except(builds)] };
     }
 
     // The run of each open release issue whose product's releases have rings.

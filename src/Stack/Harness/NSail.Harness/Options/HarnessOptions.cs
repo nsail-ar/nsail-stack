@@ -296,6 +296,10 @@ public sealed class HarnessOptions
                 {
                     throw new InvalidOperationException($"Harness:Products: {name} declares a Ring and its Release worker cuts packages, or another repository: a ring runs a build of the default repository");
                 }
+                if (Jobs.ReleaseJob.TagPrefixOf(this, name) is { Length: > 0 } prefix && !prefix.EndsWith('/'))
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name} declares a Ring and its tags start with `{prefix}`: a build's tag reads as a pre-release only where the prefix is empty or ends in a slash");
+                }
                 if (ring.Mode == RingMode.None && !(Uri.TryCreate(p.Tenant, UriKind.Absolute, out var tenant) && tenant.Scheme is "https" or "http"))
                 {
                     throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Mode is None and it names no Tenant: its releases would be walked nowhere");
@@ -320,11 +324,11 @@ public sealed class HarnessOptions
                 {
                     throw new InvalidOperationException($"Harness:Products: {name} names a Ring.Url and its Ring.Mode is None: its releases are walked on its tenant");
                 }
-                if (ring.Url is not null && !(Uri.TryCreate(ring.Url, UriKind.Absolute, out var at) && at.Scheme == "https"))
+                if (ring.Url is not null && !(Uri.TryCreate(ring.Url, UriKind.Absolute, out var at) && at.Scheme == "https" && ring.Url.All(char.IsAscii)))
                 {
                     throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Url is no https address: {ring.Url}");
                 }
-                if (ring is { Mode: RingMode.Own, Url: null } && (ring.Domain is null || Uri.CheckHostName(ring.Domain) != UriHostNameType.Dns))
+                if (ring is { Mode: RingMode.Own, Url: null } && ring.Under() is null)
                 {
                     throw new InvalidOperationException($"Harness:Products: {name}'s releases have rings of their own and its Ring names neither a Url nor the Domain they answer under (shop.example.com): the walker's user and password would go wherever an issue says");
                 }

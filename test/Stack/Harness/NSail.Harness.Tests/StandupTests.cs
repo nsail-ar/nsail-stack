@@ -485,7 +485,7 @@ public class StandupTests
             "built" or "waits for test" => run,
             "ring of the build before" => run with { Ring = ("https://r7.shop.test", "shop/v1.3.0-rc.0", now) },
             "ring failed" => run with { Held = true },
-            "one more" => run with { Left = true },
+            "one more" => run with { LeftAt = now },
             _ => run with { Ring = ("https://r7.shop.test", "shop/v1.3.0-rc.1", now) },
         };
         var board = new Fixture().Story(7, "In-Progress", state is "ring failed" or "a hand's" ? "release,area:shop,hand" : "release,area:shop", title: "Release shop/v1.3").Wears(7, "shop/v1.3");

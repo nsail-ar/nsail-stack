@@ -558,6 +558,31 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:build-shipped {tag} {string.Join(',', stories)} -->";
     }
 
+    // A release said that it cannot be told whether this build carries these stories; 0 for what it carries at all.
+    public static string BuildUnsure(string tag, IEnumerable<int> stories)
+    {
+        return $"<!-- harness:build-unsure {tag} {string.Join(',', stories)} -->";
+    }
+
+    // A release said that these PRs are in a build of it and of no story.
+    public static string BuildStrays(IEnumerable<int> prs)
+    {
+        return $"<!-- harness:build-strays {string.Join(',', prs)} -->";
+    }
+
+    static readonly Regex BuildStraysLine = new(@"^<!-- harness:build-strays ([0-9,]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<int> BuildStraysOf(string body)
+    {
+        return BuildStraysLine.Match(body) is { Success: true } m ? [.. m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(n => int.Parse(n, System.Globalization.CultureInfo.InvariantCulture))] : [];
+    }
+
+    // A release said that it waits for a story its build carries and no worker takes.
+    public static string BuildWaits(int story)
+    {
+        return $"<!-- harness:build-waits {story} -->";
+    }
+
     static readonly Regex BuildShippedLine = new(@"^<!-- harness:build-shipped ([^\s>]+) ([0-9,]*) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     public static (string Tag, IReadOnlyList<int> Stories)? BuildShippedOf(string body)
@@ -597,6 +622,9 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     // The issue said what its ring waits for, which ends by itself: said again only once the ring was up in between.
     public const string RingWaits = "<!-- harness:ring-waits -->";
+
+    // The ring the issue said gone is still not removed: said once.
+    public const string RingStays = "<!-- harness:ring-stays -->";
 
     // The release's ring is removed to be made anew: how long its removal is waited for is counted from here.
     public const string RingAnew = "<!-- harness:ring-anew -->";

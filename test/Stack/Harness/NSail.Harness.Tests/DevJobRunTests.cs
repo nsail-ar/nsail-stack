@@ -74,6 +74,11 @@ public partial class DevJobRunTests : IDisposable
             });
         }
 
+        public virtual Task<IReadOnlyList<MergedPr>> MergedPrs(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<MergedPr>>([.. Merged.Select(pr => new MergedPr(pr, Bodies.GetValueOrDefault(pr.Number, "")))]);
+        }
+
         // When the story's branches moved, as the code host reports it.
         public List<DateTimeOffset> Pushes { get; } = [];
 

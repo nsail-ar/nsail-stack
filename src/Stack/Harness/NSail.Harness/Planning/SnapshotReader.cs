@@ -71,7 +71,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Runs = runs,
             RecordedMilestones = Recorded(issues),
             UnsettledReleases = Unsettled(issues),
-            WalkedElsewhere = WalkedElsewhere(issues),
+            WalkedElsewhere = await ReadWalkedElsewhere(issues, ct, unread),
             Milestones = milestones,
             NewestVersions = newest,
             Lines = await ReadLines(releases, milestones, newest, ct),
@@ -289,13 +289,39 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     }
 
     // The release issues In-Progress that have a build published for its walk, of a product with no Ring configured here,
-    // as ReadDispatched found their thread (ReleaseRun.Walked).
-    internal IReadOnlySet<int> WalkedElsewhere(IReadOnlyList<Issue> issues)
+    // as ReadDispatched found their thread, and in Ready, where a job that broke leaves one, as it is read here (ReleaseRun.Walked).
+    // One whose thread does not read is left alone for the pass as they are, and `unread` takes its note.
+    internal async Task<IReadOnlySet<int>> ReadWalkedElsewhere(IReadOnlyList<Issue> issues, CancellationToken ct = default, List<string>? unread = null)
     {
+        var elsewhere = new HashSet<int>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return elsewhere;
         var products = ReleaseIssues.Products(options);
-        return issues.Where(i => i.Stage == Stages.InProgress && _dispatched.TryGetValue(i.Number, out var known) && known.Walked
-            && ReleaseIssues.ProductOf(i.Labels, products) is { } product && options.RingOf(product) is null).Select(i => i.Number).ToHashSet();
+        foreach (var i in issues.Where(i => i.Has(label) && i.Stage is Stages.Ready or Stages.InProgress && ReleaseIssues.ProductOf(i.Labels, products) is { } product && options.RingOf(product) is null))
+        {
+            if (i.Stage == Stages.InProgress)
+            {
+                if (_dispatched.GetValueOrDefault(i.Number).Walked) elsewhere.Add(i.Number);
+                continue;
+            }
+            if (!_readyWalked.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                try
+                {
+                    known = _readyWalked[i.Number] = (i.TouchedAt, ReleaseRun.Walked(await board.Comments(i.Number, ct), _markers, await repos.Default.Login(ct)));
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    unread?.Add($"#{i.Number}: whether it has a build published for its walk could not be read ({e.Message.Split('\n')[0]}): no release job takes it on this pass");
+                    elsewhere.Add(i.Number);
+                    continue;
+                }
+            }
+            if (known.Walked) elsewhere.Add(i.Number);
+        }
+        return elsewhere;
     }
+
+    readonly Dictionary<int, (DateTimeOffset? Touched, bool Walked)> _readyWalked = [];
 
     // The release issues In-Progress that say they published, as ReadDispatched found their thread: what
     // follows that word did not all land (ReleaseJob.Settle).

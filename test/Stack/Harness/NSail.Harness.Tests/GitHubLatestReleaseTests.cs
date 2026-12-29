@@ -57,6 +57,21 @@ public class GitHubLatestReleaseTests
         }
     }
 
+    // A commit or a reference the repository does not know is no word that the history lacks it.
+    [Theory]
+    [InlineData("ahead", true)]
+    [InlineData("identical", true)]
+    [InlineData("behind", false)]
+    [InlineData("diverged", false)]
+    [InlineData(null, null)]
+    public async Task ACommitTheRepositoryDoesNotKnowIsNotOneItsHistoryLacks(string? status, bool? reaches)
+    {
+        var repo = Repo(status is null ? new OneTag("none", "") : new Answers($$"""{"status":"{{status}}"}"""));
+
+        Assert.Equal(reaches, await repo.Reaches("v1.0.1", "abcdef12"));
+        Assert.Equal(reaches == true, await repo.Holds("v1.0.1", "abcdef12"));
+    }
+
     // Asked for by its very tag it is there, and a tag with no release is none.
     [Fact]
     public async Task APreReleaseIsFoundByItsTag()

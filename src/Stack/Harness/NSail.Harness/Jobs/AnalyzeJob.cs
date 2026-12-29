@@ -452,8 +452,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 var why = await verbs.Rerun(item, ct);
                 return why is null ? (ctx.Texts.VerbSent, null) : (null, why);
             case Verb.Unlock when ctx.Verbs is { } verbs:
-                var refused = await verbs.Unlock(verb.Argument!, ct);
-                return refused is null ? (HarnessTexts.Fill(ctx.Texts.VerbUnlocked, ("lock", verb.Argument)), null) : (null, refused);
+                var (refused, left) = await verbs.Unlock(verb.Argument!, ct);
+                return refused is null ? ($"{HarnessTexts.Fill(ctx.Texts.VerbUnlocked, ("lock", verb.Argument))}{(left is null ? "" : $" {left}")}", null) : (null, refused);
             case Verb.Cut when ctx.Verbs is { } verbs:
                 var no = await verbs.Cut(verb.Argument!, ct);
                 return no is null ? (ctx.Texts.VerbSent, null) : (null, no);

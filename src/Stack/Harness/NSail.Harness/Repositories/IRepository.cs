@@ -22,6 +22,9 @@ public interface IRepository
     // Every PR of the story in this repository in this state ("open" or "merged").
     Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default);
 
+    // Every merged PR with its description, whoever opened it and whatever it names.
+    Task<IReadOnlyList<MergedPr>> MergedPrs(CancellationToken ct = default);
+
     Task<PullRequest> Pr(int number, CancellationToken ct = default);
 
     // Every review and comment on a PR, oldest first.
@@ -139,6 +142,12 @@ public interface IRepository
 
     // Whether the history of the reference (a tag, a branch, a commit) holds the commit.
     Task<bool> Holds(string reference, string sha, CancellationToken ct = default);
+
+    // The same, null where the repository has no such reference or no such commit, which Holds answers as false.
+    async Task<bool?> Reaches(string reference, string sha, CancellationToken ct = default)
+    {
+        return await Holds(reference, sha, ct);
+    }
 
     // The default branch's commits that change the file since this instant, oldest first.
     Task<IReadOnlyList<Merge>> Changes(string path, DateTimeOffset since, CancellationToken ct = default);

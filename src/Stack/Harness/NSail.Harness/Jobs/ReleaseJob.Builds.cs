@@ -45,8 +45,13 @@ public sealed partial class ReleaseJob
         {
             if (!await ShipsIn(story, tip, dir, ct)) astray.Add(story);
         }
+        // One a build carries is this release's whatever milestone it wears: leaving it is no way out.
+        var free = astray.Where(s => !release.Run.Shipped.Contains(s)).ToList();
+        var ways = string.Join("", [
+            free.Count > 0 ? $", or, for {ReleaseBrief.Refs(free)}, leaves its milestone" : "",
+            free.Count < astray.Count ? $", or, for {ReleaseBrief.Refs(astray.Except(free))}, a person closes it, where what `{last.Tag}` carries of it may be published as it is" : ""]);
         var why = !await Holds(dir, tip, last.Sha) ? $"`{_line}` does not hold `{last.Tag}`, the build before this one: the next one is cut from the branch that holds it"
-            : astray.Count > 0 ? $"`{_line}` does not hold the work of {ReleaseBrief.Refs(astray)}, which landed after `{last.Tag}`: what is added to a release that has a build is merged into its line's branch, or leaves its milestone"
+            : astray.Count > 0 ? $"`{_line}` does not hold the work of {ReleaseBrief.Refs(astray)}, which landed after `{last.Tag}`: what is added to a release that has a build is merged into its line's branch, by a PR into `{_line}` titled `{ctx.Names.Ref(astray[0])}: …`{ways}"
             : tip == last.Sha ? $"`{_line}` holds nothing after `{last.Tag}`, and {ReleaseBrief.Refs(brings)} stands Merged: that build holds it, and its walk over the board did not move it"
             : null;
         return why is null ? null : await Refused(release, why, await ctx.Board.Comments(n, ct), await Repo.Login(ct));
@@ -72,10 +77,42 @@ public sealed partial class ReleaseJob
         var at = build.Sha[..Math.Min(8, build.Sha.Length)];
         await w.WriteLineAsync($"== release {p}: {build.Tag} is walked, and {release.Tag} is published at its commit, {at}, on {ctx.Options.Machine}");
         await Shell.Git(ct, dir, "checkout", "-q", "--detach", build.Sha);
+        if (await Unproved(release, build, p, dir, ct) is { } unproved) return unproved;
         if (ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry) is not { } cannot) return await Publish(p, product, release.Version!, build.Sha, dir, step, w, $"{build.Tag} walked", ct);
         if (step.Worker.Workflow is null) return new JobOutcome($"{build.Tag} is walked — this machine cannot ship {release.Tag} and no workflow does: {cannot}", Failed: true);
         await Press(build.Sha, ct);
         return new JobOutcome($"{build.Tag} is walked — {Item.Workflow} dispatched for {release.Tag} at {at}");
+    }
+
+    // The one rule of the walk, asked of the commit about to be published as the version and right before it is: every
+    // open story of the product it carries is walked first, whatever milestone it wears and whoever moved what. What
+    // only the test tenant proves is walked there after the version. One no build's ship named is this release's from here on.
+    // One it cannot be told of holds the version as one it carries does, and is asked again.
+    async Task<JobOutcome?> Unproved(ReleaseBrief release, ReleaseBuild build, string p, string dir, CancellationToken ct)
+    {
+        var stories = await ctx.Board.Stories(ct);
+        var test = release.Ring is { Mode: RingMode.Own } ? stories.Where(s => s.Has(Labels.WalkOnTest)).Select(s => s.Number).ToHashSet() : [];
+        var read = await BuildCarries.Open(ctx, release.Prefix, p, release.Version!, build.Sha, dir, stories, ct);
+        await BuildCarries.SayStrays(ctx, release.Issue.Number, build.Tag, read.Strays, ct);
+        var carried = read.Stories.Where(c => !test.Contains(c.Story.Number)).ToList();
+        var unsure = read.Unsure.Where(u => !test.Contains(u.Story)).ToList();
+        if (carried.Count == 0 && unsure.Count == 0) return null;
+        var said = unsure.Count > 0 && await BuildCarries.Say(ctx, release.Issue.Number, build.Tag, unsure, ct);
+        if (carried.Count == 0)
+        {
+            var doubt = unsure.Any(u => u.Story == 0) ? "what it carries could not be read" : $"it cannot be told whether it carries {ReleaseBrief.Refs(unsure.Select(u => u.Story))}";
+            return new JobOutcome($"release #{release.Issue.Number}: {release.Tag} is not published from {build.Tag}: {doubt}", Idle: !said);
+        }
+        var refs = ReleaseBrief.Refs(carried.Select(c => c.Story.Number));
+        var unsaid = carried.Where(c => !release.Run.Shipped.Contains(c.Story.Number)).ToList();
+        if (unsaid.Count > 0)
+        {
+            foreach (var c in unsaid.Where(c => c.Whole && c.Story.Stage == Stages.Merged)) await ctx.Board.SetStage(c.Story.Number, Stages.Released, ct);
+            var numbers = unsaid.Select(c => c.Story.Number).ToList();
+            var word = HarnessTexts.Fill(ctx.Texts.BuildHolds, ("tag", release.Tag), ("build", build.Tag), ("stories", ReleaseBrief.Refs(numbers)));
+            await ctx.Board.Comment(release.Issue.Number, $"{word} {ctx.Texts.Signature}\n{Markers.BuildShipped(build.Tag, numbers)}");
+        }
+        return new JobOutcome($"release #{release.Issue.Number}: {release.Tag} is not published, {build.Tag} carries {refs}, open and not walked", Idle: unsaid.Count == 0 && !said);
     }
 
     // A fix that entered an earlier line after the release's first build is in none of its builds, and the default
@@ -108,6 +145,7 @@ public sealed partial class ReleaseJob
     async Task<(string Tag, string Sha)?> StoppedBuild(ReleaseBrief brief, IReadOnlyList<string> started, string dir, CancellationToken ct)
     {
         if (brief is { Tag: { } named, Run.Last: { } last } && await Standing(brief.Prefix, named, last.Sha, dir, ct) is { } version) return (version, last.Sha);
+        if (await StoppedPast(brief, dir, ct) is { } past) return past;
         var mine = brief.Tag is { } tag ? $"{tag}-rc.*" : $"{brief.Prefix}v*{ReleaseVersion.Preview(brief.Issue.Number)}";
         var tags = (await Shell.GitOut(ct, dir, "tag", "--list", mine, "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (var unsaid in tags.Where(t => brief.Run.Builds.All(b => b.Tag != t)))
@@ -119,6 +157,31 @@ public sealed partial class ReleaseJob
             }
         }
         return null;
+    }
+
+    // The same of the version the issue asked for before its milestone was changed: tagged on that version's last build, it
+    // is out, and what stamps it is the milestone that build was cut under. One another release issue built is that one's.
+    async Task<(string Tag, string Sha)?> StoppedPast(ReleaseBrief brief, string dir, CancellationToken ct)
+    {
+        var login = await Repo.Login(ct);
+        foreach (var build in brief.Run.Past.Where(b => b.Tag.Contains("-rc.", StringComparison.Ordinal)).Reverse())
+        {
+            if (ReleaseVersion.BuildOf(brief.Prefix, build.Tag) is not { } version || await Standing(brief.Prefix, ReleaseVersion.TagOf(brief.Prefix, version), build.Sha, dir, ct) is not { } tag) continue;
+            var worn = (await ctx.Board.Comments(brief.Issue.Number, ct)).Where(c => ctx.Markers.Wrote(c, login) && Markers.ReleaseBuiltOf(c.Body)?.Tag == build.Tag).Select(c => Markers.ReleaseMilestoneOf(c.Body)).LastOrDefault(m => m is not null);
+            if (worn is { } milestone && await BuiltByAnother(brief, milestone, version, login, ct)) continue;
+            _recorded = worn;
+            return (tag, build.Sha);
+        }
+        return null;
+    }
+
+    async Task<bool> BuiltByAnother(ReleaseBrief brief, int milestone, string version, string login, CancellationToken ct)
+    {
+        foreach (var other in (await ctx.Board.Wearing(milestone, brief.Label, ct)).Where(o => o.Number != brief.Issue.Number))
+        {
+            if ((await ctx.Board.Comments(other.Number, ct)).Any(c => ctx.Markers.Wrote(c, login) && Markers.ReleaseBuiltOf(c.Body) is { } built && ReleaseVersion.BuildOf(brief.Prefix, built.Tag) == version)) return true;
+        }
+        return false;
     }
 
     // The build is out: the line it opens gets its branch, and then the issue says it. In that order, so a job that

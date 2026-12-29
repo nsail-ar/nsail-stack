@@ -29,7 +29,7 @@ internal sealed record ReleaseRing(int Release, string Url, string Tag)
         return story.Labels.Except(products.Values.SelectMany(l => l)).Concat(products[product].Where(release.Has)).ToHashSet();
     }
 
-    // The ring the issue's newest word names, at an address its product allows (RingOptions.Allows); null with none, one
+    // The ring as this harness's own login last said it on the issue, at an address its product allows (RingOptions.Allows); null with none, one
     // said gone since, or one that runs another build than the newest of what the issue asks for: it is being taken to
     // that one, or removed, and no walk starts there.
     public static async Task<ReleaseRing?> Read(JobContext ctx, Issue release, ProductOptions product, CancellationToken ct)
@@ -37,7 +37,7 @@ internal sealed record ReleaseRing(int Release, string Url, string Tag)
         var name = ReleaseIssues.ProductOf(release.Labels, ReleaseIssues.Products(ctx.Options));
         if (name is null || product.Ring is not { } allowed) return null;
         var run = ReleaseRun.Read(await ctx.Board.Comments(release.Number, ct), ctx.Markers, await ctx.Repo.Login(ct)).For(release.Number, release.Milestone, name, ctx.Options);
-        return run.Ring is { } ring && ring.Tag == run.Last?.Tag && allowed.Allows(ring.Url) ? new ReleaseRing(release.Number, ring.Url, ring.Tag) : null;
+        return run.Address is { } ring && ring.Tag == run.Last?.Tag && allowed.Allows(ring.Url) ? new ReleaseRing(release.Number, ring.Url, ring.Tag) : null;
     }
 
     // The labels a story is walked by (LabelsOf), and the ring it is walked on for each product that has one for it, off

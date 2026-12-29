@@ -29,10 +29,10 @@ namespace NSail.Harness.Jobs;
 // recorded, else the one it wears, by its number: it stays open until the issue closes, and the word on
 // the issue (Markers.ReleaseStamped) is what says the release was walked. A preview the tag is the cut of (Markers.ReleaseCut) is told the walk and the tag, whose
 // milestone's stories it waits for.
-// The build a release publishes before its version (ReleaseRun) is walked the same way, and closes nothing: what went
-// in it is this release's to walk, whatever milestone that is no version's it wears, but a story planned for another
-// open version stays Merged, for that one. The word on the issue (Markers.BuildShipped) says the build was walked and
-// which stories it brought. The version that follows finds them moved, and leaves those of another version the same.
+// The build a release publishes before its version (ReleaseRun) is walked the same way, and closes nothing: every open
+// story of the product it carries (BuildCarries) is this release's to walk, whatever milestone it wears, and wears it
+// still. The word on the issue (Markers.BuildShipped) says the build was walked, which stories it brought, and which of
+// them are planned for another version.
 public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -45,20 +45,23 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var dir = await ctx.Workspace.Prepare(slot);
         await ReleaseJob.Sight(ctx.Repos, dir);
         await using var w = new StreamWriter(logPath, append: true) { AutoFlush = true };
-        await ctx.Workspace.Fetch(dir, prune: false, $"+refs/tags/{p}/*:refs/tags/{p}/*");
-        string[] tags = [.. (await Shell.GitOut(ct, dir, "tag", "-l", $"{p}/v*", "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(t => !ReleaseVersion.PreRelease(t))];
         var build = ReleaseVersion.PreRelease(tag);
+        // The version of a build is read as the job that publishes it reads it, by the product's own prefix.
+        var prefix = build ? ReleaseJob.TagPrefixOf(ctx.Options, p) : $"{p}/";
+        var refs = build ? $"refs/tags/{prefix}v*" : $"refs/tags/{p}/*";
+        await ctx.Workspace.Fetch(dir, prune: false, $"+{refs}:{refs}");
+        string[] tags = [.. (await Shell.GitOut(ct, dir, "tag", "-l", $"{prefix}v*", "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(t => !ReleaseVersion.PreRelease(t))];
         var open = await ctx.Board.Stories(ct);
         var building = build ? await Building(tag, open, ct) : null;
         if (build && building is null) return new JobOutcome($"{tag}: no open release waits for its walk over the board", Idle: true);
         // A build brings what came after the one before it, or after the product's last version under its own.
         var last = !build ? tags.SkipWhile(t => t != tag).Skip(1).FirstOrDefault()
-            : building!.Value.Before ?? tags.FirstOrDefault(t => ReleaseVersion.Read(t[$"{p}/v".Length..]) is { } v && ReleaseVersion.BuildOf($"{p}/", tag) is { } of && ReleaseVersion.Compare(v, of) < 0);
+            : building!.Value.Before ?? tags.FirstOrDefault(t => ReleaseVersion.Read(t[$"{prefix}v".Length..]) is { } v && ReleaseVersion.BuildOf(prefix, tag) is { } of && ReleaseVersion.Compare(v, of) < 0);
         var range = last is null ? tag : $"{last}..{tag}";
         var log = await Shell.Git(ct, dir, "log", "--format=%B", range);
         await w.WriteLineAsync($"== ship {tag} (since {last ?? "the first commit"}) on {ctx.Options.Machine}");
-        var release = building is var (built, stamps, _) ? (built, stamps) : await Asked(tag, p, open, ct);
+        var release = building is var (built, stamps, _, _) ? (built, stamps) : await Asked(tag, p, open, ct);
         var brought = new SortedSet<int>();
         var kept = new List<int>();
         var products = Products().Select(q => q.ToLowerInvariant()).ToHashSet();
@@ -67,9 +70,7 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         {
             try
             {
-                if (await Stamp(n, tag, release?.Milestone, open, true, p, products, kept, w, ct)
-                    || build && open.FirstOrDefault(s => s.Number == n) is { } story && Stages.Landed.Contains(story.Stage) && !Waits(story.Labels, p, products)
-                        && (story.Milestone?.Number == release!.Value.Milestone || OfNoVersion(story))) brought.Add(n);
+                if (await Stamp(n, tag, release?.Milestone, open, true, p, products, kept, w, ct) && !(build && open.Any(s => s.Number == n && s.SubIssues > 0))) brought.Add(n);
             }
             // A name in a message that is no story (a PR's number, a typo) ships nothing.
             catch (ProviderException e)
@@ -87,7 +88,7 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             if (red is not null)
             {
                 if (await ctx.LandingOf(story.Number, ct) is not { } fix) continue;
-                held = await Holds(fix.Sha, tag, log, dir);
+                held = await BuildCarries.Holds(fix.Sha, tag, log, dir);
                 await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} (its newest fix, {fix.Sha[..8]})");
             }
             else
@@ -106,19 +107,10 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
                     }
                     continue;
                 }
-                held = true;
-                foreach (var pr in prs.Where(pr => !Paired(pr))) held &= await Holds(pr, tag, log, dir, ct);
-                held &= await HoldsEitherHalf(prs.Where(Paired).ToList(), tag, log, dir, ct);
-                foreach (var sha in named) held &= await Holds(sha, tag, log, dir);
+                held = (await BuildCarries.Whole(ctx, prs, named, tag, log, dir, ct)).Held == true;
                 await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} ({string.Join(", ", prs.Select(pr => $"{pr.Repo}#{pr.Number}").Concat(named.Select(sha => sha[..8])))})");
             }
             if (!held) continue;
-            if (release is { } mine && (build || ctx.Options.RingOf(p) is not null) && story.Milestone is { Open: true } planned && planned.Number != mine.Milestone && !OfNoVersion(story))
-            {
-                kept.Add(story.Number);
-                await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: in {tag}, and stays Merged for {planned.Title}, the version it is planned for");
-                continue;
-            }
             await Stamp(story.Number, tag, release?.Milestone, open, false, p, products, kept, w, ct);
             await ctx.Board.SetStage(story.Number, Stages.Released, ct);
             moved.Add(story.Number);
@@ -127,7 +119,13 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         if (build)
         {
             brought.UnionWith(moved);
-            await Shipped(release!.Value.Issue.Number, tag, brought, kept.Where(k => !brought.Contains(k)).ToList(), ct);
+            // What an earlier build of the release brought is walked where it was, unless it landed again.
+            var carried = await BuildCarries.Open(ctx, prefix, p, ReleaseVersion.BuildOf(prefix, tag)!, tag, dir, open, ct);
+            foreach (var c in carried.Stories.Where(c => c.Whole && c.Story.Stage == Stages.Merged && !moved.Contains(c.Story.Number))) await ctx.Board.SetStage(c.Story.Number, Stages.Released, ct);
+            brought.UnionWith(carried.Stories.Select(c => c.Story.Number).Except(building!.Value.Shipped));
+            await BuildCarries.SayStrays(ctx, building.Value.Issue.Number, tag, carried.Strays, ct);
+            if (carried.Unsure.Count > 0) await BuildCarries.Say(ctx, building.Value.Issue.Number, tag, carried.Unsure, ct);
+            await Shipped(release!.Value.Issue.Number, tag, brought, [.. open.Where(s => brought.Contains(s.Number) && s.Milestone is { Open: true } worn && worn.Number != release.Value.Milestone && !OfNoVersion(s)).Select(s => s.Number)], ct);
             return new JobOutcome($"{tag} walked over the board: {(brought.Count == 0 ? "no story it brings" : ReleaseBrief.Refs(brought))} to be walked");
         }
 
@@ -143,13 +141,13 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         return new JobOutcome((moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released") + keeps + past);
     }
 
-    // The open release issue whose build this is and whose ship is still to say its word, with the milestone it stamps
-    // and the release's build before it.
-    async Task<(Issue Issue, int Milestone, string? Before)?> Building(string tag, IReadOnlyList<Issue> open, CancellationToken ct)
+    // The open release issue whose build this is and whose ship is still to say its word, with the milestone it stamps,
+    // the release's build before it, and what its builds brought so far.
+    async Task<(Issue Issue, int Milestone, string? Before, IReadOnlyList<int> Shipped)?> Building(string tag, IReadOnlyList<Issue> open, CancellationToken ct)
     {
         foreach (var (n, run) in await ReleaseRun.All(ctx.Board, ctx.Options, ctx.Markers, ctx.Repo.Login, open, ct))
         {
-            if (run.Builds.Any(b => b.Tag == tag && b.Shipped is null) && open.First(i => i.Number == n) is { Milestone: { } worn } issue) return (issue, worn.Number, run.Builds.TakeWhile(b => b.Tag != tag).LastOrDefault()?.Tag);
+            if (run.Builds.Any(b => b.Tag == tag && b.Shipped is null) && open.First(i => i.Number == n) is { Milestone: { } worn } issue) return (issue, worn.Number, run.Builds.TakeWhile(b => b.Tag != tag).LastOrDefault()?.Tag, run.Shipped);
         }
         return null;
     }
@@ -160,11 +158,12 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         return story.Milestone is { Open: true } worn && !Prefixes().Any(q => ReleaseVersion.Titled(q.Value, worn.Title) is not null);
     }
 
-    async Task Shipped(int release, string tag, IReadOnlyCollection<int> brought, List<int> kept, CancellationToken ct)
+    // `planned`: the ones that wear another version's milestone, which they keep.
+    async Task Shipped(int release, string tag, IReadOnlyCollection<int> brought, List<int> planned, CancellationToken ct)
     {
         var login = await ctx.Repo.Login(ct);
         if (ReleaseRun.Read(await ctx.Board.Comments(release, ct), ctx.Markers, login).Builds.Any(b => b.Tag == tag && b.Shipped is not null)) return;
-        var left = kept.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.BuildKept, ("stories", ReleaseBrief.Refs(kept.Order())));
+        var left = planned.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.BuildKept, ("stories", ReleaseBrief.Refs(planned.Order())));
         await ctx.Board.Comment(release, $"{HarnessTexts.Fill(ctx.Texts.BuildShipped, ("tag", tag), ("kept", left))} {ctx.Texts.Signature}\n{Markers.BuildShipped(tag, brought)}");
     }
 
@@ -303,44 +302,6 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         if (started.Count == 0) return false;
         var tip = await Shell.Run("git", ["rev-parse", "--verify", "-q", $"{tag}^{{commit}}"], dir, ct: ct, stdoutOnly: true);
         return tip.ExitCode == 0 && tip.Output.Trim() is { Length: > 0 } stood && started.Any(sha => stood.StartsWith(sha, StringComparison.Ordinal));
-    }
-
-    async Task<bool> Holds(PrRef pr, string tag, string log, string dir, CancellationToken ct)
-    {
-        if (pr.MergeSha is not { } sha) return false;
-        if (ctx.Repos.IsDefault(pr.Repo)) return await Holds(sha, tag, log, dir);
-        var repo = ctx.Repos.Of(pr.Repo);
-        if (ctx.Repos.OptionsOf(repo).Pin is not { } pin) return true;
-        var file = await Shell.Run("git", ["show", $"{tag}:{pin.File}"], dir);
-        if (file.ExitCode != 0 || Regex.Match(file.Output, pin.Pattern) is not { Success: true } m) return false;
-        return await repo.Holds(pin.Ref.Replace("{version}", m.Groups[1].Value, StringComparison.Ordinal), sha, ct);
-    }
-
-    // A fix made on a line's branch is two PRs of one story: the one into the line, and its carry to the default
-    // branch. A tag holds that work when it holds either half whole: the line's patch holds the first, a later
-    // version the second.
-    bool Paired(PrRef pr)
-    {
-        return ReleaseJob.IsLineBranch(pr.Base) || ctx.Names.IsCarry(pr.Head);
-    }
-
-    async Task<bool> HoldsEitherHalf(IReadOnlyList<PrRef> pair, string tag, string log, string dir, CancellationToken ct)
-    {
-        if (pair.Count == 0) return true;
-        foreach (var half in pair.GroupBy(pr => ctx.Names.IsCarry(pr.Head)))
-        {
-            var held = true;
-            foreach (var pr in half) held &= await Holds(pr, tag, log, dir, ct);
-            if (held) return true;
-        }
-        return false;
-    }
-
-    // A commit of the default repository: in the tag's history, or carried by a cherry-pick naming it.
-    static async Task<bool> Holds(string sha, string tag, string log, string dir)
-    {
-        var ancestor = await Shell.Run("git", ["merge-base", "--is-ancestor", sha, tag], dir);
-        return ancestor.ExitCode == 0 || log.Contains($"cherry picked from commit {sha}", StringComparison.Ordinal);
     }
 
     // The product whose red-suite story this title is, among every product with a release; null for any

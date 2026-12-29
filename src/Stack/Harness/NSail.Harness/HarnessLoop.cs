@@ -1861,17 +1861,17 @@ public sealed class HarnessLoop(
 
     // Only this machine's own lock is known to be no job's: another machine's is its sweep's (SweepCutLocks). The record
     // of a ring is a pass's while some product has a `Ring`; with none no pass reads it, and it is let go whoever wrote it.
-    public async Task<string?> Unlock(string name, CancellationToken ct = default)
+    public async Task<(string? Refused, string? Left)> Unlock(string name, CancellationToken ct = default)
     {
         var named = await locks.Named(ct);
-        if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
+        if (!named.TryGetValue(name, out var h)) return ($"no lock is named `{name}`", null);
         var record = ReleaseRings.IsRecord(name);
-        if (record && options.Value.WalksReleases) return $"`{name}` is no job's: it is the record of a release's ring, which goes with the ring";
-        if (!record && h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
-        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release)) return $"`{name}`'s job still runs";
-        if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
+        if (record && options.Value.WalksReleases) return ($"`{name}` is no job's: it is the record of a release's ring, which goes with the ring", null);
+        if (!record && h.Machine != options.Value.Machine) return ($"`{name}` is held by {h.Machine}, whose own sweep releases it", null);
+        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release)) return ($"`{name}`'s job still runs", null);
+        if (!await locks.Release(name, h, ct)) return ($"`{name}` changed hands while it was read", null);
         log.LogWarning("{Lock}: lock released — the analyst's unlock", name);
-        return null;
+        return (null, ReleaseRings.Recorded(name) is var (product, release) ? $"It was the record of the ring of {product}'s release #{release}, which may still be living in Ops: nothing removes it from here on but a hand there." : null);
     }
 
     async Task StartAsked(List<(WorkItem Item, string Id)> started, CancellationToken ct)

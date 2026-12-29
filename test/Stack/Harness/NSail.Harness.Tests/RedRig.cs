@@ -395,6 +395,11 @@ sealed class RedRig : IDisposable
         // What a PR's description says, for the ones that say anything.
         public Dictionary<int, string> Bodies { get; } = [];
 
+        public override Task<IReadOnlyList<MergedPr>> MergedPrs(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<MergedPr>>([.. Merged.Select(pr => new MergedPr(pr, Bodies.GetValueOrDefault(pr.Number, "")))]);
+        }
+
         // What happens on the code host when a status of this context is written.
         public Action<string>? Marking { get; set; }
 
@@ -474,6 +479,19 @@ sealed class RedRig : IDisposable
         public new Task<bool> Holds(string reference, string sha, CancellationToken ct = default)
         {
             return Task.FromResult(reference == "v1.0.1");
+        }
+
+        public new Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrRef>>([.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head != "leo/part")]);
+        }
+
+        // What it answers of a commit where it is not Holds: null, it knows no such commit or reference.
+        public Func<string, bool?>? Knows { get; set; }
+
+        public async Task<bool?> Reaches(string reference, string sha, CancellationToken ct = default)
+        {
+            return Knows is null ? await Holds(reference, sha, ct) : Knows(reference);
         }
     }
 

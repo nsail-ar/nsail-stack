@@ -102,7 +102,7 @@ public class LockSweepTests
 
         Assert.Null(pass.Error);
         Assert.Equal(1, hub.Deletes);
-        Assert.Contains("is no job's", await harness.Loop.Unlock("ring-acme-7"));
+        Assert.Contains("is no job's", (await harness.Loop.Unlock("ring-acme-7")).Refused);
         Assert.Equal(1, hub.Deletes);
     }
 
@@ -116,7 +116,10 @@ public class LockSweepTests
         await harness.Start();
         Assert.Equal(0, hub.Deletes);
 
-        Assert.Null(await harness.Loop.Unlock("ring-acme-7"));
+        var (refused, left) = await harness.Loop.Unlock("ring-acme-7");
+
+        Assert.Null(refused);
+        Assert.Contains("the ring of acme's release #7, which may still be living in Ops", left);
         Assert.Equal(1, hub.Deletes);
     }
 

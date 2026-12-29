@@ -29,6 +29,8 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){pullRequests(first:100,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC},after:$c){pageInfo{hasNextPage endCursor} nodes{number title headRefName baseRefName mergedAt updatedAt mergeCommit{oid} headRepository{nameWithOwner} author{login}}}}}
         """;
 
+    static readonly string ToldQuery = MergedQuery.Replace("number title ", "number title body ", StringComparison.Ordinal);
+
     readonly string repo = options.Name;
     readonly string prefix = options.BranchPrefix;
 
@@ -110,22 +112,48 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
     internal TimeSpan MergedFresh { get; set; } = TimeSpan.FromSeconds(10);
     static readonly TimeSpan MergedOverlap = TimeSpan.FromMinutes(10);
     readonly ConcurrentDictionary<int, (PrRef Pr, int Story)> _merged = new();
-    readonly SemaphoreSlim _mergedGate = new(1, 1);
-    DateTimeOffset? _mergedThrough;
-    DateTimeOffset _mergedReadAt;
+    readonly Listing _mergedList = new();
 
     async Task<IReadOnlyCollection<(PrRef Pr, int Story)>> Merged(CancellationToken ct)
     {
-        await _mergedGate.WaitAsync(ct);
+        await Read(_mergedList, MergedQuery, Keep, ct);
+        return _merged.Values.ToList();
+    }
+
+    // The same list with nothing left out and each PR's description, read only where a build is asked what it carries.
+    readonly ConcurrentDictionary<int, MergedPr> _told = new();
+    readonly Listing _toldList = new();
+
+    public async Task<IReadOnlyList<MergedPr>> MergedPrs(CancellationToken ct = default)
+    {
+        await Read(_toldList, ToldQuery, pr =>
+        {
+            var one = RefOf(pr);
+            _told[one.Number] = new MergedPr(one, pr.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? body.GetString()! : "");
+        }, ct);
+        return [.. _told.Values];
+    }
+
+    // How far a list of merged PRs was read, and when.
+    sealed class Listing
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public DateTimeOffset? Through { get; set; }
+        public DateTimeOffset ReadAt { get; set; }
+    }
+
+    async Task Read(Listing list, string query, Action<JsonElement> keep, CancellationToken ct)
+    {
+        await list.Gate.WaitAsync(ct);
         try
         {
-            if (DateTimeOffset.UtcNow - _mergedReadAt < MergedFresh) return _merged.Values.ToList();
-            var since = _mergedThrough - MergedOverlap;
+            if (DateTimeOffset.UtcNow - list.ReadAt < MergedFresh) return;
+            var since = list.Through - MergedOverlap;
             DateTimeOffset? newest = null;
             string? cursor = null;
             do
             {
-                var data = await gh.GraphQl(MergedQuery, new { o = Owner, n = repo.Split('/')[1], c = cursor }, ct);
+                var data = await gh.GraphQl(query, new { o = Owner, n = repo.Split('/')[1], c = cursor }, ct);
                 var page = data.GetProperty("repository").GetProperty("pullRequests");
                 var info = page.GetProperty("pageInfo");
                 cursor = info.GetProperty("hasNextPage").GetBoolean() ? info.GetProperty("endCursor").GetString() : null;
@@ -138,33 +166,35 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
                         cursor = null;
                         break;
                     }
-                    Keep(pr);
+                    keep(pr);
                 }
             }
             while (cursor is not null);
-            _mergedThrough = newest ?? _mergedThrough;
-            _mergedReadAt = DateTimeOffset.UtcNow;
-            return _merged.Values.ToList();
+            list.Through = newest ?? list.Through;
+            list.ReadAt = DateTimeOffset.UtcNow;
         }
         finally
         {
-            _mergedGate.Release();
+            list.Gate.Release();
         }
     }
 
     void Keep(JsonElement pr)
     {
-        var number = pr.GetProperty("number").GetInt32();
-        var title = pr.GetProperty("title").GetString() ?? "";
-        var head = pr.GetProperty("headRefName").GetString() ?? "";
-        if (names.StoryOf(title, head) is not { } story || !IsCrews(NestedString(pr, "headRepository", "nameWithOwner"), NestedString(pr, "author", "login")))
+        var one = RefOf(pr);
+        if (names.StoryOf(one.Title, one.Head) is not { } story || !IsCrews(NestedString(pr, "headRepository", "nameWithOwner"), NestedString(pr, "author", "login")))
         {
-            _merged.TryRemove(number, out _);
+            _merged.TryRemove(one.Number, out _);
             return;
         }
+        _merged[one.Number] = (one, story);
+    }
+
+    PrRef RefOf(JsonElement pr)
+    {
         var sha = pr.GetProperty("mergeCommit").ValueKind == JsonValueKind.Object ? pr.GetProperty("mergeCommit").GetProperty("oid").GetString() : null;
-        _merged[number] = (new PrRef(number, title, head, pr.GetProperty("mergedAt").GetDateTimeOffset(), repo, sha,
-            pr.TryGetProperty("baseRefName", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : ""), story);
+        return new PrRef(pr.GetProperty("number").GetInt32(), pr.GetProperty("title").GetString() ?? "", pr.GetProperty("headRefName").GetString() ?? "", pr.GetProperty("mergedAt").GetDateTimeOffset(), repo, sha,
+            pr.TryGetProperty("baseRefName", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : "");
     }
 
     // The planner's own rule (SnapshotReader.IsCrews) over the REST shape.
@@ -710,17 +740,22 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
             .FirstOrDefault(name => name.StartsWith(prefix, StringComparison.Ordinal) && !ReleaseVersion.PreRelease(name));
     }
 
+    // A reference that does not exist (a pin's tag not cut yet) holds nothing.
     public async Task<bool> Holds(string reference, string sha, CancellationToken ct = default)
+    {
+        return await Reaches(reference, sha, ct) == true;
+    }
+
+    public async Task<bool?> Reaches(string reference, string sha, CancellationToken ct = default)
     {
         try
         {
             var compare = await gh.Get($"repos/{repo}/compare/{sha}...{reference}", ct);
             return compare.GetProperty("status").GetString() is "ahead" or "identical";
         }
-        // A reference that does not exist (a pin's tag not cut yet) holds nothing.
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
         {
-            return false;
+            return null;
         }
     }
 

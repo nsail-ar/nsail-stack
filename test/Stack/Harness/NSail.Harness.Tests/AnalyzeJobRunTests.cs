@@ -1823,10 +1823,10 @@ public class AnalyzeJobRunTests : IDisposable
             return Task.FromResult<string?>(null);
         }
 
-        public Task<string?> Unlock(string name, CancellationToken ct = default)
+        public Task<(string? Refused, string? Left)> Unlock(string name, CancellationToken ct = default)
         {
             Asked.Add($"unlock {name}");
-            return Task.FromResult<string?>(name == "release-web" ? null : $"no lock is named `{name}`");
+            return Task.FromResult<(string?, string?)>((name == "release-web" ? null : $"no lock is named `{name}`", null));
         }
 
         public Task<string?> Cut(string product, CancellationToken ct = default)

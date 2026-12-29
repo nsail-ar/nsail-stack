@@ -279,15 +279,15 @@ public partial class ReleaseIssueTests
         var again = await rig.Ship(Rc1);
 
         Assert.False(outcome.Failed, outcome.Summary);
-        Assert.Equal([Stages.Released, Stages.Released, Stages.Merged, Stages.Merged, Stages.Released], new[] { 41, 42, 43, 44, 45 }.Select(n => board.Cards[n].Stage));
+        Assert.Equal([Stages.Released, Stages.Released, Stages.Merged, Stages.Released, Stages.Released], new[] { 41, 42, 43, 44, 45 }.Select(n => board.Cards[n].Stage));
         Assert.Equal(issue.Milestone, board.Cards[42].Milestone);
         Assert.Null(board.Cards[43].Milestone);
         Assert.Equal(M14, board.Plans[board.Cards[44].Milestone!.Value].Title);
         var tree = await rig.Tree();
         var issues = await board.Stories();
-        Assert.Equal([7, 7, null, null, 7], new[] { 41, 42, 43, 44, 45 }.Select(n => tree.ReleaseOf(issues.Single(i => i.Number == n))?.Number));
-        Assert.Contains(Markers.BuildShipped(Rc1, [41, 42, 45]), Said(issue));
-        Assert.Contains("left to the version each is planned for: #44.", Said(issue));
+        Assert.Equal([7, 7, null, 7, 7], new[] { 41, 42, 43, 44, 45 }.Select(n => tree.ReleaseOf(issues.Single(i => i.Number == n))?.Number));
+        Assert.Contains(Markers.BuildShipped(Rc1, [41, 42, 44, 45]), Said(issue));
+        Assert.Contains("Planned for another version and in this build, so walked with it: #44.", Said(issue));
         Assert.Empty(tree.Unshipped());
         // Walked once: nothing is said again, no version is closed and nothing says that one published.
         Assert.True(again.Idle);
@@ -1339,6 +1339,9 @@ public partial class ReleaseIssueTests
         var built = await rig.Builds(Rc1);
         rig.Rig.Board.Cards[45].ClosedAt = DateTimeOffset.UtcNow;
         await Carried(rig.Rig);
+        // The fix's own commit is on the remote and in no clone yet.
+        var fix = await rig.Rig.Commit("app#41: fix(shop): the price (#88)", "side");
+        rig.Rig.Repo.Merged[^2] = rig.Rig.Repo.Merged[^2] with { MergeSha = fix };
 
         var held = await rig.Rig.Run(Asked());
         Assert.Single(rig.Rig.Repo.Dispatched);
@@ -1353,7 +1356,7 @@ public partial class ReleaseIssueTests
 
     // Shipped in the version and planned for the next one, a story stays that one's: it is walked with it.
     [FactOn("linux")]
-    public async Task TheShipOfARingedVersionLeavesAnotherVersionsStoryToIt()
+    public async Task AStoryOfAnotherVersionThatABuildCarriesIsWalkedWithItAndKeepsItsMilestone()
     {
         using var rig = await RingedRig();
         var board = rig.Rig.Board;
@@ -1363,13 +1366,15 @@ public partial class ReleaseIssueTests
         Issue(rig.Rig, M13, scope: 41);
         await rig.Builds(Rc1);
         board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
+
+        var waiting = await rig.Rig.Run(Asked());
+
+        Assert.Contains("waits for the walk of #44", waiting.Summary);
+        Assert.Single(rig.Rig.Repo.Dispatched);
+        Assert.Equal((Stages.Released, board.Titled(M14).Number), (board.Cards[44].Stage, board.Cards[44].Milestone));
+        board.Cards[44].ClosedAt = DateTimeOffset.UtcNow;
         await rig.Rig.Run(Asked());
-        await Out(rig.Rig, "shop/v1.3.0");
-
-        await rig.Ship("shop/v1.3.0");
-
-        Assert.Equal(Stages.Merged, board.Cards[44].Stage);
-        Assert.Equal(board.Titled(M14).Number, board.Cards[44].Milestone);
+        Assert.EndsWith("version = 1.3.0 }", rig.Rig.Repo.Dispatched[^1].Inputs);
     }
 
     // A label's word on what a clone cannot prove counts where there is a clone, and only there.
@@ -1508,9 +1513,10 @@ public partial class ReleaseIssueTests
 
     // A harness whose product has no Ring yet reads nothing of the walk: it takes no release another one gave a build, or pressed one for.
     [TheoryOn("linux")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AReleaseWithABuildIsLeftAloneWhereItsProductHasNoRing(bool built)
+    [InlineData(true, Stages.InProgress)]
+    [InlineData(false, Stages.InProgress)]
+    [InlineData(true, Stages.Ready)]
+    public async Task AReleaseWithABuildIsLeftAloneWhereItsProductHasNoRing(bool built, string stage)
     {
         using var rig = await RingedRig();
         await Lands(rig.Rig, 41);
@@ -1519,7 +1525,7 @@ public partial class ReleaseIssueTests
         else await rig.Rig.Run(Asked());
         rig.Rig.Board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
         var o = rig.Rig.Options;
-        (issue.Stage, o.Products["shop"].Ring) = (Stages.InProgress, null);
+        (issue.Stage, o.Products["shop"].Ring) = (stage, null);
         var said = issue.Comments.Count;
 
         var outcome = await rig.Rig.Run(Asked());
@@ -1529,7 +1535,7 @@ public partial class ReleaseIssueTests
         await reader.ReadDispatched(issues, []);
         var tree = new ReleaseIssues(issues, "release", ReleaseIssues.Products(o), new HashSet<int>(), _ => false)
         {
-            Prefixes = ReleaseIssues.PrefixesOf(o.Workers.Values.Where(w => w.Type == "Release")), WalkedElsewhere = reader.WalkedElsewhere(issues),
+            Prefixes = ReleaseIssues.PrefixesOf(o.Workers.Values.Where(w => w.Type == "Release")), WalkedElsewhere = await reader.ReadWalkedElsewhere(issues),
         };
         var (due, notes) = tree.Plan(Worker.Compile(o), new Dictionary<string, string>());
 

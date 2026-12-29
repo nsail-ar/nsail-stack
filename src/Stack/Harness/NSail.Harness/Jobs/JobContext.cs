@@ -42,6 +42,18 @@ public sealed class JobContext(
         return StoryLanding.Of(Repos, Board, Markers, story, ct);
     }
 
+    // The commits the analysis of a story named as its fix. Kept while nothing touches the story: the version of a
+    // release asks it of every open one.
+    internal async Task<IReadOnlyList<string>> FixesOf(Issue story, string login, CancellationToken ct = default)
+    {
+        if (story.TouchedAt is { } touched && _fixes.TryGetValue(story.Number, out var known) && known.Touched == touched) return known.Shas;
+        IReadOnlyList<string> shas = Markers.FixOf(await Board.Comments(story.Number, ct), login)?.Shas ?? [];
+        if (story.TouchedAt is { } at) _fixes[story.Number] = (at, shas);
+        return shas;
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTimeOffset Touched, IReadOnlyList<string> Shas)> _fixes = new();
+
     public ILoggerFactory Logs { get; } = logs;
     public BuildLeases Leases { get; } = leases;
 
