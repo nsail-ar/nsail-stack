@@ -1297,7 +1297,9 @@ the files it leaves.
     story that joins the release while its red is being mended is not waited for: the red's job cuts the
     release once its red is green. A red
     whose release another job holds waits for it, and so does one whose release pressed its workflow and
-    still waits for the version: nothing is pressed beside a press.
+    still waits for the version: nothing is pressed beside a press. The red's job watches that press as the
+    issue's own job would: the version out publishes the issue, and none within `PublishMinutes` is said on
+    the issue, which takes `hand`.
     A fix's red is found on its line's branch: it is no red of main's and the release job mends nothing. The job
     files a `bug` story for it (`LineRedTitle`, one per commit the suite went red at), born wearing the fix's
     milestone — which is what makes it the fix's: in its scope, built on the line's branch and carried to main

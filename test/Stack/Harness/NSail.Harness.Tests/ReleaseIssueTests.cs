@@ -733,6 +733,32 @@ public partial class ReleaseIssueTests
         Assert.Single(issue.Comments, c => Markers.ReleaseDispatchedOf(c.Body) is not null);
     }
 
+    // The workflow a release pressed while its red stood open brought nothing out: the red's job, the only one
+    // planned for the product, says so on the issue, which takes `hand`.
+    [FactOn("linux")]
+    public async Task ARedsJobSaysThePressOfItsReleaseThatBroughtNoVersionOut()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        await rig.Break();
+        var issue = Issue(rig, M13, scope: 41);
+        rig.Seats.Analyst = Ready();
+        rig.Seats.Reviewer = Reads("clean");
+        rig.Seats.Builder = BuildsIt(Fixed);
+        await rig.Run(Asked());
+        var red = Assert.Single(rig.Board.Cards, c => c.Value.Title == ShopRed).Key;
+        var tip = Pressed(issue);
+        Ages(issue, TimeSpan.FromMinutes(61));
+
+        var overdue = await rig.Run(rig.GoesOn(red));
+
+        Assert.True(overdue.Failed, overdue.Summary);
+        Assert.Equal($"release #7: release-shop.yml, pressed at {tip[..8]}, brought no version out in 60 min — a hand's", overdue.Summary);
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOverdue(tip), StringComparison.Ordinal));
+        Assert.Single(rig.Repo.Dispatched);
+    }
+
     [FactOn("linux")]
     public async Task ARedLeftForAHandHoldsItsReleaseTheSameWayWhereItStands()
     {

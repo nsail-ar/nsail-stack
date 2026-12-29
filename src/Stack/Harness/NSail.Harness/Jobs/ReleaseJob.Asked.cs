@@ -177,7 +177,8 @@ public sealed partial class ReleaseJob
     // cut — its release is the issue's, never an automatic number's (Uncut). One that wears `hand` or `ruling` — a person's, or the `hand` it took from that red —
     // is not published: the red is mended to the default branch's green and nothing is cut (Waiting). An
     // outcome: the issue is another job's, and so is its red — or it pressed its workflow and waits for the
-    // version, and nothing is pressed beside that.
+    // version, and nothing is pressed beside that: the version out publishes the issue, and none in the
+    // worker's PublishMinutes is said on it, which takes `hand` (Awaited).
     async Task<JobOutcome?> Rejoin(string p, int red, string dir, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
@@ -189,6 +190,8 @@ public sealed partial class ReleaseJob
             if (await ReleaseBrief.Read(ctx, issue.Number, ct) is not { } brief || brief.Product.ToLowerInvariant() != p) continue;
             if (ReleaseDispatch.Last(comments, ctx.Markers, login) is { Said: false } pressed)
             {
+                // The issue's own job is not planned while its red is open: its press is watched here as that job watches it.
+                if (await ctx.Take(Item, issue.Number) && await Awaited(brief, pressed, dir, ct) is { Idle: false } ended) return ended;
                 return new JobOutcome($"release #{issue.Number}, whose red #{red} is, pressed {Item.Workflow} at {pressed.Sha[..Math.Min(8, pressed.Sha.Length)]} and waits for its version: #{red} waits for it", Idle: true);
             }
             if (!await ctx.Take(Item, issue.Number))
