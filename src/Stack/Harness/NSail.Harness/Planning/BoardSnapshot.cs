@@ -97,7 +97,8 @@ public sealed record BoardSnapshot(
     public IReadOnlySet<int> AwaitingPin { get; init; } = new HashSet<int>();
 
     // Whether the read of what the default branch is owed failed on this pass (SnapshotReader.ReadOwes): OwesMain is
-    // the last answer, and no release that opens a line is cut on it.
+    // the last answer, no release that opens a line is cut on it, and whether a story's PR merged is not known
+    // (StoryLookup.Merged).
     public bool OwesUnread { get; init; }
 
     // The reads the code host failed on this pass that hold something, as the plan notes them.

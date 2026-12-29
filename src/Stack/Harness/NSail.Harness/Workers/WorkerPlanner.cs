@@ -56,7 +56,7 @@ public static class WorkerPlanner
         {
             notes.Add($"{tag}'s walk was started {SnapshotReader.WalksMost} times here and none finished: it is not walked again until the harness restarts, and the walk of the release after it ends it");
         }
-        var lookup = new StoryLookup(issues, board.Prs, board.MergedStories, board.AwaitingRelease);
+        var lookup = new StoryLookup(issues, board.Prs, board.OwesUnread ? null : board.MergedStories, board.AwaitingRelease);
         var flight = board.Flight;
         var prsByStory = board.Prs.GroupBy(p => p.Story).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Number).ToList());
         var released = Released(board, issues, workers, options);

@@ -1223,8 +1223,9 @@ the files it leaves.
     named in the plan's notes (`#N owes main the fix it merged into ...`); a closed one is also said once on
     the release that waits for it (`ReleaseLacks`, `harness:release-lacks:<n>`). Only its carry or `no-carry`
     settles it. A pass the code host fails that read on goes on, and never reads it as nothing owed: the last
-    answer stands, no release that opens a line is cut and no story is read as merged on that pass, and the
-    plan's notes say so; a story merged in a pinned repository whose pin could not be read awaits it on that
+    answer stands, no release that opens a line is cut and no story is read as merged or as not on that pass
+    (`PrMerged` takes none, either way), and the plan's notes say so; a failed listing of the lines' branches
+    alone leaves the last list standing and costs the pass nothing; a story merged in a pinned repository whose pin could not be read awaits it on that
     pass the same way, noted. A fix main must not get wears `no-carry`, a hand's label with
     the reason on the story: its merge into the line is then its landing, and nothing is carried. The label counts
     whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`) by

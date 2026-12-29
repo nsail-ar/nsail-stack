@@ -377,7 +377,42 @@ public class ReleasePlannerTests
         Assert.True(second.Unread);
         Assert.Equal([1], second.Owes.Keys);
         Assert.Equal(["release/depot/1.3"], second.Lines);
-        Assert.Equal("what the default branch is owed of the lines' fixes could not be read (the read failed): no release that opens a line is cut, and no story is read as merged, until it is", Assert.Single(unread));
+        Assert.Equal("what the default branch is owed of the lines' fixes could not be read (the read failed): no release that opens a line is cut, and no story is read as merged or as not, until it is", Assert.Single(unread));
+    }
+
+    // The code host fails the listing of the lines' branches alone: the last list stands, and what main is owed is
+    // read on it — nothing, where there is no line.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedListingOfTheLinesAloneLeavesTheLastListAndWhatMainIsOwedRead(bool line)
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = "release";
+        options.Board.MilestonesMinutes = 0;
+        options.Products["depot"] = new ProductOptions { Name = "Depot", Labels = ["area:depot"] };
+        options.Workers["release-depot"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Depot", Workflow = "release-depot.yml" };
+        var down = false;
+        var onLine = new PrRef(81, "app#1: fix", "story/app-1", DateTimeOffset.UtcNow, "acme/app", "abc", "release/depot/1.3");
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["Branches"] = _ => down ? Task.FromException<IReadOnlyList<string>>(new ProviderException("the read failed", 502)) : Task.FromResult<IReadOnlyList<string>>(line ? ["release/depot/1.3"] : []),
+            ["MergedInto"] = _ => Task.FromResult<IReadOnlyList<(int, PrRef)>>([(1, onLine)]),
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([onLine]),
+            ["Login"] = _ => Task.FromResult("harness"),
+            ["get_DefaultBranch"] = _ => "main",
+        });
+        var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var issues = new Fixture().Story(1).Build().Issues;
+        var unread = new List<string>();
+
+        await reader.ReadOwes(issues, unread);
+        down = true;
+        var second = await reader.ReadOwes(issues, unread);
+
+        Assert.False(second.Unread);
+        Assert.Empty(unread);
+        Assert.Equal(line ? [1] : [], second.Owes.Keys);
     }
 
     // A product idle past the newest page of releases is asked for by its prefix once, and a read the code host fails

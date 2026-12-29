@@ -320,11 +320,20 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
 
     // The lines' branches of the default repository, read only where an issue may be a release and listed again
     // as the milestones are: a product that has one publishes by its release issues alone, which the plan says.
+    // A listing the code host fails leaves the last one standing, and is asked again on the next pass.
     internal async Task<IReadOnlyList<string>> ReadLineBranches(CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) || Prefixes().Count == 0) return [];
         if (_lineBranches is { } listed && DateTimeOffset.UtcNow - listed.At < TimeSpan.FromMinutes(options.Board.MilestonesMinutes)) return listed.Names;
-        IReadOnlyList<string> names = [.. (await repos.Default.Branches("release/", ct)).Where(Jobs.ReleaseJob.IsLineBranch).Order(StringComparer.Ordinal)];
+        IReadOnlyList<string> names;
+        try
+        {
+            names = [.. (await repos.Default.Branches("release/", ct)).Where(Jobs.ReleaseJob.IsLineBranch).Order(StringComparer.Ordinal)];
+        }
+        catch (ProviderException) when (_lineBranches is { } last)
+        {
+            return last.Names;
+        }
         _lineBranches = (DateTimeOffset.UtcNow, names);
         return names;
     }
@@ -608,7 +617,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         }
         catch (ProviderException e)
         {
-            unread.Add($"what the default branch is owed of the lines' fixes could not be read ({e.Message.Split('\n')[0]}): no release that opens a line is cut, and no story is read as merged, until it is");
+            unread.Add($"what the default branch is owed of the lines' fixes could not be read ({e.Message.Split('\n')[0]}): no release that opens a line is cut, and no story is read as merged or as not, until it is");
             return (_lineBranches?.Names ?? [], _owes, true);
         }
     }
