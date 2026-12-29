@@ -218,6 +218,73 @@ describe("ns.js's boot failure", () => {
       rejected(Object.assign(new TypeError("Failed to fetch"), { stack: "TypeError: Failed to fetch\n" + fetchLike }));
     }
 
+    const compiling = "    at async http://localhost:3000/_framework/dotnet.o8nw9i3gvk.js:4:28865";
+
+    // The response's body breaks while the browser compiles it: its message names no file.
+    function compileBroke(stack = compiling) {
+      rejected(Object.assign(new TypeError("network error"), { stack: "TypeError: network error\n" + stack }));
+    }
+
+    function failedStart() {
+      rejected(Object.assign(new Error("Failed to start platform. Reason: TypeError: network error"), {
+        stack: "Error: Failed to start platform.\n    at _i (http://localhost:3000/_framework/blazor.web.js:1:207551)",
+      }));
+    }
+
+    it.each([
+      ["the loader's TypeError with a fetch_like frame", fetchFailed],
+      ["the loader's TypeError with only an async frame", compileBroke],
+      ["the loader's Error that names the file", downloadFailed],
+      ["a TypeError framed in the loader without a fingerprint", () => compileBroke("    at async http://localhost:3000/_framework/dotnet.js:4:28865")],
+      ["a TypeError whose rows name the browser's own functions too", () => compileBroke(
+        "    at WebAssembly.compileStreaming (<anonymous>)\n" + compiling + "\n    at async Promise.all (index 0)")],
+      ["a TypeError with another engine's rows", () => compileBroke(
+        "U@http://localhost:3000/_framework/dotnet.o8nw9i3gvk.js:4:6199\nasync*co@http://localhost:3000/_framework/dotnet.o8nw9i3gvk.js:4:28865")],
+    ])("loads the document afresh once and posts nothing for %s, alone", (_, fail) => {
+      const handler = watched();
+
+      fail();
+      fail();
+      failedStart();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(handler).not.toHaveBeenCalled();
+      expect(sent()).toEqual([]);
+    });
+
+    it.each([
+      ["the runtime's file", "    at run (http://localhost:3000/_framework/dotnet.runtime.js:3:100)"],
+      ["the runtime's fingerprinted file", "    at run (http://localhost:3000/_framework/dotnet.runtime.o8nw9i3gvk.js:3:100)"],
+      ["the native file", "    at run (http://localhost:3000/_framework/dotnet.native.o8nw9i3gvk.js:3:100)"],
+      ["the page's own script", "    at run (http://localhost:3000/app.js:1:1)"],
+      ["the page's own script above the loader", "    at fetch (http://localhost:3000/app.js:1:1)\n" + compiling],
+      ["the page's own script below the loader", compiling + "\n    at run (http://localhost:3000/app.js:1:1)"],
+    ])("loads nothing afresh and posts a TypeError with a frame in %s", (_, stack) => {
+      const handler = watched();
+
+      compileBroke(stack);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "TypeError", stack }]);
+    });
+
+    it("posts a TypeError framed in the runtime's file even when a fresh load answers the boot", () => {
+      compileBroke(runtime);
+      compileBroke();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "TypeError", stack: runtime }]);
+    });
+
+    it("loads nothing afresh and posts a loader's TypeError once the app has answered", () => {
+      (window as any).nsapp.appReady();
+      compileBroke();
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "TypeError", stack: compiling }]);
+    });
+
     it("loads the document afresh and posts nothing of the boot it answers", () => {
       const handler = watched();
 
@@ -270,6 +337,24 @@ describe("ns.js's boot failure", () => {
       expect(sent()).toEqual([
         { source: "Promise", category: "Script", type: "TypeError", stack: fetchLike },
         { source: "Promise", category: "Script", type: "Error", stack: loader },
+      ]);
+    });
+
+    it("says the failure and posts every error when the compile breaks again after the fresh load", () => {
+      compileBroke();
+      reloaded();
+      posts = [];
+
+      const handler = watched();
+
+      compileBroke();
+      compileBroke();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(sent()).toEqual([
+        { source: "Promise", category: "Script", type: "TypeError", stack: compiling },
+        { source: "Promise", category: "Script", type: "TypeError", stack: compiling },
       ]);
     });
 

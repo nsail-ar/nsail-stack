@@ -2,6 +2,19 @@
     if (window.nsapp)
         return;
 
+    function frames(error, file, line, column) {
+        var text = error && typeof error.stack === "string" ? error.stack : "";
+        var kept = text.split("\n")
+            .filter(function (row) { return /^\s*at\s/.test(row) || /@.*:\d+:\d+\s*$/.test(row); })
+            .join("\n");
+
+        if (!kept && file) {
+            kept = "at " + file + ":" + (line || 0) + ":" + (column || 0);
+        }
+
+        return kept.replace(/[?#][^\s):]*/g, "").slice(0, 4000);
+    }
+
     // The page's own uncaught errors, reported through the same message the WebAssembly logger
     // sends (Telemetry.Browser.ReportBrowserErrors, api/telemetry/browser-errors): what the
     // server's telemetry receives is the error's type and frames, never its message, which is
@@ -21,19 +34,6 @@
 
         function name(value) {
             return String(value || "").replace(/[^A-Za-z0-9_.`+<>\-]/g, "_").slice(0, 200);
-        }
-
-        function frames(error, file, line, column) {
-            var text = error && typeof error.stack === "string" ? error.stack : "";
-            var kept = text.split("\n")
-                .filter(function (row) { return /^\s*at\s/.test(row) || /@.*:\d+:\d+\s*$/.test(row); })
-                .join("\n");
-
-            if (!kept && file) {
-                kept = "at " + file + ":" + (line || 0) + ":" + (column || 0);
-            }
-
-            return kept.replace(/[?#][^\s):]*/g, "").slice(0, 4000);
         }
 
         function flush() {
@@ -96,16 +96,11 @@
         window.addEventListener("unhandledrejection", function (e) {
             var reason = e.reason;
 
-            var stack = frames(reason);
-            var message = reason && typeof reason.message === "string" ? reason.message : "";
+            // What a boot's failed downloads leave: the failures themselves and Blazor's failed
+            // start. Held apart so a boot the fresh load cures can drop them.
+            var boot = isDownloadFailure(reason) || isFailedStart(reason);
 
-            // What a boot's failed downloads leave: the loader's frames in a framework file, or
-            // Blazor's failed start. Held apart so a boot the fresh load cures can drop them.
-            var boot = !(typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
-                || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
-                && (/\/_framework\//.test(stack) || /^Failed to start platform\./.test(message));
-
-            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", stack, boot);
+            report("Promise", reason && reason.name ? reason.name : "UnhandledRejection", frames(reason), boot);
         });
 
         // Posts everything held now and each error after it at once, for a page about to leave:
@@ -199,17 +194,14 @@
     //
     // A failed download is the one failure a fresh document can cure: a document a retired
     // release rendered names that release's fingerprinted files, which the current one answers
-    // with 404, and the document itself is sent no-cache. So that failure loads the document
-    // afresh, once per tab until a boot succeeds, without posting what the boot met; a second one
-    // is said on the splash like every other failure, and posted.
+    // with 404, and the document itself is sent no-cache; a connection that broke gets a second
+    // try. So that failure loads the document afresh, once per tab until a boot succeeds, without
+    // posting what the boot met; a second one is said on the splash like every other failure, and
+    // posted.
     let bootFailed = false;
 
     function isBootFailure(reason) {
-        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
-            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
-            return true;
-
-        return isDownloadFailure(reason) || /^Failed to start platform\./.test(messageOf(reason))
+        return isWebAssemblyError(reason) || isDownloadFailure(reason) || isFailedStart(reason)
             || /^Assert failed: This browser\/engine doesn't support WASM /.test(messageOf(reason));
     }
 
@@ -217,12 +209,34 @@
         return reason && typeof reason.message === "string" ? reason.message : "";
     }
 
+    function isWebAssemblyError(reason) {
+        return typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
+            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError);
+    }
+
+    function isFailedStart(reason) {
+        return /^Failed to start platform\./.test(messageOf(reason));
+    }
+
+    // The loader's own Error names the file. The browser's TypeError for a request that fails, or
+    // for a body that breaks while the runtime compiles, may name none: its frames say it.
     function isDownloadFailure(reason) {
-        if (typeof WebAssembly === "object" && (reason instanceof WebAssembly.CompileError
-            || reason instanceof WebAssembly.LinkError || reason instanceof WebAssembly.RuntimeError))
+        if (isWebAssemblyError(reason))
             return false;
 
-        return /\/_framework\//.test(messageOf(reason));
+        return /\/_framework\//.test(messageOf(reason))
+            || !!reason && reason.name === "TypeError" && isFramedInLoader(reason);
+    }
+
+    // Every frame in _framework/dotnet.js or dotnet.<fingerprint>.js. dotnet.runtime.js and
+    // dotnet.native.js sit beside it and run the app's code, so their frames are not the loader's.
+    // A row for the browser's own function or a Promise.all names no script and decides nothing.
+    function isFramedInLoader(error) {
+        const rows = frames(error).split("\n")
+            .filter(row => row && !/\((?:<anonymous>|index \d+)\)\s*$/.test(row));
+
+        return rows.length > 0 && rows.every(row =>
+            /\/_framework\/dotnet(?:\.(?!(?:runtime|native|diagnostics)\.)[^\s\/.:()]+)?\.js:\d+:\d+\)?\s*$/.test(row));
     }
 
     function loadAfresh() {
