@@ -1344,6 +1344,9 @@ public sealed class HarnessLoop(
     IReadOnlyList<string> _andon = [];
     IReadOnlyList<Andon> _lit = [];
 
+    // The releases as the last plan read them, for a Standup's mail; null where no issue is a release.
+    StandupPlan? _releases;
+
     // The andon lights and lifts out loud: nothing else says why the harness runs one product's work only.
     void NoteAndon(IReadOnlyList<Andon> lit)
     {
@@ -1717,6 +1720,7 @@ public sealed class HarnessLoop(
                 plan = plan with { Notes = [.. plan.Notes, GatesElsewhere] };
             }
             NoteAndon(plan.Andon);
+            _releases = PlannerOptionsOf(o) is { ReleaseLabel: not null } releasing ? new StandupPlan(WorkerPlanner.Released(snapshot, snapshot.Issues, workers, releasing), snapshot.Issues, plan.Notes) : null;
             var stuck = NoteStuck(plan);
             var stood = NoteStill(plan, snapshot, runningItems, Cutting(workers, marks, foreign, DateTimeOffset.UtcNow), started);
             // Past the agent's quota wall only the agents stop: gates, builds and releases go on.
@@ -2348,7 +2352,7 @@ public sealed class HarnessLoop(
             WorkKind.Release => new ReleaseJob(item, jobs, history),
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),
-            WorkKind.Standup => new StandupJob(item, jobs, () => _lit),
+            WorkKind.Standup => new StandupJob(item, jobs, () => _lit, () => _releases),
             WorkKind.Packages => new PackagesJob(item, jobs),
             _ => new AnalyzeJob(item, jobs, history),
         };
