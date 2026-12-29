@@ -997,8 +997,11 @@ the files it leaves.
 - **The release issue** (`ReleaseIssues`, `ReleasePairs`, `ReleaseJob.Asked.cs`). Beside the day's cut, a release is asked
   for by an issue: an open issue wearing `Board:ReleaseLabel` and the label of exactly one product
   (`Products[*].Labels`). The milestone is the plan and the membership, the release issue is the act and its
-  state, and the harness keeps the pair in step. With the option unset no issue is one, no milestone is read
-  into anything and nothing here applies. A deployment may
+  state, and the harness keeps the pair in step. A product's versions run in lines (`X.Y`): the version that
+  opens a line (`X.Y.0`) is cut from the default branch and leaves the line's branch (`release/{product}/{X.Y}`)
+  where it published; a fix of the line (`X.Y.z`, third number above 0) is the same pair, whose stories are
+  built on that branch and carried to the default one, and which is cut from that branch's tip. With the option
+  unset no issue is one, no milestone is read into anything and nothing here applies. A deployment may
   run by release issues alone: its Release workers, and the check they `Need`, then name no `When.Schedule`,
   nothing is ever due on its own, and the start refuses a schedule-less Release only where the label is unset too.
   - **Its life.** It is no story: no builder, walk, keeper or chore takes it, it counts in
@@ -1013,33 +1016,34 @@ the files it leaves.
     that closes an epic whose children are all closed (`Filter.EpicDone`) closes it and says the version is
     walked, and its milestone closes with it. What says a release published is the job's
     comment on it, not its state: published and still open, it holds no release it blocks and no later version.
-    What hangs from it is the reds its own cut files, and whatever a walk hangs there: never its scope.
+    What hangs from it is the reds its own cut files, and whatever a walk hangs there: never its scope by
+    hanging there. A fix's red, and what QA finds in a fix, are its scope by the milestone they wear (*The issue
+    is the release's log*).
   - **Version.** The title of the milestone it wears, under the product's tag prefix: `shop/v1.3.0`, or
     `shop/v1.3` for its `.0` (`ReleaseVersion.Titled`) — the tag it publishes. With no milestone the release
     is a preview: it cuts the default branch as it is, numbered as the day's cut is, and its only scope is its
-    blockers. Among a product's open release issues the lower version publishes first, wherever it stands
-    (`release #N waits for #M (1.3.0) to publish`); a preview is out of that order, and so is an issue whose
-    version is at or under the product's newest published one, which will never publish. A fix (third number
-    above 0) is ordered within its line alone: it waits for the line's first version and its earlier fixes,
-    holds only its later ones, and is measured against its own line's newest published version. A release that opens a
-    line (`X.Y.0`) is cut from main, so it waits while a story owes main a fix merged into an earlier line's
-    branch of the product (`release #N waits for #S: main lacks the fix of 1.3`): the story's carry lands, or it
-    wears `no-carry`. While an open
+    blockers. Among a product's open release issues that open a line the lower version publishes first, wherever
+    it stands (`release #N waits for #M (1.3.0) to publish`), and a fix is ordered within its line alone: it
+    waits for the line's first version and its earlier fixes, and holds only its later ones. A preview is out
+    of that order, and so is an issue whose version is published or passed already, which will never publish:
+    at or under the product's newest version for one that opens a line, at or under its own line's newest for
+    a fix whose line is there — `1.3.2` is still to be made while `1.4.0` is out. A release that opens a line
+    is cut from the default branch, so it waits while a story owes that branch a fix merged into an earlier
+    line's branch of the product (`release #N waits for #S: main lacks the fix of 1.3`): the story's carry
+    lands, or it wears `no-carry` (*A fix's stories*). While an open
     milestone of a product names a version past its newest tag — its release issue filed or not — no automatic
     number — the day's cut's, a preview's, a
     red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is
     told as `version` where the code host publishes; where that patch is the version asked, the cut is not
     numbered until that release publishes. The job says once on the
     issue, puts `hand` on it and cuts nothing when: the pair is one a person must fix (*The pair*, below); its
-    tag exists; the version is
-    under the product's newest; an older open issue of the product asks for the same version; it names a
-    version and no issue wears its milestone nor blocks it — a milestone whose other issues are all closed is
-    a scope resolved, and is cut —; or it is a fix of a line the repository has neither a branch nor a version
-    of, or whose branch does not hold the line's newest version. A fix is measured against its own line's
-    newest version, never the product's.
+    tag exists; the version is under the newest it is measured against (above); an older open issue of the
+    product asks for the same version; it names a version and no issue wears its milestone nor blocks it — a
+    milestone whose other issues are all closed is a scope resolved, and is cut —; or it is a fix of a line the
+    repository has neither a branch nor a version of, or whose branch does not hold the line's newest version.
   - **Scope and arming.** It waits in Backlog; Ready arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
     `unwalkable`) disarms it. Its scope is the open issues that wear its milestone — never itself, another
-    release issue or a red — and every story linked as its blocker. A story keeps its epic and wears its
+    release issue or a suite's red story — and every story linked as its blocker. A story keeps its epic and wears its
     milestone: what hangs from the release issue is no scope by hanging there, and a child of it that is no
     red and wears another milestone, or none, holds nothing and is said in the plan's notes
     (`release #N (title): #a hangs from it and wears another milestone or none — no scope of the release ...`).
@@ -1057,7 +1061,9 @@ the files it leaves.
     fix's refusal. Only a title that reads `{a product's tag prefix}v{version}` is a version: any other
     milestone — a sprint's, a draft titled `1.0`, whatever product is the default one — gets no release issue,
     holds and tiers nothing, is no earlier line of anything, and a story that wears it is placed as one that
-    wears none, by its nearest ancestor that wears a version's.
+    wears none, by its nearest ancestor that wears a version's. A fix's stories are told the same way
+    (`ReleaseIssues.PatchOf`): a story is of the fix whose milestone places it, that fix's release issue filed
+    yet or not, and what hangs from a fix's release issue is the fix's only by the milestone it wears.
   - **The pair** (`ReleasePairs`). Once a pass, by whichever harness of the fleet gets there first — a lock
     named for the milestone, the board asked again under it — an open milestone whose title reads as a
     version of a product a Release worker cuts from the default repository, and that no release issue wears,
@@ -1067,14 +1073,14 @@ the files it leaves.
     kept until the milestone's list of issues shows the new one (asked a few times, seconds apart); one left in no column — its
     column write failed — is put in Backlog by the next pass. A milestone of a version the
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
-    not, it gets no issue, holds no later line and keeps no number. A fix (third number above 0) is measured
-    within its own line where the line is there — its branch, or a version of it —: at or under that line's
-    newest tag, so `1.3.2` is still to be made while `1.4.0` is out; a line the newest releases do not name is
-    asked of the code host by its tags, once, then by its branch. A version under the product's newest, of a
-    line it never had, is one no cut will make: it gets no issue and the plan's notes say so
-    (`milestone ... never had the line 1.2 ... no release issue is filed for it`) — a pass lists the milestones before it
+    not, it gets no issue, holds no later line and keeps no number — a pass lists the milestones before it
     reads the releases, and asks the code host for the product's newest release again under the lock before
-    it files. A pair no job can cut — two open release
+    it files. A fix is measured within its own line where the line is there — its branch, or a version of it —:
+    at or under that line's newest tag, so the milestone of `1.3.2` gets its issue while `1.4.0` is out; a line
+    the newest releases do not name is asked of the code host by its tags, then by its branch, and an answer
+    that the line is there is kept. A version under the product's newest, of a line it never had, is one no cut
+    will make: it gets no issue and the plan's notes say so (`milestone ... never had the line 1.2 ... no
+    release issue is filed for it`). A pair no job can cut — two open release
     issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title
     reads as no version of the issue's product — is said in the plan's notes (`release #N (title): ... — no
     release job takes it until a person fixes it`) and planned by no pass; once its issue is armed the pass
@@ -1105,6 +1111,56 @@ the files it leaves.
     `blockers.txt` one that is the release's own already (it holds it as its scope), is left out and said in
     the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,
     `fix.txt`, `triage.txt`, `protected.txt`) are ignored with a line in the job's log; any other verdict is refused.
+  - **A line's branch.** A product's line of versions (`X.Y`) has a branch of its own, `release/{product}/{X.Y}`,
+    beside the day branches and under none of their rules: it is never pruned and never a red's carry goes there.
+    It is born where the line's first version (`X.Y.0`) is: the first step after a release issue's published
+    word pushes it at the commit of the version's tag, whoever made the tag — this machine (a day's branch tip
+    with a red's fix carried, where the cut went that way) or the workflow the issue pressed, once the version
+    is out. One already there stands where it is, so a job that stopped between the word and the branch is
+    finished by the next one; a push that fails is said on the issue once (`LineNotOpened`,
+    `harness:line-not-opened`), the release published all the same. Pressing a workflow opens none — the
+    version is not there yet, and may never be. A line with a version and no branch gets one at the line's newest tag
+    (`{prefix}vX.Y.*`) when the first story of a fix of that line is taken, or the fix is cut.
+  - **A fix's stories.** A story a fix's milestone places (*The release of a story*) is built on its line's branch: its voyage starts from that
+    branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
+    own even where main's gate found the same red: neither the gate, nor the builder's guards, nor a round that
+    pushed nothing takes it for main's, and nothing of it waits for main to move). While the repository has neither that branch nor a tag of
+    the line no builder takes
+    the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
+    built there as ever.
+    The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with
+    `LineLanded`), the story is back in Ready and owes main the same change: its next voyage is the carry. The
+    harness cherry-picks (`-x`) the story's merges into the line onto main's tip, on `{prefix}/{key}-{n}-carry`,
+    and opens that branch's PR onto the default branch with no seat (`CarryBody`, `harness:carry:<sha>`): gated
+    as any PR, it lands on its green with no read while its head is the one the harness picked (`CarryMerged`),
+    and is read as any other once a hand moves it. A pick that does not apply seats the builder on that branch,
+    from main, told the files in conflict (`CarryConflict`); a main that already holds the change lands the
+    story with nothing opened, and settles those merges (`CarryHeld`). A carry's PR says whose fix it is, from which merge into which line
+    (`CarryOf`), and its reviewer's prompt names that merge beside the story (`__AGAINST__`).
+    `CarryRead` (a repository's `Build`; none by default) lists path globs of files that must reach main as the
+    line holds them, where a pick that applies in text proves nothing (a generated file git merges at another
+    place). A fix that touches one never lands unread: the builder is seated on the pick — or on what an
+    earlier voyage left on the carry's branch — and its PR is read as any other (`HarnessTexts.CarryRead`,
+    `harness:carry-read:<sha>`). Seated for either reason, the builder is told the listed files of the fix and
+    that they are carried under the same names as on the line's branch, never re-created (`CarryListed`), with
+    what the deployment adds about them (`CarryListedNote`). The story is Merged when the carry is: until then its merge into
+    the line is no landing, whatever a seat says: a builder's "nothing to build" does not land it, and an analysis
+    that ends `done` is refused (`DoneOwesMain`). A fix main must not get wears `no-carry`, a hand's label with
+    the reason on the story: its merge into the line is then its landing, and nothing is carried. The label counts
+    whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`), and a
+    story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). Taken off a story already
+    Merged it brings nothing back: the story stays landed and no carry is opened. A carry a hand closes with no
+    merge is not opened again: the story takes `hand`, said once (`CarryShut`, `harness:carry-shut:<pr>`; the
+    carry's PR is on the story as `harness:carry-pr:<pr>`), and lifting `hand` asks for the carry again. A merge
+    into the line is owed until something settles it (`harness:carried:<pr>`, one line per merge): a carry merged
+    onto the default branch whose description names it, or the harness's word on the story that main takes no
+    carry of it. So a merge made while a carry was open is the next carry's, and a story reworked on its line
+    is carried again. A story merged into two lines' branches is not told apart: its merges into both are picked
+    into one carry, in the order they merged. The
+    carry is no new story: an ancestor's blocker and the WIP limit do not hold it.
+    None of it costs a repository that has no line's work: until a pass reads an open issue that wears a fix's
+    milestone, or whose parent does, or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage
+    does not read the board for its story's milestone and a pass asks for no story's merges to find what owes main.
   - **The cut.** An armed issue with its scope resolved is due at once, for its product's release worker, on one
     machine: it takes the cut's lock (`HarnessLoop.CutOf`), so it never runs beside the day's cut, a red's or a
     rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
@@ -1131,9 +1187,9 @@ the files it leaves.
     release that is no fix on a line's branch main does not hold. Nor does a fix ship a red of main's it does
     not hold: a red's fix merged on main is shipped by a release published since only if that release is cut
     from main, or its tag holds the fix. Before anything runs the cut reads
-    the stories that hang from the release: one whose work merged and is in no merge into a line's branch the
-    tip holds — built on main before it was hung, or in another repository — stops it, said on the issue with
-    the story and where its work merged, `hand`; a fix is never published without a story it still names. A fix is cut only from a branch that holds its
+    the stories of its scope, open and closed: one whose work merged and is in no merge into a line's branch the
+    tip holds — built on main before it took the milestone, or in another repository — stops it, said on the issue with
+    the story and where its work merged, `hand`; a fix is never published without a story its milestone still holds. A fix is cut only from a branch that holds its
     line's newest version: where a version of the line was published from another commit, the release is said
     and takes `hand`, naming that tag.
     Once a product has a line's branch, only a release issue that names its version publishes it. A cut no
@@ -1145,15 +1201,26 @@ the files it leaves.
   - **The issue is the release's log and its stage says where it is.** When the cut starts the job moves it to
     In-Progress and says the version (or a preview), the commit, what the default branch — for a fix, its
     line's branch (`LineBeyond`) — carries beyond the
-    scope since the last release (numbers, and titles fenced) and the epics half done. A red its suite finds
-    is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress,
+    scope since the last release (numbers, and titles fenced) and the epics half done. A red its suite finds, where
+    the cut is from the default branch, is hung from it and named on it, and worked at once as any cut's red; the issue stays open and In-Progress,
     and while that red is open the release is planned by no pass on its own (`release #N (title) waits for its
     red #R`): the red's job takes it to its cut, and the suite is not run again beside a red that waits.
     A red left under `hand` or `stalled` puts the same hold on the issue, said once, and the issue keeps its
     stage. While the issue wears `hand` or `ruling` its red is still mended to the default branch's green, but
     nothing is cut, said once; with the hold lifted the release is cut again from the default branch. A red
     whose release another job holds waits for it, and so does one whose release pressed its workflow and
-    still waits for the version: nothing is pressed beside a press. On publishing — from this machine at once, or once the
+    still waits for the version: nothing is pressed beside a press.
+    A fix's red is found on its line's branch: it is no red of main's and the release job mends nothing. The job
+    files a `bug` story for it (`LineRedTitle`, one per commit the suite went red at), born wearing the fix's
+    milestone — which is what makes it the fix's: in its scope, built on the line's branch and carried to main
+    —, in Analyze, hung from the issue where the board takes the link and named on it (`LineRed`); the release
+    — In-Progress, with no hold — is cut again once that story is Merged. A cut that comes back red to a commit
+    whose red already wears the milestone — the story resolved or closed by a hand, the branch where it was —
+    files no second story: said once, `hand`. What QA finds in a fix goes by the same rule: a story hung from
+    the fix's release issue is the fix's — built on its line, carried, waited for by its cut — when it wears
+    the fix's milestone; hung there with none it is built on the default branch and is no scope, which the
+    plan's notes say (*Scope and arming*).
+    On publishing — from this machine at once, or once the
     workflow it pressed brought the version out (below) — the job says the tag and the stories it carries; then
     every open story that wears its milestone and whose merge is not in the cut loses the milestone and is named
     (`Not in this version: #a`) — a step the board refuses is logged and leaves the version published as said —,
@@ -1203,64 +1270,9 @@ the files it leaves.
     titled as its tag, closed once walked; a preview whose cut the tag holds — the commit it published at, or
     pressed its workflow at — is told the walk and
     the tag (`HarnessTexts.ReleasePreviewStamped`, `harness:release-tag`), and waits for the stories that wear
-    that milestone.
-  - **A line's branch.** A product's line of versions (`X.Y`) has a branch of its own, `release/{product}/{X.Y}`,
-    beside the day branches and under none of their rules: it is never pruned and never a red's carry goes there.
-    It is born where the line's first version (`X.Y.0`) is: the first step after a release issue's published
-    word pushes it at the commit of the version's tag, whoever made the tag — this machine (a day's branch tip
-    with a red's fix carried, where the cut went that way) or the workflow the issue pressed, once the version
-    is out. One already there stands where it is, so a job that stopped between the word and the branch is
-    finished by the next one; a push that fails is said on the issue once (`LineNotOpened`,
-    `harness:line-not-opened`), the release published all the same. Pressing a workflow opens none — the
-    version is not there yet, and may never be. A line with a version and no branch gets one at the line's newest tag
-    (`{prefix}vX.Y.*`) when the first story of a fix release of that line is taken, or its fix is cut.
-    A story that belongs to a fix release (third number above 0) is built there: its voyage starts from that
-    branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
-    own even where main's gate found the same red: neither the gate, nor the builder's guards, nor a round that
-    pushed nothing takes it for main's, and nothing of it waits for main to move). While the repository has neither that branch nor a tag of
-    the line no builder takes
-    the story, said once on it (`LineMissing`, `harness:line-missing`). A story routed to another repository is
-    built there as ever.
-    The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with
-    `LineLanded`), the story is back in Ready and owes main the same change: its next voyage is the carry. The
-    harness cherry-picks (`-x`) the story's merges into the line onto main's tip, on `{prefix}/{key}-{n}-carry`,
-    and opens that branch's PR onto the default branch with no seat (`CarryBody`, `harness:carry:<sha>`): gated
-    as any PR, it lands on its green with no read while its head is the one the harness picked (`CarryMerged`),
-    and is read as any other once a hand moves it. A pick that does not apply seats the builder on that branch,
-    from main, told the files in conflict (`CarryConflict`); a main that already holds the change lands the
-    story with nothing opened, and settles those merges (`CarryHeld`). A carry's PR says whose fix it is, from which merge into which line
-    (`CarryOf`), and its reviewer's prompt names that merge beside the story (`__AGAINST__`).
-    `CarryRead` (a repository's `Build`; none by default) lists path globs of files that must reach main as the
-    line holds them, where a pick that applies in text proves nothing (a generated file git merges at another
-    place). A fix that touches one never lands unread: the builder is seated on the pick — or on what an
-    earlier voyage left on the carry's branch — and its PR is read as any other (`HarnessTexts.CarryRead`,
-    `harness:carry-read:<sha>`). Seated for either reason, the builder is told the listed files of the fix and
-    that they are carried under the same names as on the line's branch, never re-created (`CarryListed`), with
-    what the deployment adds about them (`CarryListedNote`). The story is Merged when the carry is: until then its merge into
-    the line is no landing, whatever a seat says: a builder's "nothing to build" does not land it, and an analysis
-    that ends `done` is refused (`DoneOwesMain`). A fix main must not get wears `no-carry`, a hand's label with
-    the reason on the story: its merge into the line is then its landing, and nothing is carried. The label counts
-    whenever it is put on: a carry open by then is closed with the reason and never landed (`CarryClosed`), and a
-    story back in Ready for its carry goes to Merged with no seat (`CarryWaived`). Taken off a story already
-    Merged it brings nothing back: the story stays landed and no carry is opened. A carry a hand closes with no
-    merge is not opened again: the story takes `hand`, said once (`CarryShut`, `harness:carry-shut:<pr>`; the
-    carry's PR is on the story as `harness:carry-pr:<pr>`), and lifting `hand` asks for the carry again. A merge
-    into the line is owed until something settles it (`harness:carried:<pr>`, one line per merge): a carry merged
-    onto the default branch whose description names it, or the harness's word on the story that main takes no
-    carry of it. So a merge made while a carry was open is the next carry's, and a story reworked on its line
-    is carried again. A story merged into two lines' branches is not told apart: its merges into both are picked
-    into one carry, in the order they merged. The
-    carry is no new story: an ancestor's blocker and the WIP limit do not hold it.
-    None of it costs a repository that has no line's work: until a pass reads an open fix release on the board,
-    or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage does not read the board for its
-    story's release, a pass asks for no story's merges to find what owes main, and a walk for none into a line.
-    A fix's red is found on its line's branch: it is no red of main's and the release job mends nothing. The job files a `bug` story for it (`LineRedTitle`,
-    one per commit the suite went red at) under the release, in Analyze, and names it on the issue (`LineRed`):
-    a story of the release like any other, built on the line's branch and carried to main, and the release —
-    In-Progress, with no hold — is cut again once it is Merged. The story takes its stage before it is hung: a
-    link the board refuses fails the job, and the next one hangs the story it finds. A cut that comes back red to the
-    commit whose red already hangs from the release — the story resolved or closed by a hand, the branch where
-    it was — files no second story: said once, `hand`.
+    that milestone. A story fixed on a line wears its fix's milestone, and these rules keep it there: the walk
+    of a later version, which names it by its carry, stamps nothing over it; one that holds the carry and is
+    walked before the fix moves the story to Released and leaves it in that open milestone, named as kept.
   - **What a blocker holds**, while `Board:ReleaseLabel` is set. A blocker linked to an epic (a parent, a
     grandparent…) and not yet resolved holds the building of everything under it — a release that blocks
     counts for this once its cut started (In-Progress) or it published —; a blocker that itself hangs from
