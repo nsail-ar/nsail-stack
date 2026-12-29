@@ -4064,10 +4064,21 @@ div.mud-input-slot.mud-input-root::placeholder {
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
+/* The name covers what passes behind it as a task's does: the column's width at least and its own
+   when longer, over the row's whole height, the row's border included, which it draws again. */
 .ns-timeline-group > span {
     position: sticky;
     inset-inline-start: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    box-sizing: border-box;
+    min-inline-size: var(--ns-timeline-label);
+    margin-block-end: -1px;
     padding-inline: 6px;
+    background-color: inherit;
+    border-block-end: inherit;
 }
 
 .ns-timeline-label {
