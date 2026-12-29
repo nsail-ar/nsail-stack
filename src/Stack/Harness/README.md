@@ -515,6 +515,15 @@ the files it leaves.
     takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head), in the
     order it is read: the board (each open column's stories and those closed since its last mail, then each
     hold's: `ruling`, `blocked`, `stalled`, `hand`, `unwalkable`) and the release andon of the loop's last plan;
+    where `Board:ReleaseLabel` is set, the open milestones as that plan read them — per product, lowest
+    version first, each version with how many of its issues are closed of those and the open stories it
+    still places (a story's own milestone, else its nearest ancestor's), its date and the days to it or
+    past it, its release issue and stage, what holds that release (its hold and who can lift it, and the
+    plan's own notes about it) and the stories still open, each with its stage and its hold; a version
+    already published that places nothing open is left out; an open release issue that is no version's (a
+    preview, or one whose milestone reads as none) has one line under its product, and a milestone whose
+    title is no version one line with its count and its date — and a release issue is counted in neither
+    In-Progress nor Review;
     who owes what, the held stories grouped by who can free them (the people they are assigned to, named by
     `People`, login to name; the crew for one that waits only on open blockers; nobody); each product's newest
     release, said as out since the last mail or not, and held by its andon where one holds it; the stories each

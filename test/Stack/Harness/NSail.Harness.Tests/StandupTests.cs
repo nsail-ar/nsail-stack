@@ -3,6 +3,8 @@
 
 using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
+using System.Security.Cryptography;
+using System.Text;
 using NSail.Harness.Board;
 using NSail.Harness.GitHub;
 using NSail.Harness.Jobs;
@@ -21,8 +23,11 @@ public class StandupTests
 
     sealed class Outbox : IMailSender
     {
+        public List<OutgoingMail> Sent { get; } = [];
+
         public Task Send(OutgoingMail mail, CancellationToken ct = default)
         {
+            Sent.Add(mail);
             return Task.CompletedTask;
         }
     }
@@ -196,6 +201,344 @@ public class StandupTests
         Assert.Contains("names no one in To", nobody.Summary, StringComparison.Ordinal);
         Assert.True(unsent.Failed);
         Assert.Contains("no mail sender", unsent.Summary, StringComparison.Ordinal);
+    }
+
+    static readonly PlannerOptions Releasing = new() { ReleaseLabel = "release", Products = ReleaseIssues.Products(SampleWorkers.Options) };
+
+    // The releases as a pass over this board reads them. `dated`: by its title, when a milestone is due and
+    // how many issues wear it, open or closed.
+    static StandupPlan Planned(Fixture board, params (string Title, DateTimeOffset? Due, int Issues)[] dated)
+    {
+        var read = board.Build();
+        var snapshot = read with { Milestones = [.. read.Milestones.Select(m => dated.FirstOrDefault(x => x.Title == m.Title) is { Title: not null } d ? m with { Due = d.Due, Issues = d.Issues } : m)] };
+        return new StandupPlan(WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Releasing), snapshot.Issues, WorkerPlanner.Make(snapshot, SampleWorkers.Workers, Releasing).Notes);
+    }
+
+    static StandupMilestones Milestones(StandupPlan plan)
+    {
+        return StandupJob.MilestonesOf(plan, "release", Releasing.Products, new Dictionary<string, string>(), Link);
+    }
+
+    const string Sprint = "Sprint <12> & co";
+
+    // Three products: Admin with a release issue whose milestone is no version; Clinic with a late version
+    // whose release a hand holds; Shop with a version that waits for its stories — an epic of it holds one
+    // story of its own and one of the next version —, the next version with no issue yet, and a preview.
+    // Two milestones are no version.
+    static StandupPlan Board()
+    {
+        var board = new Fixture().Planned("shop/v1.3").Planned("shop/v1.4").Planned("clinic/v2.0").Planned(Sprint).Planned("1.0")
+            .Story(7, "Ready", "release,area:shop", title: "Release shop/v1.3").Wears(7, "shop/v1.3")
+            .Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3")
+            .Story(42, "Ready", "area:shop,ruling", title: "acme#42: fix(shop): a <price> & its tax").Wears(42, "shop/v1.3")
+            .Story(43, "Merged", "area:shop").Wears(43, "shop/v1.3")
+            .Story(44, "Ready", "area:shop", subs: 2).Wears(44, "shop/v1.3").OpenSubIssues(44, 2)
+            .Story(45, "Ready", "area:shop", parent: 44)
+            .Story(46, "Backlog", "area:shop", parent: 44).Wears(46, "shop/v1.4")
+            .Story(8, "In-Progress", "release,area:clinic,hand", title: "Release clinic/v2.0").Wears(8, "clinic/v2.0")
+            .Story(9, "Ready", "release,area:shop", title: "Shop <as it is>")
+            .Story(10, "Ready", "release,area:admin", title: "Admin, by sprint").Wears(10, Sprint)
+            .Story(50, "Ready", "area:shop").Wears(50, "1.0");
+        return Planned(board, ("shop/v1.3", Fired.AddDays(3).AddHours(-4), 12), ("shop/v1.4", null, 1), ("clinic/v2.0", Fired.AddDays(-2).AddHours(-4), 3), (Sprint, null, 9), ("1.0", Fired.AddHours(-4), 4));
+    }
+
+    [Fact]
+    public void TheOpenMilestonesAreReadPerProductWithWhatEachStillHoldsAsThePlanReadsIt()
+    {
+        var plan = Board();
+
+        var read = Milestones(plan);
+
+        Assert.Equal(["Admin", "Clinic", "Shop"], read.Products.Select(p => p.Name));
+        Assert.Empty(read.Products[0].Versions);
+        var astray = Assert.Single(read.Products[0].Loose);
+        Assert.Equal((10, false), (astray.Release.Number, astray.Preview));
+        Assert.Equal(Assert.Single(plan.Notes, n => n.StartsWith("release #10 ", StringComparison.Ordinal)), Assert.Single(astray.Held));
+        Assert.Contains("reads as no version of Admin", astray.Held[0], StringComparison.Ordinal);
+        var late = Assert.Single(read.Products[1].Versions);
+        Assert.Equal(("2.0.0", 2, 2, 8, "In-Progress"), (late.Name, late.Closed, late.Total, late.Release!.Number, late.Release.Note));
+        Assert.Equal([$"en sus manos — {StandupJob.Nobody}"], late.Held);
+        Assert.Empty(late.Missing);
+        Assert.Equal(["1.3.0", "1.4.0"], read.Products[2].Versions.Select(v => v.Name));
+        var waits = read.Products[2].Versions[0];
+        Assert.Equal((7, 11, 7, "Ready"), (waits.Closed, waits.Total, waits.Release!.Number, waits.Release.Note));
+        Assert.Equal(["release #7 (Release shop/v1.3) waits for #41, #42, #44"], waits.Held);
+        Assert.Equal([(42, "Ready · espera un ruling"), (45, "Ready"), (41, "In-Progress"), (43, "Merged")], waits.Missing.Select(s => (s.Number, s.Note)));
+        Assert.Equal(Link(45), waits.Missing[1].Link);
+        var bare = read.Products[2].Versions[1];
+        Assert.Equal((0, 1, false), (bare.Closed, bare.Total, bare.Published));
+        Assert.Null(bare.Release);
+        Assert.Equal([46], bare.Missing.Select(s => s.Number));
+        var preview = Assert.Single(read.Products[2].Loose);
+        Assert.Equal((9, true), (preview.Release.Number, preview.Preview));
+        Assert.Empty(preview.Held);
+        Assert.Equal([(Sprint, 8, 9), ("1.0", 3, 4)], read.Others.Select(o => (o.Name, o.Closed, o.Total)));
+        Assert.Equal(5, read.Count);
+    }
+
+    // The stamp of a cut already made, left open: with nothing open in it it is not said; with a story
+    // still walked it is, as published and with no issue to ask for.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOpenMilestoneOfAVersionAlreadyPublishedIsSaidOnlyWhileItHoldsAnOpenStory(bool walking)
+    {
+        var board = new Fixture().Tagged("shop/v1.2.0").Planned("shop/v1.2");
+        if (walking) board.Story(51, "QA", "area:shop").Wears(51, "shop/v1.2");
+
+        var read = Milestones(Planned(board, ("shop/v1.2", null, 6)));
+
+        if (!walking)
+        {
+            Assert.Empty(read.Products);
+            Assert.Equal(0, read.Count);
+            return;
+        }
+
+        var stamp = Assert.Single(Assert.Single(read.Products).Versions);
+        Assert.Equal(("1.2.0", 5, 6, true), (stamp.Name, stamp.Closed, stamp.Total, stamp.Published));
+        Assert.Null(stamp.Release);
+        var mail = StandupJob.Render(Facts() with { Milestones = read }, Art, "dev1", logo: false);
+        Assert.Contains("    1.2.0 · 5 de 6 · sin fecha\n      versión ya publicada\n      Falta: 1\n        #51 story 51 [QA]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains(">versión ya publicada</span>", mail.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheTextSaysEachMilestoneAfterTheAndonAndBeforeWhoOwesWhat()
+    {
+        var plan = Board();
+        var astray = Assert.Single(plan.Notes, n => n.StartsWith("release #10 ", StringComparison.Ordinal));
+
+        var mail = StandupJob.Render(Facts() with { Milestones = Milestones(plan) }, Art, "dev1", logo: false);
+
+        Assert.Contains($"""
+
+            Andon vacío: ninguna release está frenada.
+
+            Milestones: 5
+              Admin
+                release #10 Admin, by sprint [Ready] · frenada: {astray}
+              Clinic
+                2.0.0 · 2 de 2 · 02/12, atrasado 2 días
+                  release #8 [In-Progress] · frenada: en sus manos — Sin dueño
+              Shop
+                1.3.0 · 7 de 11 · 07/12, faltan 3 días
+                  release #7 [Ready] · frenada: release #7 (Release shop/v1.3) waits for #41, #42, #44
+                  Falta: 4
+                    #42 a <price> & its tax [Ready · espera un ruling]
+                    #45 story 45 [Ready]
+                    #41 story 41 [In-Progress]
+                    #43 story 43 [Merged]
+                1.4.0 · 0 de 1 · sin fecha
+                  sin issue de release
+                  Falta: 1
+                    #46 story 46 [Backlog]
+                preview #9 Shop <as it is> [Ready] · nada la frena
+              Otros
+                Sprint <12> & co · 8 de 9 · sin fecha
+                1.0 · 3 de 4 · 04/12, hoy
+
+            Quién debe qué: 2
+
+            """.ReplaceLineEndings("\n"), mail.Text, StringComparison.Ordinal);
+        Assert.Equal("Standup 2026-12-04: 9 Closed, 5 In-Progress/Review, 2 retenidas, 1 versiones", mail.Subject);
+    }
+
+    [Fact]
+    public void TheHtmlLinksEachReleaseAndStoryOfAMilestoneAndEscapesEveryName()
+    {
+        var plan = Board();
+
+        var html = StandupJob.Render(Facts() with { Milestones = Milestones(plan) }, Art, "dev1", logo: false).Html;
+
+        var section = html[html.IndexOf(">Milestones <", StringComparison.Ordinal)..html.IndexOf(">Quién debe qué <", StringComparison.Ordinal)];
+        Assert.True(html.IndexOf("Andon vacío", StringComparison.Ordinal) < html.IndexOf(">Milestones <", StringComparison.Ordinal));
+        Assert.Contains("· 5</span>", section, StringComparison.Ordinal);
+        Assert.Contains(">Admin</div>", section, StringComparison.Ordinal);
+        Assert.Contains(">1.3.0</b> <span style=\"color:#5c6470\">· 7 de 11</span>", section, StringComparison.Ordinal);
+        Assert.Contains("width:63%", section, StringComparison.Ordinal);
+        Assert.Contains(">07/12, faltan 3 días</span>", section, StringComparison.Ordinal);
+        Assert.Contains("color:#d64545;font-size:11px;margin-left:6px;white-space:nowrap\">02/12, atrasado 2 días</span>", section, StringComparison.Ordinal);
+        Assert.Contains("color:#c27c0e;font-size:11px;margin-left:6px;white-space:nowrap\">04/12, hoy</span>", section, StringComparison.Ordinal);
+        Assert.Contains("release <a href=\"https://board.example/7\"", section, StringComparison.Ordinal);
+        Assert.Contains("· frenada: release #7 (Release shop/v1.3) waits for #41, #42, #44</span>", section, StringComparison.Ordinal);
+        Assert.Contains("· frenada: en sus manos — Sin dueño</span>", section, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"https://board.example/42\"", section, StringComparison.Ordinal);
+        Assert.Contains("a &lt;price&gt; &amp; its tax", section, StringComparison.Ordinal);
+        Assert.Contains(">Ready · espera un ruling</span>", section, StringComparison.Ordinal);
+        Assert.Contains(">sin issue de release</span>", section, StringComparison.Ordinal);
+        Assert.Contains("preview <a href=\"https://board.example/9\"", section, StringComparison.Ordinal);
+        Assert.Contains("Shop &lt;as it is&gt;", section, StringComparison.Ordinal);
+        Assert.Contains("· nada la frena</span>", section, StringComparison.Ordinal);
+        Assert.Contains("its milestone `Sprint &lt;12&gt; &amp; co` reads as no version of Admin", section, StringComparison.Ordinal);
+        Assert.Contains(">Otros</div>", section, StringComparison.Ordinal);
+        Assert.Contains("Sprint &lt;12&gt; &amp; co <span", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("<12>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<price>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<as it is>", html, StringComparison.Ordinal);
+    }
+
+    // A version names the first stories it still holds and counts the rest, as every list of the mail.
+    [Fact]
+    public void AVersionNamesEightOfTheStoriesItStillHoldsAndCountsTheRest()
+    {
+        var board = new Fixture().Story(7, "Backlog", "release,area:shop").Wears(7, "shop/v1.3");
+        foreach (var n in Enumerable.Range(60, 10)) board.Story(n, "Ready", "area:shop").Wears(n, "shop/v1.3");
+
+        var mail = StandupJob.Render(Facts() with { Milestones = Milestones(Planned(board, ("shop/v1.3", null, 11))) }, Art, "dev1", logo: false);
+
+        Assert.Contains("    1.3.0 · 0 de 10 · sin fecha\n      release #7 [Backlog] · nada la frena\n      Falta: 10\n        #60 story 60 [Ready]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("        #67 story 67 [Ready]\n        … y 2 más\n\nQuién debe qué", mail.Text, StringComparison.Ordinal);
+        var section = mail.Html[mail.Html.IndexOf(">Milestones <", StringComparison.Ordinal)..mail.Html.IndexOf(">Quién debe qué <", StringComparison.Ordinal)];
+        Assert.Contains("https://board.example/67", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("https://board.example/68", section, StringComparison.Ordinal);
+        Assert.Contains("… y 2 más", section, StringComparison.Ordinal);
+    }
+
+    // The day a milestone is due and today are both read in the mail's zone: half an hour to midnight in
+    // Buenos Aires is already the next day in UTC.
+    [Theory]
+    [InlineData("2026-12-29T02:30:00Z", "America/Argentina/Buenos_Aires", "31/12, faltan 3 días", 3)]
+    [InlineData("2026-12-29T02:30:00Z", "UTC", "31/12, faltan 2 días", 2)]
+    [InlineData("2026-12-30T02:59:00Z", "America/Argentina/Buenos_Aires", "31/12, faltan 2 días", 2)]
+    [InlineData("2026-12-30T03:00:00Z", "America/Argentina/Buenos_Aires", "31/12, falta 1 día", 1)]
+    [InlineData("2026-12-31T03:00:00Z", "America/Argentina/Buenos_Aires", "31/12, hoy", 0)]
+    [InlineData("2027-01-01T02:59:00Z", "America/Argentina/Buenos_Aires", "31/12, hoy", 0)]
+    [InlineData("2027-01-01T03:00:00Z", "America/Argentina/Buenos_Aires", "31/12, atrasado 1 día", -1)]
+    [InlineData("2027-01-03T12:00:00Z", "America/Argentina/Buenos_Aires", "31/12, atrasado 3 días", -3)]
+    public void TheDaysToAMilestonesDateAreCountedInTheMailsZone(string now, string zone, string said, int days)
+    {
+        var due = new DateTimeOffset(2026, 12, 31, 8, 0, 0, TimeSpan.Zero);
+
+        var read = StandupJob.Due(due, DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture), TimeZoneInfo.FindSystemTimeZoneById(zone));
+
+        Assert.Equal((said, (int?)days), (read.Said, read.Days));
+        Assert.Equal(("sin fecha", (int?)null), StandupJob.Due(null, due, Art));
+    }
+
+    // The mail of a repository where no issue is a release: this text, and this HTML by its SHA-256.
+    const string Plain = """
+        Desde 03/12 09:00 hasta 04/12 09:00 (America/Argentina/Buenos_Aires).
+
+        Board: Backlog 20 · Analyze 0 · Ready 10 · In-Progress 3 · Review 2 · Merged 5 · Released 4 · QA 1 · Closed 9
+        Retenidas: ruling 1 · blocked 0 · stalled 0 · hand 0 · unwalkable 1 · versiones 1
+
+        Andon: Shop frenada por #77, the fix of #77: its PR, then its merge
+
+        Quién debe qué: 2
+
+          Ana: 1
+          #13 story 13 [espera un ruling]
+
+          Sin dueño: 1
+          #14 story 14 [QA no puede probarla]
+
+        Versiones
+          api/2.0.1  (01/12 09:00)  no salió
+          web/1.4.0  (04/12 07:00)  salió
+          shop/3.1.0  (02/12 09:00)  no salió: frenada por #77
+
+        Qué salió nuevo: 1 versiones
+
+          web/1.4.0: 2
+          #21 the cart keeps its items
+          #22 a price rounds once
+
+        Qué sigue (p1 primero): 10
+          #15 Cash close [p1]
+          #100 story 100
+          #101 story 101
+          #102 story 102
+          #103 story 103
+          #104 story 104
+          #105 story 105
+          #106 story 106
+          … y 2 más
+
+        — el Harness, desde dev1
+        """;
+
+    [Fact]
+    public void WithNoReleaseLabelTheMailIsByteForByteTheOneWithNoMilestones()
+    {
+        var mail = StandupJob.Render(Facts([new Andon("Shop", 77, Fired, "the fix of #77: its PR, then its merge")]), Art, "dev1", logo: true);
+
+        Assert.Equal(Plain.ReplaceLineEndings("\n") + "\n", mail.Text);
+        Assert.Equal("16202a38f3a7e08f0fb44bef467d490bc5d103b6c6b431a721300a4e996eaa05", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(mail.Html.ReplaceLineEndings("\n")))));
+    }
+
+    // Through the job: with a release label the mail carries the milestones of the loop's last plan and
+    // counts no release issue among the stories being built; with none it reads no plan and says none.
+    [Theory]
+    [InlineData("release")]
+    [InlineData(null)]
+    public async Task TheJobMailsTheMilestonesOfTheLastPlanOnlyWhereAnIssueIsARelease(string? label)
+    {
+        var o = new HarnessOptions
+        {
+            Machine = "box",
+            Repositories = [new RepositoryOptions { Name = "acme/app" }],
+            Board = { ReleaseLabel = label },
+            Products = SampleWorkers.Options.Products,
+            Workers = { ["standup"] = new WorkerOptions { Type = "Standup", To = ["a@example.com"] } },
+        };
+        var board = new MemoryBoard();
+        board.Add(7, "Release shop/v1.3", stage: Stages.InProgress, labels: ["release", "area:shop"]).Milestone = board.Plan("shop/v1.3").Number;
+        board.Add(41, "a story", stage: Stages.InProgress, labels: ["area:shop"]).Milestone = 1;
+        var marked = new List<string>();
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_Name"] = _ => "acme/app",
+            ["get_DefaultBranch"] = _ => "main",
+            ["Statuses"] = _ => Task.FromResult<IReadOnlyList<StatusMark>>([]),
+            ["Releases"] = _ => Task.FromResult<IReadOnlyList<Release>>([]),
+            ["Head"] = _ => Task.FromResult("abc"),
+            ["SetStatus"] = a =>
+            {
+                marked.Add((string)a[1]!);
+                return Task.CompletedTask;
+            },
+        });
+        var outbox = new Outbox();
+        var ctx = new JobContext(board, new RepositorySet([(repo, o.Repositories[0])]), new Dictionary<string, Lanes.Workspace>(), new NoAgent(), o, [],
+            NullLoggerFactory.Instance, new BuildLeases(1)) { Mail = outbox };
+        var asked = 0;
+        var plan = Planned(new Fixture().Story(7, "In-Progress", "release,area:shop", title: "Release shop/v1.3").Wears(7, "shop/v1.3").Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3"),
+            ("shop/v1.3", null, 5));
+        var log = Path.GetTempFileName();
+
+        JobOutcome outcome;
+        try
+        {
+            outcome = await new StandupJob(new WorkItem(WorkKind.Standup, null, null, "standup", "due", Worker: "standup"), ctx, () => [], () =>
+            {
+                asked++;
+                return plan;
+            }).Run(0, log, CancellationToken.None);
+        }
+        finally
+        {
+            File.Delete(log);
+        }
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        var mail = Assert.Single(outbox.Sent);
+        Assert.Equal([Context], marked);
+        if (label is null)
+        {
+            Assert.Equal(0, asked);
+            Assert.Contains(" · In-Progress 2 · ", mail.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Milestones", mail.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Milestones", mail.Html, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.Equal(1, asked);
+        Assert.Contains(" · In-Progress 1 · ", mail.Text, StringComparison.Ordinal);
+        Assert.Contains(", 1 In-Progress/Review, ", mail.Subject, StringComparison.Ordinal);
+        Assert.Contains("\nMilestones: 1\n  Shop\n    1.3.0 · 3 de 4 · sin fecha\n      release #7 [In-Progress] · ", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("      Falta: 1\n        #41 story 41 [In-Progress]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains(">Milestones <", mail.Html, StringComparison.Ordinal);
     }
 
     static async Task<JobOutcome> Run(WorkerOptions worker, IMailSender? mail)
