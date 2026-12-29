@@ -12,6 +12,7 @@ namespace NSail.Harness.Jobs;
 // Which build each product's test tenant runs, read once per pass for every walk the plan holds, and
 // which of those walks wait for a build: a walk is started only on a build that holds its story on every
 // product it names (QaJob.Behind), and not again on the builds a walker already found it not live on.
+// A story of a release that has a ring is read at the ring (ReleaseRing), a tenant like any other here.
 // A pass reads the tenants side by side, each within TenantBuild's own limit; one that does not answer
 // holds its product's walks alone.
 public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHandler? tenants = null)
@@ -21,6 +22,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
 
     readonly Dictionary<int, (DateTimeOffset? Touched, DateTimeOffset? Cut, string? Merge, IReadOnlyList<string> Lines)> _landings = [];
     readonly Dictionary<string, (DateTimeOffset At, IReadOnlyDictionary<string, string> Values)> _variables = [];
+    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseRing? Ring)> _rings = [];
     Answers _answers = new("");
 
     // What git answered of the products' tags. A tag holds what it holds for good, so an answer stands until
@@ -28,7 +30,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
     sealed record Answers(string Tags)
     {
         public Dictionary<(string Merge, string Tag), string> Live { get; } = [];
-        public Dictionary<(string Merge, string Prefix), string?> First { get; } = [];
+        public Dictionary<(string Merge, string Prefix, bool Ring), string?> First { get; } = [];
     }
 
     // How many answers were read from git's history rather than remembered.
@@ -42,8 +44,9 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
     }
 
     // The stories the plan would walk, each with the Test worker that walks it, and the newest cut's time;
-    // releases are the code host's newest published ones, read by the pass.
-    public async Task<Read> Of(IReadOnlyList<(Issue Story, string Worker)> walks, IReadOnlyList<Release> releases, DateTimeOffset? lastCut, DateTimeOffset now, CancellationToken ct)
+    // releases are the code host's newest published ones, read by the pass, and issues the board's release
+    // issues as it read them, where some product's releases have rings.
+    public async Task<Read> Of(IReadOnlyList<(Issue Story, string Worker)> walks, IReadOnlyList<Release> releases, DateTimeOffset? lastCut, DateTimeOffset now, CancellationToken ct, ReleaseIssues? issues = null)
     {
         if (walks.Count == 0 || ctx.Options.Products.Count == 0) return Read.None;
         var stories = walks.Select(w => w.Story).ToList();
@@ -60,32 +63,44 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         {
             return new Read(stories.Select(s => s.Number).ToHashSet(), new HashSet<int>(), [$"{stories.Count} walk(s) wait: the mirror's tags could not be read ({e.Message})"], []);
         }
+        // Every product at its tenant, then each ring some story is walked on.
+        var targets = products.Select(p => new WalkTarget(p, null)).ToList();
+        var ringed = new Dictionary<(int Story, ProductOptions Product), WalkTarget>();
+        foreach (var story in stories)
+        {
+            foreach (var p in products)
+            {
+                if (issues is null || ReleaseRing.WalkedOn(issues, story, p, ctx.Options) is not { } release || await RingOf(release, ct) is not { } ring) continue;
+                if (targets.FirstOrDefault(t => t.Product == p && t.Ring == ring) is not { } there) targets.Add(there = new WalkTarget(p, ring));
+                ringed[(story.Number, p)] = there;
+            }
+        }
         // A product is asked with the sign-in of a worker that walks it: another's may not carry it.
         var envs = new List<IReadOnlyDictionary<string, string>>();
-        foreach (var p in products) envs.Add(await Variables(walks.FirstOrDefault(w => Names(w.Story, p), walks[0]).Worker, now, ct));
-        var reads = await Task.WhenAll(products.Select((p, i) => Tag(dir, p, envs[i], tenants, ct)));
-        var runs = products.Select((p, i) => (Product: p, reads[i].Tag, reads[i].Why)).ToList();
-        var builds = Builds(ctx.Options, p => runs.First(r => r.Product == p).Tag);
+        foreach (var t in targets) envs.Add(await Variables(walks.OrderByDescending(w => !Names(w.Story, t.Product) ? 0 : TargetOf(w.Story, t.Product) == t ? 2 : 1).First().Worker, now, ct));
+        var reads = await Task.WhenAll(targets.Select((t, i) => Tag(dir, t, envs[i], tenants, ct)));
+        var runs = targets.Select((t, i) => (Target: t, reads[i].Tag, reads[i].Why)).ToList();
 
         var held = new HashSet<int>();
         var said = new HashSet<int>();
         var notes = new List<string>();
-        var waiting = products.ToDictionary(p => p, _ => new List<string?>());
+        var waiting = targets.ToDictionary(t => t, _ => new List<string?>());
         foreach (var story in stories)
         {
             if (QaJob.ProductOf(story.Labels, ctx.Options.Products) is null) continue;
             var (merge, lines) = await MergeOf(story, lastCut, ct);
             var answers = new List<(ProductOptions Product, string Answer)>();
-            foreach (var r in runs.Where(r => Names(story, r.Product)))
+            foreach (var p in products.Where(p => Names(story, p)))
             {
-                answers.Add((r.Product, await Live(dir, merge, r.Tag, lines)));
+                answers.Add((p, await Live(dir, merge, RunBy(TargetOf(story, p)), lines)));
             }
+            var builds = Builds(ctx.Options, p => RunBy(TargetOf(story, p)));
             var lacking = answers.Where(a => QaJob.Behind([a], a.Product, story.Labels) is not null).Select(a => a.Product).ToList();
             if (lacking.Count > 0)
             {
                 held.Add(story.Number);
-                if (lacking.Any(p => runs.First(r => r.Product == p).Tag is not null)) said.Add(story.Number);
-                foreach (var p in lacking) waiting[p].Add(merge is null ? null : await First(dir, merge, p.Live.Tag));
+                if (lacking.Any(p => RunBy(TargetOf(story, p)) is not null)) said.Add(story.Number);
+                foreach (var t in lacking.Select(p => TargetOf(story, p))) waiting[t].Add(merge is null ? null : await First(dir, merge, t.Product.Live.Tag, t.Ring is not null));
             }
             else if (QaJob.StoodNotLive(history.Jobs(), story.Number, builds))
             {
@@ -96,18 +111,37 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         }
 
         var awaited = new List<AwaitedBuild>();
-        foreach (var (p, needs) in waiting.Where(w => w.Value.Count > 0))
+        foreach (var (t, needs) in waiting.Where(w => w.Value.Count > 0))
         {
-            var run = runs.First(r => r.Product == p);
+            var run = runs.First(r => r.Target == t);
             var known = needs.OfType<string>().Distinct().ToList();
             var newest = known.Count == 0 ? null : (await Sorted(dir, known))[^1];
             var published = (await Task.WhenAll(known.Select(t => Published(dir, t, releases)))).OfType<DateTimeOffset>().ToList();
-            var item = new AwaitedBuild(p.Name, Host(p.Tenant), run.Tag, run.Tag is null ? run.Why ?? "it answered none" : null, newest,
+            var item = new AwaitedBuild(t.Product.Name, Host(t.At.Tenant), run.Tag, run.Tag is null ? run.Why ?? "it answered none" : null, newest,
                 published.Count == 0 ? null : published.Min(), needs.Count, needs.Count(n => n is null));
             awaited.Add(item);
             notes.Add(Line(item, now));
         }
         return new Read(held, said, notes, awaited);
+
+        WalkTarget TargetOf(Issue story, ProductOptions p)
+        {
+            return ringed.GetValueOrDefault((story.Number, p)) ?? targets.First(t => t.Product == p && t.Ring is null);
+        }
+
+        string? RunBy(WalkTarget target)
+        {
+            return runs.First(r => r.Target == target).Tag;
+        }
+    }
+
+    // The ring a release issue names, asked again only once something touched the issue.
+    async Task<ReleaseRing?> RingOf(Issue release, CancellationToken ct)
+    {
+        if (release.TouchedAt is not null && _rings.TryGetValue(release.Number, out var known) && known.Touched == release.TouchedAt) return known.Ring;
+        var ring = await ReleaseRing.Read(ctx, release.Number, ct);
+        _rings[release.Number] = (release.TouchedAt, ring);
+        return ring;
     }
 
     // The builds the products' tenants run, as a walk's outcome records them and a pass compares them.
@@ -121,7 +155,13 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
 
     bool Names(Issue story, ProductOptions p)
     {
-        return p == QaJob.ProductOf(story.Labels, ctx.Options.Products) || p.Labels.Any(story.Labels.Contains);
+        return Names(story.Labels, p, ctx.Options);
+    }
+
+    // Whether a story's walk is made on the product: the one the board names, or another it wears the label of.
+    internal static bool Names(IReadOnlySet<string> labels, ProductOptions p, HarnessOptions options)
+    {
+        return p == QaJob.ProductOf(labels, options.Products) || p.Labels.Any(labels.Contains);
     }
 
     // The answers of the pass before stand while the products' tags are the same.
@@ -151,11 +191,11 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         return answer;
     }
 
-    async Task<string?> First(string dir, string merge, string prefix)
+    async Task<string?> First(string dir, string merge, string prefix, bool ring)
     {
-        if (_answers.First.TryGetValue((merge, prefix), out var known)) return known;
+        if (_answers.First.TryGetValue((merge, prefix, ring), out var known)) return known;
         HistoryReads++;
-        return _answers.First[(merge, prefix)] = await FirstHolding(dir, merge, prefix);
+        return _answers.First[(merge, prefix, ring)] = await FirstHolding(dir, merge, prefix, ring);
     }
 
     // A product's line: how many walks wait, the tenant, what it runs and what they need; since when, past a day.
@@ -196,13 +236,16 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
     }
 
     // The tag naming the build a tenant runs: the one its header names (what it serves), else, a
-    // product declared tag-only, the newest of its prefix; with none, why the tenant said none.
-    internal static async Task<(string? Tag, string? Why)> Tag(string dir, ProductOptions p, IReadOnlyDictionary<string, string> env, HttpMessageHandler? handler, CancellationToken ct)
+    // product declared tag-only, the newest of its prefix, or the build its ring was given; with none, why the
+    // tenant said none.
+    internal static async Task<(string? Tag, string? Why)> Tag(string dir, WalkTarget target, IReadOnlyDictionary<string, string> env, HttpMessageHandler? handler, CancellationToken ct)
     {
+        var p = target.At;
         if (p.Live.TagOnly)
         {
+            if (target.Ring is { } ring) return (ring.Tag, null);
             var tags = await Shell.Run("git", ["tag", "-l", $"{p.Live.Tag}*", "--sort=-v:refname"], dir, ct: ct);
-            return (tags.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(), null);
+            return (Versions(tags.Output).FirstOrDefault(), null);
         }
         var (build, why) = await TenantBuild.Read(p, env, handler, ct);
         return build is null ? (null, why) : QaJob.BuildRef(build, p.Live.Tag) is { } tag ? (tag, null) : (null, $"it serves a local build ({build})");
@@ -236,8 +279,9 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
     }
 
     // The product's first release that holds the merge, by version: one whose history holds it, or a
-    // release branch's cut that carries a cherry-pick naming it. Null: none yet.
-    internal static async Task<string?> FirstHolding(string dir, string merge, string prefix)
+    // release branch's cut that carries a cherry-pick naming it. Null: none yet. `ring`: a pre-release counts too,
+    // since a release's ring takes its builds.
+    internal static async Task<string?> FirstHolding(string dir, string merge, string prefix, bool ring = false)
     {
         var found = new List<string>();
         var picks = await Shell.Run("git", ["log", "--all", "--format=%H", "-F", $"--grep=cherry picked from commit {merge}"], dir, stdoutOnly: true);
@@ -245,9 +289,15 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         foreach (var commit in commits.Prepend(merge))
         {
             var tags = await Shell.Run("git", ["tag", "-l", $"{prefix}*", "--contains", commit, "--sort=v:refname"], dir, stdoutOnly: true);
-            if (tags.ExitCode == 0 && tags.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() is { } first) found.Add(first);
+            if (tags.ExitCode == 0 && Versions(tags.Output, ring).FirstOrDefault() is { } first) found.Add(first);
         }
         return found.Count == 0 ? null : (await Sorted(dir, found))[0];
+    }
+
+    // The tags git listed that name a version: a pre-release's is none a test tenant takes.
+    static IEnumerable<string> Versions(string listed, bool preReleases = false)
+    {
+        return listed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(t => preReleases || !ReleaseVersion.PreRelease(t));
     }
 
     // Tags by version, oldest first.

@@ -23,8 +23,8 @@ public static partial class ReleaseVersion
         return $"{prefix}v{version}";
     }
 
-    // Whether the tag names a pre-release, `vX.Y.Z-suffix`: a build published beside the versions, which is no
-    // release of its product — not its last one, not a line's newest, and nothing is walked for it.
+    // Whether the tag names a pre-release, `vX.Y.Z-suffix` (an image's, with no `v`): a build published beside the
+    // versions, which is no release of its product — not its last one, not a line's newest, and nothing is walked for it.
     public static bool PreRelease(string tag)
     {
         return Suffixed().IsMatch(tag);
@@ -148,6 +148,6 @@ public static partial class ReleaseVersion
 
     [GeneratedRegex(@"^([0-9]+)\.([0-9]+)\.([0-9]+)$")] private static partial Regex Numbers();
     [GeneratedRegex(@"^[0-9]+\.[0-9]+$")] private static partial Regex Short();
-    [GeneratedRegex(@"(^|/)v[0-9]+\.[0-9]+\.[0-9]+-")] private static partial Regex Suffixed();
+    [GeneratedRegex(@"(^|/)v?[0-9]+\.[0-9]+\.[0-9]+-")] private static partial Regex Suffixed();
     [GeneratedRegex(@"^feat(\(|!|:)")] private static partial Regex Feature();
 }

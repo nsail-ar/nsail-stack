@@ -88,6 +88,7 @@ public static class HarnessServices
                 Configured = key => configuration[key],
                 Pressure = sp.GetRequiredService<IPressure>(),
                 Locks = sp.GetRequiredService<IStoryLock>(),
+                Rings = sp.GetRequiredService<Rings.IRings>(),
                 Doors = sp.GetRequiredService<ReadDoors>(),
             };
         });
@@ -102,6 +103,8 @@ public static class HarnessServices
         services.AddSingleton<HarnessLoop>();
         services.AddHostedService(sp => sp.GetRequiredService<HarnessLoop>());
         services.AddHttpClient(nameof(OpsReporter));
+        services.AddHttpClient(nameof(Rings.OpsRings));
+        services.TryAddSingleton<Rings.IRings>(sp => new Rings.OpsRings(sp.GetRequiredService<HarnessOptions>().Ops, sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<Rings.OpsRings>>()));
         // The read door an Analyze seat asks through (ReadHandler): the harness's credentials, never the seat's.
         services.AddSingleton<ReadDoors>();
         services.AddHttpContextAccessor();

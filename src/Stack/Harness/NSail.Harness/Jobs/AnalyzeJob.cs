@@ -836,7 +836,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
 
     async Task<IEnumerable<string>> KnownLabels(CancellationToken ct)
     {
-        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || Elsewhere.Any(r => r.Label == l) || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal)
+        return (await ctx.Board.KnownLabels(ct)).Where(l => l == Labels.NoWalk || (l == Labels.WalkOnTest && ctx.Options.HasRings) || Elsewhere.Any(r => r.Label == l) || l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) || l.StartsWith(ctx.Agent.Driver + ":", StringComparison.Ordinal)
             || ctx.Options.AnalysisLabelPrefixes.Any(p => p.Length > 0 && l.StartsWith(p, StringComparison.Ordinal)));
     }
 }

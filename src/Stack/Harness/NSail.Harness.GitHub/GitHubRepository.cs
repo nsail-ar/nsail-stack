@@ -22,7 +22,7 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         """;
 
     const string TagsQuery = """
-        query($o:String!,$n:String!,$q:String!){repository(owner:$o,name:$n){refs(refPrefix:"refs/tags/",query:$q,first:20,orderBy:{field:TAG_COMMIT_DATE,direction:DESC}){nodes{name}}}}
+        query($o:String!,$n:String!,$q:String!){repository(owner:$o,name:$n){refs(refPrefix:"refs/tags/",query:$q,first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC}){nodes{name}}}}
         """;
 
     const string MergedQuery = """

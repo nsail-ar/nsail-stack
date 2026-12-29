@@ -3,6 +3,7 @@
 
 using System.Net;
 using NSail.Harness.Agents;
+using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
@@ -31,9 +32,11 @@ public class QaLiveTests : IDisposable
     sealed class Tenant(string serves, bool redirects = false) : HttpMessageHandler
     {
         public List<string> SignIns { get; } = [];
+        public HashSet<string> Hosts { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            Hosts.Add(request.RequestUri!.Host);
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/sign-in")
             {
                 var body = await request.Content!.ReadAsStringAsync(ct);
@@ -138,7 +141,7 @@ public class QaLiveTests : IDisposable
 
     string? _onLine;
 
-    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false, bool onLine = false)
+    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false, bool onLine = false, Action<HarnessOptions, MemoryBoard>? arrange = null)
     {
         var merge = await Released(carried, onLine);
         var board = new MemoryBoard();
@@ -148,10 +151,11 @@ public class QaLiveTests : IDisposable
             WorkRoot = Path.Combine(_root, "work"),
             Repositories = [new RepositoryOptions { Name = "acme/app" }],
             Variables = { ["QA_USER"] = "ana", ["QA_PASSWORD_SHOP"] = "p\"w" },
-            Seats = { ["qa"] = new AgentOptions { Signature = "— QA", Model = "m", Prompt = "walk __STORY__\n__LIVE__" } },
+            Seats = { ["qa"] = new AgentOptions { Signature = "— QA", Model = "m", Prompt = "walk __STORY__\n__LIVE__\n__TENANTS__" } },
             Workers = { ["test"] = new WorkerOptions { Type = "Test", Seat = "qa" } },
             Products = { ["shop"] = shop ?? Shop() },
         };
+        arrange?.Invoke(options, board);
         var repo = new DevJobRunTests.FileRepository(Remote) { Landed = new Merge(merge, DateTimeOffset.UtcNow.AddHours(-1)) };
         if (_onLine is { } fixedThere) repo.Merged.Add(new PrRef(4, "nsail#1: the story", "story/nsail-1", DateTimeOffset.UtcNow.AddHours(-2), "acme/app", fixedThere, "release/shop/1.0"));
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "QA", "qa@example.com");
@@ -191,6 +195,36 @@ public class QaLiveTests : IDisposable
         Assert.Contains("Shop test runs shop/v1.1.0: this story is in it: yes", walker.Prompt);
         Assert.Equal(Stages.Qa, board.Cards[1].Stage);
         Assert.Contains("{\"identity\":\"ana\",\"credential\":\"p\\u0022w\"}", tenant.SignIns);
+    }
+
+    // A story of a release that has a ring is walked at the ring, by the job as by the pass: the walker is given
+    // that address and no other of the product. One a clone cannot prove goes to the test tenant.
+    [Theory]
+    [InlineData(null, "ring.shop.test")]
+    [InlineData(Labels.WalkOnTest, "shop.test")]
+    public async Task AStoryOfAReleaseWithARingIsWalkedThereUnlessItIsTheTestTenants(string? label, string host)
+    {
+        var tenant = new Tenant("1.1.0");
+        var shop = Shop();
+        shop.Ring = new RingOptions();
+
+        var (outcome, _, walker, log) = await Walk(tenant, shop, arrange: (options, board) =>
+        {
+            options.Board.ReleaseLabel = "release";
+            options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths" };
+            var version = board.Plan("shop/v1.1.0").Number;
+            board.Cards[1].Milestone = version;
+            if (label is not null) board.Cards[1].Labels.Add(label);
+            var release = board.Add(9, "Shop 1.1", stage: Stages.InProgress, labels: ["release", "area:shop"]);
+            release.Milestone = version;
+            release.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its ring.\n{Markers.ReleaseRing("https://ring.shop.test", "shop/v1.1.0-rc.1")}", "harness"));
+        });
+
+        Assert.Equal("Ok", outcome.Event);
+        Assert.Equal([host], tenant.Hosts);
+        Assert.Contains($"Shop: https://{host} — user `ana`", walker.Prompt);
+        Assert.Equal(label is null, log.Contains("Shop is walked on the ring of release app#9, https://ring.shop.test", StringComparison.Ordinal));
+        Assert.Contains(label is null ? "Shop's release under test runs shop/v1.1.0 at https://ring.shop.test: this story is in it: yes" : "Shop test runs shop/v1.1.0: this story is in it: yes", walker.Prompt);
     }
 
     // nsail#4749: a cut from a release branch carries the story as a cherry-pick naming main's merge, never the merge itself.

@@ -15,6 +15,42 @@ public sealed class ProductOptions
     public string? UserVariable { get; set; }
     public string? PasswordVariable { get; set; }
     public LiveOptions Live { get; set; } = new();
+
+    // How a release of the product is walked before its test tenant takes it; none, and it is walked there.
+    public RingOptions? Ring { get; set; }
+
+    // The product at another address, a clone of its tenant: every address of it moves there, each with its
+    // own path, and the sign-in is the same.
+    internal ProductOptions At(string url)
+    {
+        var there = (ProductOptions)MemberwiseClone();
+        there.Tenant = Moved(Tenant, url);
+        there.Live = new LiveOptions
+        {
+            Tag = Live.Tag, Header = Live.Header, TagOnly = Live.TagOnly,
+            Url = Live.Url is null ? null : Moved(Live.Url, url),
+            SignIn = Live.SignIn is { } signIn ? new LiveSignInOptions { Url = Moved(signIn.Url, url), Body = signIn.Body } : null,
+        };
+        return there;
+    }
+
+    static string Moved(string address, string to)
+    {
+        var path = Uri.TryCreate(address, UriKind.Absolute, out var from) ? from.PathAndQuery : "/";
+        return path == "/" ? to.TrimEnd('/') : $"{new Uri(to).GetLeftPart(UriPartial.Authority)}{path}";
+    }
+}
+
+// Own: a release is walked on a ring of its own, a clone of the product's test environment.
+// None: a release is built for its walk the same, and walked on the test tenant.
+public enum RingMode { Own, None }
+
+public sealed class RingOptions
+{
+    public RingMode Mode { get; set; }
+
+    // The one address every release's ring of the product answers at, where a hand keeps it; none, and each has its own.
+    public string? Url { get; set; }
 }
 
 // The build a tenant runs, as a tag of the repository: the tag `{Tag}{value}` of the response header

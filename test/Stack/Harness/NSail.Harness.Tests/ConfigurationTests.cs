@@ -97,6 +97,58 @@ public class ConfigurationTests
         Valid(new LiveOptions { Tag = "shop/v", TagOnly = true }).Validate();
     }
 
+    static HarnessOptions Ringed(RingOptions ring)
+    {
+        var o = Valid(new LiveOptions { Tag = "shop/v", Header = "X-App-Version" });
+        o.Board.ReleaseLabel = "release";
+        o.Products["shop"].Ring = ring;
+        o.Ops.Rings = new RingDoorOptions { Url = "https://rings.ops.test", TokenFile = "/run/rings" };
+        return o;
+    }
+
+    [Fact]
+    public void AProductsRingIsUnsetOwnOrNone()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Products:shop:Name"] = "Shop",
+            ["Products:web:Ring:Mode"] = "Own",
+            ["Products:web:Ring:Url"] = "https://ring.web.test",
+            ["Products:ops:Ring:Mode"] = "None",
+        };
+        var o = new HarnessOptions();
+        new ConfigurationBuilder().AddInMemoryCollection(settings).Build().Bind(o);
+
+        Assert.Null(o.Products["shop"].Ring);
+        Assert.Equal((RingMode.Own, "https://ring.web.test"), (o.Products["web"].Ring!.Mode, o.Products["web"].Ring!.Url));
+        Assert.Equal(RingMode.None, o.Products["ops"].Ring!.Mode);
+        Ringed(new RingOptions()).Validate();
+        Ringed(new RingOptions { Url = "https://ring.shop.test" }).Validate();
+        Ringed(new RingOptions { Mode = RingMode.None }).Validate();
+    }
+
+    [Fact]
+    public void ARingNothingCouldUseFailsTheStartNamingItsProduct()
+    {
+        var unlabelled = Ringed(new RingOptions());
+        unlabelled.Board.ReleaseLabel = null;
+        var unasked = Ringed(new RingOptions());
+        unasked.Ops.Rings = new RingDoorOptions();
+
+        foreach (var (o, why) in new[]
+        {
+            (unlabelled, "ReleaseLabel"),
+            (unasked, "neither Harness:Ops:Rings nor Harness:Ops names a Url"),
+            (Ringed(new RingOptions { Mode = RingMode.None, Url = "https://ring.shop.test" }), "Ring.Mode is None"),
+            (Ringed(new RingOptions { Url = "ring.shop.test" }), "no http address"),
+        })
+        {
+            var said = Assert.Throws<InvalidOperationException>(o.Validate).Message;
+            Assert.Contains("Shop", said);
+            Assert.Contains(why, said);
+        }
+    }
+
     static HarnessOptions Valid(LiveOptions live)
     {
         return new HarnessOptions

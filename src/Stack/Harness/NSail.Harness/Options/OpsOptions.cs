@@ -23,9 +23,34 @@ public sealed class OpsOptions
     // of its ECDSA P-256 key. An answer not signed by one of them reaches the seats as untrusted text.
     public Dictionary<string, string> Signers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // The Ops that makes the releases' rings, where it is another than the one reported to.
+    public RingDoorOptions Rings { get; set; } = new();
+
+    internal string? RingsUrl => !string.IsNullOrWhiteSpace(Rings.Url) ? Rings.Url : string.IsNullOrWhiteSpace(Url) ? null : Url;
+
     public string? ResolveToken()
     {
-        return !string.IsNullOrWhiteSpace(Token) ? Token.Trim()
-            : !string.IsNullOrWhiteSpace(TokenFile) && File.Exists(TokenFile) ? File.ReadAllText(TokenFile).Trim() : null;
+        return Resolve(Token, TokenFile);
     }
+
+    // A token goes with its address: one Ops' is never sent to another.
+    internal string? ResolveRingsToken()
+    {
+        return string.IsNullOrWhiteSpace(Rings.Url) ? ResolveToken() : Resolve(Rings.Token, Rings.TokenFile);
+    }
+
+    static string? Resolve(string? token, string? file)
+    {
+        return !string.IsNullOrWhiteSpace(token) ? token.Trim()
+            : !string.IsNullOrWhiteSpace(file) && File.Exists(file) ? File.ReadAllText(file).Trim() : null;
+    }
+}
+
+// The Ops that keeps the products' test rings and makes the releases' (Rings.OpsRings), and a token it issued.
+// No Url, it is the one reported to, asked with that one's token.
+public sealed class RingDoorOptions
+{
+    public string? Url { get; set; }
+    public string? Token { get; set; }
+    public string? TokenFile { get; set; }
 }

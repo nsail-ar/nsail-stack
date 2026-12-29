@@ -57,7 +57,7 @@ the files it leaves.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`
-    it lacks, through the label mapping below and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
+    it lacks (`walk-on-test` only where a product's `Ring` is `Own`), through the label mapping below and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
     holds is never written, two harnesses creating the same one at once is no error, and the prefixes (`area:`) and the
     labels a configuration names (`RedLabels`, `HarnessLabels`, a seat's `RuledLabel`) are not its to create. A token
     that may not create one (on GitHub it needs to write issues), or a board that does not answer, stops nothing: the
@@ -288,7 +288,7 @@ the files it leaves.
     the harness writes for them (`guards.slnf`, beside the solution) replaces whatever stands at its path, and a link
     there is refused: that run judges nothing.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
-    board's `area:` and driver labels, `no-walk` and the labels under a prefix `AnalysisLabelPrefixes` names (none by
+    board's `area:` and driver labels, `no-walk`, `walk-on-test` where a product's releases have rings, and the labels under a prefix `AnalysisLabelPrefixes` names (none by
     default; `size:` where a deployment sizes its stories), each only when the board knows it and never a lock, a hold
     or `p1` (`Labels.SeatForbidden`); `labels-known.txt` lists what that story's may
     set. A product's red routed by its labels to another repository than its worker's own is refused (`RedRouted`): that fix is a part
@@ -490,7 +490,10 @@ the files it leaves.
     because its tenant cannot say its build: it is then taken at the newest `Live.Tag`, which is the newest cut and
     not what it serves, so a walk can reach it before its deploy, and every walk's log says
     `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
-    rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
+    rather than guess its build. A product may declare how its releases are walked before that tenant takes them
+    (`Ring`; with none, they are walked there): `Mode: Own`, on a ring of the release's own — a clone of the test
+    environment, at `Ring.Url` where a hand keeps one address for every release of the product —, or `Mode: None`, on the
+    tenant itself. A `Ring` needs `Board:ReleaseLabel` and an Ops to ask (`Harness:Ops:Rings`, below), and `Mode: None` names no `Url`: the start refuses the product, naming it. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick), or the
     story's newest merge into a line's branch (`release/{product}/{X.Y}`: a patch holds that merge, and never its carry to main;
     a story worked again merges there again, and a build, a cut or a line's tip that holds only its earlier merge does not hold its work;
@@ -539,7 +542,15 @@ the files it leaves.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
     the event, and the board is the harness's. The verdict line is the first that is not blank, and the verdict its
     first word after `VERDICT:`, whatever its case and the punctuation around it (`VERDICT: OK`, `VERDICT: ok — it
-    printed`); what follows the word on the line opens the report, and any other word is no verdict. An `unwalkable` is a story that cannot be walked as it
+    printed`); what follows the word on the line opens the report, and any other word is no verdict.
+    A story of a release that has a ring is walked there (`ReleaseRing`): the open release issue of its milestone, or of
+    the nearest epic's above it, names the ring's address and the build it was given (`<!-- harness:ring {url} {tag} -->`,
+    the newest the crew's own login wrote), its product's `Ring` is `Own`, and the story wears the product's label. The
+    product is then read and walked at that address — `Tenant`, `Live.Url` and `Live.SignIn.Url` move to it, each with its
+    path — with the same sign-in, in the pass and in the job alike, and a `Live.TagOnly` one is taken at the build the
+    issue names; every other product the story names, and every other story, is walked on the test tenant. A story
+    wearing `walk-on-test` (the analyst's word that a clone cannot prove it: what comes in by a message, what a schedule
+    runs) is walked on the test tenant whatever its release names, and so waits there for a build that holds it. An `unwalkable` is a story that cannot be walked as it
     stands (it needs an account, an environment, a person, a payment nobody provided): it stays
     Released wearing `unwalkable` with the report, a hold every worker leaves alone, and it is walked again once a
     hand takes the label off. It is not `ruling`: that is a question for whoever rules, and a story that cannot be
@@ -590,7 +601,7 @@ the files it leaves.
     on main's head, set whatever the run found: what failed waits for the next firing, and a run with a package
     that failed, or with no token to prune with, ends failed). Per package
     (`Pruning/PackagePrune.cs`): one with no tagged version is not touched; the `Keep` (default 5) newest tagged
-    versions stay, and every version wearing a tag `Pinned` lists for that package (package name to tags,
+    versions stay, as many of the newest that wear only a pre-release's tags (`1.4.0-rc.1`) beside them, and every version wearing a tag `Pinned` lists for that package (package name to tags,
     `"ops": ["0.36.0"]`); each kept tagged version keeps the untagged versions created in the 15 minutes before it,
     its own instant included, since a multi-arch list points at untagged platform manifests and deleting them breaks
     its pulls; every untagged version newer than the newest tagged one stays, a push in flight; the rest is deleted.
@@ -1195,7 +1206,8 @@ the files it leaves.
     its cut (`harness:release-milestone`, with its press, its published word or its walk) has its issue,
     whatever that issue wears since. A build published with a suffix
     (`x.y.z-suffix`, a pre-release) is no release of its product: it is neither its last release nor a line's
-    newest, a cut carries what landed since the last plain version, no walk is made for it, and its tag holds no
+    newest, a cut carries what landed since the last plain version, no walk is made for it, no test tenant is
+    awaited on it nor read at it (`Live.TagOnly`), and its tag holds no
     commit against a version, which may publish that same build. A milestone of a version the
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
     not, it holds no later line and keeps no number — a pass lists the milestones before it
@@ -1754,6 +1766,16 @@ what it holds, and the last ten jobs; a list that can grow shows a few rows and 
 page), `GET /plan` the whole plan and every held story (searched, filtered by tier, 25 a page each),
 `GET /jobs` every job this machine remembers (searched, filtered by role, result and story, 25 a page),
 `GET /jobs/{id}` one job and its log, and `GET /jobs/{id}/log?tail=` its log as plain text, read backwards from its end up to a cap, a log cut says so on its first line (both need the control token: a header, or the `/login` cookie).
+
+The rings of the releases (`Rings.OpsRings`, `Harness:Ops:Rings`: `Url`, `Token` or `TokenFile`) are asked of the
+Ops that keeps the products' **test** rings, since a release's ring is a clone of its product's: where that is not
+the Ops this Harness reports to, name it here with a token that Ops issued (for any of its boxes). With no
+`Rings:Url` it is `Harness:Ops`' own `Url` and token; a `Rings:Url` with no token of its own is refused at the
+start, since a token of one Ops is sent to no other. Its doors are `release-rings` and `test-rings` under
+`api/ops/node/`. An ask answers at once with where the act stands, or with the rule that refuses it, and is
+safe to repeat: asking again is how it is followed. An Ops that is down, answers a 5xx or a page that is not
+its own, or does not know the token (said once in the log, as a warning) fails nothing: what asked waits and
+says why, and nothing is asked again for two minutes.
 
 The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, every `Minutes`): a
 `HarnessReport` POSTed to `api/ops/node/harness` — the machine, its version, its status and its stats,

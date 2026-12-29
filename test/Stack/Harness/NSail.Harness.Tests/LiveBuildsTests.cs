@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSail.Harness.Agents;
 using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
+using NSail.Harness.Watching;
 
 namespace NSail.Harness.Tests;
 
@@ -118,7 +121,109 @@ public sealed class LiveBuildsTests : IDisposable
         var ctx = new JobContext(_board, new RepositorySet([(_repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [_repo.Name] = workspace },
             new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
         _history = new JobHistory(Path.Combine(_root, "history"));
-        return new LiveBuilds(ctx, _history, _tenants);
+        var live = new LiveBuilds(ctx, _history, _tenants);
+        _loop = new HarnessLoop(null!, _board, null!, workspace, _history, null!, ctx, null!, null!, Options.Create(options), null!, new HarnessMetrics(), new WatchState(null),
+            new HarnessState(Path.Combine(_root, "state")), NullLogger<HarnessLoop>.Instance) { Tenants = live };
+        return live;
+    }
+
+    HarnessLoop _loop = null!;
+
+    // Story 4 merged and in no version, only in `shop/v1.3.0-rc.1`; it wears the milestone of release #9, whose
+    // issue names its ring at r9.shop.test. Story 2 shipped in shop/v1.2.0 and wears none.
+    async Task Ring(RingMode? mode = RingMode.Own, string by = "harness", params string[] labels)
+    {
+        var shop = Shop();
+        shop.Ring = mode is { } m ? new RingOptions { Mode = m } : null;
+        await Live(shop, configure: o =>
+        {
+            o.Board.ReleaseLabel = "release";
+            o.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", Paths = "shop.paths" };
+        });
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "main");
+        _repo.Merges[4] = new Merge(await Commit(seed, "four", "nsail#4 (#8)"), DateTimeOffset.UtcNow);
+        await Shell.Git(seed, "tag", "shop/v1.3.0-rc.1");
+        await Shell.Git(seed, "push", "-q", "origin", "main", "--tags");
+        var version = _board.Plan("shop/v1.3.0").Number;
+        _board.Add(9, "Shop 1.3", stage: Stages.InProgress, labels: ["release", "area:shop"]).Milestone = version;
+        _board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-9), $"Its ring.\n{Markers.ReleaseRing("https://old.shop.test", "shop/v1.3.0-rc.0")}", by));
+        _board.Cards[9].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its ring.\n{Markers.ReleaseRing("https://r9.shop.test", "shop/v1.3.0-rc.1")}", by));
+        _board.Add(4, stage: Stages.Released, labels: ["area:shop", .. labels]).Milestone = version;
+        _board.Add(2, stage: Stages.Released, labels: ["area:shop"]);
+    }
+
+    // The pass over the walks of every story in Released, off the board as it stands.
+    async Task<Plan> Planned()
+    {
+        var issues = await _board.Stories();
+        var walks = issues.Where(i => i.Stage == Stages.Released).Select(i => new WorkItem(WorkKind.Qa, i.Number, null, "rest", "released", Worker: "test"));
+        return await _loop.Live(new Plan([.. walks], [], []), new Fixture().Build() with { Issues = issues }, CancellationToken.None);
+    }
+
+    // The release's stories wait for its ring, and every other for the test tenant, each on its own build.
+    [Fact]
+    public async Task AStoryOfAReleaseWithARingIsReadAtTheRingItsIssueNamesLast()
+    {
+        await Ring();
+        _tenants.Serve["shop.test"] = "1.2.0";
+        _tenants.Serve["r9.shop.test"] = "1.2.0";
+
+        var waits = await Planned();
+
+        Assert.Equal([2], waits.Items.Select(i => i.Story!.Value));
+        Assert.Equal("Shop: 1 story waits, `r9.shop.test` runs `shop/v1.2.0`, they need `shop/v1.3.0-rc.1`", Assert.Single(waits.Notes));
+        Assert.Equal(["GET r9.shop.test/api/session", "GET shop.test/api/session", "POST r9.shop.test/api/sign-in", "POST shop.test/api/sign-in"], _tenants.Asked.Order(StringComparer.Ordinal));
+
+        _tenants.Serve["r9.shop.test"] = "1.3.0-rc.1";
+        var walked = await Planned();
+
+        Assert.Equal([2, 4], walked.Items.Select(i => i.Story!.Value).Order());
+        Assert.Empty(walked.Notes);
+    }
+
+    // A story a clone cannot prove, a product whose releases have no ring and a ring no harness named are walked
+    // on the test tenant, which takes no pre-release: the story waits there for a version.
+    [Theory]
+    [InlineData(null, "harness", null)]
+    [InlineData(RingMode.None, "harness", null)]
+    [InlineData(RingMode.Own, "a-person", null)]
+    [InlineData(RingMode.Own, "harness", Labels.WalkOnTest)]
+    public async Task AStoryWithNoRingToBeWalkedOnIsReadAtTheTestTenant(RingMode? mode, string by, string? label)
+    {
+        await Ring(mode, by, label is null ? [] : [label]);
+        _tenants.Serve["shop.test"] = "1.2.0";
+        _tenants.Serve["r9.shop.test"] = "1.3.0-rc.1";
+
+        var plan = await Planned();
+
+        Assert.Equal([2], plan.Items.Select(i => i.Story!.Value));
+        Assert.Equal("Shop: 1 story waits, `shop.test` runs `shop/v1.2.0`, no release holds them yet", Assert.Single(plan.Notes));
+        Assert.DoesNotContain(_tenants.Asked, a => a.Contains("r9.", StringComparison.Ordinal));
+
+        // The test tenant given the release's build, as its last step does.
+        _tenants.Serve["shop.test"] = "1.3.0-rc.1";
+        Assert.Equal([2, 4], (await Planned()).Items.Select(i => i.Story!.Value).Order());
+    }
+
+    [Fact]
+    public void ARingIsReadFromAWholeLineThatNamesAnAddressAndABuild()
+    {
+        Assert.Equal(("https://r9.shop.test", "shop/v1.3.0-rc.1"), Markers.ReleaseRingOf($"Its ring.\n{Markers.ReleaseRing("https://r9.shop.test", "shop/v1.3.0-rc.1")}\n"));
+        Assert.All(["<!-- harness:ring https://r9.shop.test -->", "<!-- harness:ring https://[r9 shop/v1.3.0-rc.1 -->", "<!-- harness:ring file:///etc shop/v1.3.0-rc.1 -->", "as in <!-- harness:ring https://r9.shop.test shop/v1.3.0-rc.1 -->"],
+            body => Assert.Null(Markers.ReleaseRingOf(body)));
+    }
+
+    [Fact]
+    public void AProductsRingIsItsTenantWithEveryAddressMovedAndTheSameSignIn()
+    {
+        var shop = Shop();
+        var ring = shop.At("https://r9.shop.test/");
+
+        Assert.Equal(("https://r9.shop.test", "https://r9.shop.test/api/session", "https://r9.shop.test/api/sign-in"), (ring.Tenant, ring.Live.Url, ring.Live.SignIn!.Url));
+        Assert.Equal((shop.Live.SignIn!.Body, shop.UserVariable, shop.PasswordVariable, shop.Live.Header, shop.Live.Tag), (ring.Live.SignIn.Body, ring.UserVariable, ring.PasswordVariable, ring.Live.Header, ring.Live.Tag));
+        Assert.Equal("https://shop.test/api/session", shop.Live.Url);
+        Assert.Null(new ProductOptions { Tenant = "https://site.test" }.At("https://r9.site.test").Live.Url);
     }
 
     static async Task<string> Commit(string dir, string file, string message)
@@ -411,6 +516,39 @@ public sealed class LiveBuildsTests : IDisposable
         Assert.Equal("shop/v1.0.1", await LiveBuilds.FirstHolding(dir, _second, "shop/v"));
         Assert.Equal("shop/v1.1.0", await LiveBuilds.FirstHolding(dir, _first, "shop/v"));
         Assert.Null(await LiveBuilds.FirstHolding(dir, _second, "clinic/v"));
+    }
+
+    // A pre-release's tag is no build a test tenant takes: the story still waits for a version.
+    [Fact]
+    public async Task APreReleaseThatHoldsAStoryIsNotTheReleaseItWaitsFor()
+    {
+        var live = await Live();
+        _tenants.Serve["shop.test"] = "1.0.0";
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "checkout", "-q", "main");
+        _repo.Merges[4] = new Merge(await Commit(seed, "four", "nsail#4 (#8)"), DateTimeOffset.UtcNow);
+        await Shell.Git(seed, "tag", "shop/v1.3.0-rc.1");
+        await Shell.Git(seed, "push", "-q", "origin", "main", "--tags");
+
+        Assert.Equal("Shop: 1 story waits, `shop.test` runs `shop/v1.0.0`, no release holds them yet", Assert.Single((await Pass(live, [Story(4, "area:shop")])).Notes));
+
+        await Shell.Git(seed, "tag", "shop/v1.3.0");
+        await Shell.Git(seed, "push", "-q", "origin", "--tags");
+        Assert.Equal("Shop: 1 story waits, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.3.0`", Assert.Single((await Pass(live, [Story(4, "area:shop")])).Notes));
+    }
+
+    [Fact]
+    public async Task ATagOnlyProductIsReadAtItsNewestVersionAndNeverAtAPreRelease()
+    {
+        await Live();
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "tag", "shop/v1.3.0-rc.1");
+        var shop = new ProductOptions { Name = "Shop", Live = new LiveOptions { Tag = "shop/v", TagOnly = true } };
+
+        Assert.Equal("shop/v1.2.0", (await LiveBuilds.Tag(seed, new WalkTarget(shop, null), new Dictionary<string, string>(), null, CancellationToken.None)).Tag);
+        // On a release's ring, the build the ring was given.
+        var ring = new WalkTarget(shop, new ReleaseRing(9, "https://r9.shop.test", "shop/v1.3.0-rc.1"));
+        Assert.Equal("shop/v1.3.0-rc.1", (await LiveBuilds.Tag(seed, ring, new Dictionary<string, string>(), null, CancellationToken.None)).Tag);
     }
 
     // AC2: a walk that waits for a build leaves the plan, so no job starts, no lock is taken and nothing is

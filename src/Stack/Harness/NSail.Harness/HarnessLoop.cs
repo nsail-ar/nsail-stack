@@ -834,7 +834,7 @@ public sealed class HarnessLoop(
             log.LogWarning(e, "the board's labels could not be read — none it lacks was created");
             return;
         }
-        var missing = Labels.All.Except(known, StringComparer.OrdinalIgnoreCase).ToList();
+        var missing = Labels.All.Where(l => l != Labels.WalkOnTest || jobs.Options.HasRings).Except(known, StringComparer.OrdinalIgnoreCase).ToList();
         var created = new List<string>();
         foreach (var label in missing)
         {
@@ -1298,11 +1298,12 @@ public sealed class HarnessLoop(
     static readonly string[] HandHolds = [.. Planner.Holds.Except(Labels.Locks)];
 
     // The plan's walks on the builds their tenants run: one read of each tenant for all of them.
-    async Task<Plan> Live(Plan plan, BoardSnapshot snapshot, CancellationToken stop)
+    internal async Task<Plan> Live(Plan plan, BoardSnapshot snapshot, CancellationToken stop)
     {
         var walks = Walks(plan, snapshot.Issues, jobs.Options);
         if (walks.Count == 0) return plan;
-        return HoldWalks(plan, walks, await Tenants.Of(walks, snapshot.Published, snapshot.LastCutAt, DateTimeOffset.UtcNow, stop));
+        var releases = jobs.Options.HasRings ? WorkerPlanner.Released(snapshot, snapshot.Issues, _workers, PlannerOptionsOf(jobs.Options)) : null;
+        return HoldWalks(plan, walks, await Tenants.Of(walks, snapshot.Published, snapshot.LastCutAt, DateTimeOffset.UtcNow, stop, releases));
     }
 
     // The plan holds these walks now, on what their tenants said: a NotLive's clock would only outlast it.

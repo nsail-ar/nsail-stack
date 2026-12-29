@@ -516,6 +516,21 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return ReleaseTagLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
     }
 
+    // On a release issue whose product's releases have rings: the address its ring answers at and the build it was
+    // given. The newest stands, and every harness walks the release's stories there (ReleaseRing). The walker's
+    // credentials go where it points, so only the crew's own word is read.
+    public static string ReleaseRing(string url, string tag)
+    {
+        return $"<!-- harness:ring {url} {tag} -->";
+    }
+
+    static readonly Regex ReleaseRingLine = new(@"^<!-- harness:ring (https?://[^\s>]+) ([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Url, string Tag)? ReleaseRingOf(string body)
+    {
+        return ReleaseRingLine.Match(body) is { Success: true } m && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out _) ? (m.Groups[1].Value, m.Groups[2].Value) : null;
+    }
+
     // Beside a release's analysis: what the issue asked for as the seat read it (ReleaseBrief.Asks). A cut
     // whose issue asks for something else by then is not made.
     public static string ReleaseAnalyzed(string asks)

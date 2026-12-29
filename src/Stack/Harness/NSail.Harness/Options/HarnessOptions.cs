@@ -151,6 +151,9 @@ public sealed class HarnessOptions
     [MachineOwn("what it writes on the board and in commits")]
     public Dictionary<string, ProductOptions> Products { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // Whether some product's releases are walked on rings of their own.
+    internal bool HasRings => Products.Values.Any(p => p.Ring is { Mode: RingMode.Own });
+
     // The labels a story the harness files for a red main or a red suite is born with (the planner
     // already puts it first by its title); a red suite's also wears the area of the Products entry of
     // its name. Lists start empty: configuration appends to a default.
@@ -163,7 +166,7 @@ public sealed class HarnessOptions
     public List<string> HarnessLabels { get; set; } = [];
 
     // Prefixes under which an analysis may set a label the board knows (`size:`), beside the areas, the
-    // repositories' labels, its driver's and `no-walk` (AnalyzeJob.KnownLabels). None unless set.
+    // repositories' labels, its driver's, `no-walk` and, with rings, `walk-on-test` (AnalyzeJob.KnownLabels). None unless set.
     [MachineOwn("what it writes on the board and in commits")]
     public List<string> AnalysisLabelPrefixes { get; set; } = [];
 
@@ -266,10 +269,33 @@ public sealed class HarnessOptions
         {
             throw new InvalidOperationException("Harness:Control:Token and LeaseToken are the same: a seat holds the lease token, so it would hold the control one");
         }
+        if (!string.IsNullOrWhiteSpace(Ops.Rings.Url) && string.IsNullOrWhiteSpace(Ops.Rings.Token) && string.IsNullOrWhiteSpace(Ops.Rings.TokenFile))
+        {
+            throw new InvalidOperationException("Harness:Ops:Rings names a Url and neither a Token nor a TokenFile: the token of Harness:Ops is that Ops', and is sent to no other");
+        }
         foreach (var (key, p) in Products)
         {
-            if ((p.Live.Header is null) == p.Live.TagOnly) continue;
             var name = string.IsNullOrWhiteSpace(p.Name) ? key : p.Name;
+            if (p.Ring is { } ring)
+            {
+                if (Ops.RingsUrl is null)
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name} declares a Ring and neither Harness:Ops:Rings nor Harness:Ops names a Url: its releases' builds would be put nowhere");
+                }
+                if (string.IsNullOrWhiteSpace(Board.ReleaseLabel))
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name} declares a Ring and Harness:Board names no ReleaseLabel: a ring is a release issue's, and nothing would read an issue as one");
+                }
+                if (ring.Url is not null && ring.Mode == RingMode.None)
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name} names a Ring.Url and its Ring.Mode is None: its releases are walked on its tenant");
+                }
+                if (ring.Url is not null && !(Uri.TryCreate(ring.Url, UriKind.Absolute, out var at) && at.Scheme is "https" or "http"))
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Url is no http address: {ring.Url}");
+                }
+            }
+            if ((p.Live.Header is null) == p.Live.TagOnly) continue;
             throw new InvalidOperationException(p.Live.TagOnly
                 ? $"Harness:Products: {name} names a Live.Header and declares Live.TagOnly: it is read from its header or at its newest tag, not both"
                 : $"Harness:Products: {name} names no Live.Header and does not declare Live.TagOnly: the harness would not know which build its tenant serves");

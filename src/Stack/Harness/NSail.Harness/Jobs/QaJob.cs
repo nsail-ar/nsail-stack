@@ -62,13 +62,16 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         var lines = await ctx.Repos.OnLines(n, ctx.Names, ct);
         // The lane's environment carries the walker's sign-in, which a tenant that tells its build only to a signed-in caller is asked with.
         var env = await ctx.LaneEnv(started.AddMinutes(step.Minutes), Item, step, ct);
-        var live = new List<(string Key, ProductOptions Product, string? Tag, string Answer)>();
-        foreach (var (key, p) in ctx.Options.Products)
+        var rings = await ReleaseRing.Of(ctx, n, ct);
+        var live = new List<(ProductOptions Product, WalkTarget Target, string? Tag, string Answer)>();
+        foreach (var p in ctx.Options.Products.Values)
         {
-            var (tag, why) = await LiveBuilds.Tag(dir, p, env, tenants, ct);
+            var target = new WalkTarget(p, rings.GetValueOrDefault(p));
+            if (target.Ring is { } ring) await w.WriteLineAsync($"{p.Name} is walked on the ring of release {ctx.Names.Ref(ring.Release)}, {ring.Url}");
+            var (tag, why) = await LiveBuilds.Tag(dir, target, env, tenants, ct);
             if (why is not null) await w.WriteLineAsync($"{p.Name} says no build: {why}");
-            if (p.Live.TagOnly) await w.WriteLineAsync($"{p.Name} read at newest tag (no header)");
-            live.Add((key, p, tag, await LiveBuilds.LiveIn(dir, merge, tag, lines)));
+            if (p.Live.TagOnly) await w.WriteLineAsync($"{p.Name} read at {(target.Ring is null ? "newest tag" : "the build its ring was given")} (no header)");
+            live.Add((p, target, tag, await LiveBuilds.LiveIn(dir, merge, tag, lines)));
         }
         // A story of two products is live when both run it: the walker would find the other one missing and spend the walk saying so.
         var behind = Behind(live.Select(l => (l.Product, l.Answer)), product, labels);
@@ -117,11 +120,13 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
 
             await ctx.Prepare(dir, env, w, ct);
             var mcp = Path.Combine(outDir, "mcp.json");
-            await File.WriteAllTextAsync(mcp, McpConfig(step.Worker.Mcp, shots, ctx.Options.Products.Values.Select(p => p.Tenant)), ct);
+            await File.WriteAllTextAsync(mcp, McpConfig(step.Worker.Mcp, shots, live.Select(l => l.Target.At.Tenant)), ct);
 
-            var accounts = string.Join('\n', ctx.Options.Products.Values.Select(p =>
+            var accounts = string.Join('\n', live.Select(l => l.Target.At).Select(p =>
                 $"{p.Name}: {p.Tenant} — user `{Value(env, p.UserVariable)}`, password `{Value(env, p.PasswordVariable)}`"));
-            var lives = string.Join('\n', live.Select(l => l.Product.Live.TagOnly
+            var lives = string.Join('\n', live.Select(l => l.Target.Ring is not null
+                ? $"{l.Product.Name}'s release under test runs {l.Tag ?? "unknown"} at {l.Target.At.Tenant}: this story is in it: {l.Answer}"
+                : l.Product.Live.TagOnly
                 ? $"{l.Product.Name} test does not say which build it serves; its newest cut is {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"
                 : $"{l.Product.Name} test runs {l.Tag ?? "unknown"}: this story is in it: {l.Answer}"));
             var seat = step.Agent ?? throw new InvalidOperationException($"{step.Worker} names no seat");

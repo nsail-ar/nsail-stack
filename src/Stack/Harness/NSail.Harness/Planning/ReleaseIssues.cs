@@ -501,6 +501,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // is asked for the newest version of the fix's line (`repo`).
     public static async Task<PatchRelease?> PatchOf(IBoard board, IRepository repo, HarnessOptions options, int story, CancellationToken ct)
     {
+        if (await Around(board, options, story, ct) is not var (tree, issue) || tree.PatchOf(issue) is not { } patch) return null;
+        if (!tree.Prefixes.TryGetValue(patch.Product, out var prefix)) return patch;
+        var start = $"{prefix}v";
+        var newest = await repo.NewestTag($"{start}{ReleaseVersion.LineOf(patch.Version)}.", ct);
+        return newest is not null && ReleaseVersion.Read(newest[start.Length..]) is { } ofLine && ReleaseVersion.Compare(ofLine, patch.Version) >= 0 ? null : patch;
+    }
+
+    // The open issues as a job reads them, with what places this story among them; null where the board has no
+    // release issues, or the story is not open.
+    internal static async Task<(ReleaseIssues Tree, Issue Story)?> Around(IBoard board, HarnessOptions options, int story, CancellationToken ct)
+    {
         if (options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
         var issues = await board.Stories(ct);
         if (issues.FirstOrDefault(i => i.Number == story) is not { } issue) return null;
@@ -515,17 +526,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (parent?.Milestone is { } closed) worn[parent.Number] = closed;
             at = above[at];
         }
-        var prefixes = PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
-        var patch = new ReleaseIssues(issues, label, Products(options), new HashSet<int>(), i => ReleaseJob.IsSuiteRed(options, i.Title))
+        return (new ReleaseIssues(issues, label, Products(options), new HashSet<int>(), i => ReleaseJob.IsSuiteRed(options, i.Title))
         {
             Above = above,
             Worn = worn,
-            Prefixes = prefixes,
-        }.PatchOf(issue);
-        if (patch is null || !prefixes.TryGetValue(patch.Product, out var prefix)) return patch;
-        var start = $"{prefix}v";
-        var newest = await repo.NewestTag($"{start}{ReleaseVersion.LineOf(patch.Version)}.", ct);
-        return newest is not null && ReleaseVersion.Read(newest[start.Length..]) is { } ofLine && ReleaseVersion.Compare(ofLine, patch.Version) >= 0 ? null : patch;
+            Prefixes = PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
+        }, issue);
     }
 
     // How many closed issues in a row a job follows above a story.
