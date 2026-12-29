@@ -196,9 +196,9 @@ that reloads the document when pressed. One failure reloads on its own: a failed
 release answers with 404, and the document is sent `no-cache`; or the connection broke, even while
 the browser compiled the runtime as it arrived. `ns.js` knows it by a message that names the file,
 or by a `TypeError` whose frames are all in the loader's own file (`dotnet.js`, fingerprinted or
-not), since the browser's message may name none. It loads the document afresh
-and posts nothing of the boot failure it answers (handled, not uncaught) — once per tab until a boot succeeds, the way a bundler's
-client answers a chunk a deploy retired. Every other failure, and a second download failure,
+not), since the browser's message may name none. It loads the document afresh and posts nothing of
+the boot failure it answers (handled, not uncaught) — once per tab until a boot succeeds, the way a
+bundler's client answers a chunk a deploy retired. Every other failure, and a second download failure,
 waits for the press and is posted: a boot that fails that way fails again, and a loop hides the failure.
 
 **Icons are chosen, never defaulted.** A glyph is the entry's one-word name in pictures: it says

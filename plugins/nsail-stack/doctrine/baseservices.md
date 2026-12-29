@@ -296,9 +296,9 @@ line. The WebAssembly side is wired by `AddHttpClients` with no line of the prod
 rejections: the splash's failure answer only observes it (intentional-ui.md), so it is reported
 like any other and never handled away, except the one failure the document loaded afresh
 answers: that boot failure (the failed download, which one function in `ns.js` recognises for the
-fresh load and the reporter alike, and Blazor's failed start) is handled, not posted, while every other error waiting is posted at once, and each after it until the
-page is gone. A failure after the fresh load is posted. Four rules keep it a telemetry door and not a
-second log:
+fresh load and the reporter alike, and Blazor's failed start) is handled, not posted, while every
+other error waiting is posted at once, and each after it until the page is gone. A failure after the
+fresh load is posted. Four rules keep it a telemetry door and not a second log:
 
 - **The browser sends the type and the frames, never the message or the template.** A message
   quotes what the person typed; the exception's type is carried through `IRemoteException` so the
