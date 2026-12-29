@@ -553,8 +553,7 @@ public sealed partial class ReleaseJob
         _cut = true;
         if (version is not null) return await Publish(p, product, version, tip, dir, step, w, summary, ct);
         await w.WriteLineAsync($"{Item.Workflow} cuts it, not this machine: {ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry)}");
-        await Repo.Dispatch(Item.Workflow!, Inputs(tip), ct);
-        await Published(null, Item.Workflow, tip, dir, ct);
+        await Press(tip, ct);
         return new JobOutcome($"{summary} — {Item.Workflow} dispatched");
     }
 

@@ -89,6 +89,13 @@ public sealed class WorkerOptions
     [MachineOwn("where it reads, writes, publishes or sends")]
     public string? Repository { get; set; }
 
+    // A Release whose Workflow cuts: the minutes a release issue waits for the version after the press
+    // before it says nothing came out and takes `hand`; none, an hour.
+    [FromOps(1, FromOpsAttribute.YearOfMinutes)]
+    public int? PublishMinutes { get; set; }
+
+    public TimeSpan PublishWait => TimeSpan.FromMinutes(PublishMinutes ?? 60);
+
     // What a Release's tags start with before `v{version}`; none, `{product}/` (the lowercase
     // product). Empty tags the version alone, as a repository that releases one thing does.
     [MachineOwn("where it reads, writes, publishes or sends")]

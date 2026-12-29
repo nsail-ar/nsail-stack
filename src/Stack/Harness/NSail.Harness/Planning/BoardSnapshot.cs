@@ -30,8 +30,33 @@ public sealed record BoardSnapshot(
     // (SnapshotReader.ReadAbove); none where no issue may be a release.
     public IReadOnlyDictionary<int, int> Above { get; init; } = new Dictionary<int, int>();
 
+    // The milestone each of those closed issues wears, where it wears one (SnapshotReader.ReadWorn).
+    public IReadOnlyDictionary<int, Milestone> WornAbove { get; init; } = new Dictionary<int, Milestone>();
+
     // The release issues that published and stand open where stories are walked (SnapshotReader.ReadPublished).
     public IReadOnlySet<int> PublishedReleases { get; init; } = new HashSet<int>();
+
+    // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched).
+    public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
+
+    // The milestone the walk of each stamped release gave to what shipped (SnapshotReader.StampedIn).
+    public IReadOnlyDictionary<int, int> StampedMilestones { get; init; } = new Dictionary<int, int>();
+
+    // The release issues that say they published and still stand In-Progress (SnapshotReader.Unsettled).
+    public IReadOnlySet<int> UnsettledReleases { get; init; } = new HashSet<int>();
+
+    // The published release issues the walk of their tag has stamped (SnapshotReader.ReadStamped).
+    public IReadOnlySet<int> StampedReleases { get; init; } = new HashSet<int>();
+
+    // The tag each of those that is a preview was cut as, which the walk said with its stamp.
+    public IReadOnlyDictionary<int, string> StampedTags { get; init; } = new Dictionary<int, string>();
+
+    // The board's open milestones (IBoard.Milestones); none where no issue may be a release.
+    public IReadOnlyList<Milestone> Milestones { get; init; } = [];
+
+    // The newest published version of each product the newest releases name nowhere and an open milestone
+    // reads as a version of (SnapshotReader.ReadNewest).
+    public IReadOnlyDictionary<string, string> NewestVersions { get; init; } = new Dictionary<string, string>();
 
     // The release keys whose issue's cut waits for the check its worker needs, and why
     // (HarnessLoop.ReleaseHolds).

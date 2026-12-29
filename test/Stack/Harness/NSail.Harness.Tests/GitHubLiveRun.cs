@@ -9,12 +9,14 @@ namespace NSail.Harness.Tests;
 
 // One live test's own corner of the real GitHub. All it creates carries its name, and is noted before it is
 // created: a create whose answer was lost is cleaned too. A status has no delete: it ends as a success.
+// A milestone is the run's to open and to remove: the Harness does neither.
 sealed class GitHubLiveRun
 {
     static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     readonly HashSet<string> _refs = [];
     readonly HashSet<int> _numbers = [];
+    readonly HashSet<int> _milestones = [];
     string? _status;
 
     public string Name { get; } = $"harness-test-{Guid.NewGuid():N}";
@@ -95,6 +97,23 @@ sealed class GitHubLiveRun
         return number;
     }
 
+    // An issue filed wearing the milestone and the labels, in the one call the Harness files a release issue with.
+    public async Task<int> Issue(GitHubBoard board, int milestone, params string[] labels)
+    {
+        var number = await board.CreateStory(Name, "A live test of the Harness: it closes by itself.", labels, milestone);
+        _numbers.Add(number);
+        return number;
+    }
+
+    // A milestone titled as the run, by its number.
+    public async Task<int> Milestone(DateTimeOffset due)
+    {
+        var created = await Client.Send(HttpMethod.Post, $"repos/{Repo}/milestones", new { title = Name, due_on = due.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture) });
+        var number = created.GetProperty("number").GetInt32();
+        _milestones.Add(number);
+        return number;
+    }
+
     public async Task<int> Pr(GitHubRepository repo, string branch, string? onto = null)
     {
         var number = await repo.CreatePr(branch, Name, "A live test of the Harness: it closes by itself.", onto: onto);
@@ -125,6 +144,8 @@ sealed class GitHubLiveRun
         await Try(failures, async () => _numbers.UnionWith(await Listed()));
         foreach (var number in _numbers) await Try(failures, () => Close(number));
         foreach (var name in _refs) await Try(failures, () => Delete($"git/refs/{name}"));
+        await Try(failures, async () => _milestones.UnionWith(await Milestones()));
+        foreach (var milestone in _milestones) await Try(failures, () => Delete($"milestones/{milestone}"));
         await Try(failures, () => Delete($"labels/{Name}"));
         if (_status is { } sha) await Try(failures, () => Repository("").SetStatus(sha, Name, "success", "a harness live test, over"));
 
@@ -132,6 +153,14 @@ sealed class GitHubLiveRun
         foreach (var number in _numbers) await Try(failures, () => Until(() => Closed(number), $"#{number} is closed"));
         foreach (var name in _refs) await Try(failures, () => Until(() => Gone($"git/ref/{name}"), $"{name} is gone"));
         await Try(failures, () => Until(() => Gone($"labels/{Name}"), "its label is gone"));
+        foreach (var milestone in _milestones) await Try(failures, () => Until(() => Gone($"milestones/{milestone}"), $"milestone {milestone} is gone"));
+    }
+
+    // The run's milestones, open or closed.
+    async Task<List<int>> Milestones()
+    {
+        return (await Client.Get($"repos/{Repo}/milestones?state=all&sort=due_on&direction=desc&per_page=100")).EnumerateArray()
+            .Where(m => m.GetProperty("title").GetString() == Name).Select(m => m.GetProperty("number").GetInt32()).ToList();
     }
 
     static async Task Try(List<Exception> failures, Func<Task> step)

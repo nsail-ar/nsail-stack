@@ -323,6 +323,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:release-started:{sha} -->";
     }
 
+    static readonly Regex ReleaseStartedLine = new(@"^<!-- harness:release-started:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseStartedOf(string body)
+    {
+        return ReleaseStartedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
     public static string ReleaseRed(int red)
     {
         return $"<!-- harness:release-red:{red} -->";
@@ -339,6 +346,97 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     public const string ReleasePublished = "<!-- harness:release-published -->";
+
+    // On a release issue whose cut a workflow makes, said before the press: the commit, the version asked
+    // of the workflow (none where the workflow numbers the cut) and the release the product stood at. The
+    // issue publishes once the code host shows the version (ReleaseDispatch).
+    public static string ReleaseDispatched(string sha, string? version, string? before)
+    {
+        return $"<!-- harness:release-dispatched:{sha}:{version}:{before} -->";
+    }
+
+    static readonly Regex ReleaseDispatchedLine = new(@"^<!-- harness:release-dispatched:([0-9a-f]{7,40}):([^\s:>]*):([^\s:>]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Sha, string? Version, string? Before)? ReleaseDispatchedOf(string body)
+    {
+        if (ReleaseDispatchedLine.Match(body) is not { Success: true } m) return null;
+        return (m.Groups[1].Value, m.Groups[2].Length == 0 ? null : m.Groups[2].Value, m.Groups[3].Length == 0 ? null : m.Groups[3].Value);
+    }
+
+    // On that issue, once per press: nothing came of the press at this commit, and the issue took `hand`.
+    public static string ReleaseOverdue(string sha)
+    {
+        return $"<!-- harness:release-overdue:{sha} -->";
+    }
+
+    // On a release issue, what the walk of its published tag said once: the stories that shipped wear its
+    // milestone (ShipJob). The milestone stays open until the issue closes, so this is what says the tag
+    // was walked.
+    public const string ReleaseStamped = "<!-- harness:release-stamped -->";
+
+    // Beside the word that a release issue published: the commit its cut was made at. A preview's version
+    // is numbered by its cut, so the walk of a tag finds the preview it is the cut of by the commit it holds.
+    public static string ReleaseCut(string sha)
+    {
+        return $"<!-- harness:release-cut:{sha} -->";
+    }
+
+    static readonly Regex ReleaseCutLine = new(@"^<!-- harness:release-cut:([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseCutOf(string body)
+    {
+        return ReleaseCutLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // Beside the word of a press and the word that a release published: the milestone the issue wore, by
+    // its number. From its cut on the release goes by it, whatever the issue wears and however the
+    // milestone is titled since; beside the walk's word, the milestone the walk stamped.
+    public static string ReleaseMilestone(int number)
+    {
+        return $"<!-- harness:release-milestone:{number} -->";
+    }
+
+    static readonly Regex ReleaseMilestoneLine = new(@"^<!-- harness:release-milestone:(\d{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static int? ReleaseMilestoneOf(string body)
+    {
+        return ReleaseMilestoneLine.Match(body) is { Success: true } m ? int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+    }
+
+    // Beside the word that a release published, and the word that the walk stamped one: the tag it was cut
+    // as — a preview's is numbered by its cut, and the stories that shipped in it wear the milestone titled so.
+    public static string ReleaseTag(string tag)
+    {
+        return $"<!-- harness:release-tag:{tag} -->";
+    }
+
+    static readonly Regex ReleaseTagLine = new(@"^<!-- harness:release-tag:([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseTagOf(string body)
+    {
+        return ReleaseTagLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // Beside a release's analysis: what the issue asked for as the seat read it (ReleaseBrief.Asks). A cut
+    // whose issue asks for something else by then is not made.
+    public static string ReleaseAnalyzed(string asks)
+    {
+        return $"<!-- harness:release-analyzed:{asks} -->";
+    }
+
+    static readonly Regex ReleaseAnalyzedLine = new(@"^<!-- harness:release-analyzed:([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? ReleaseAnalyzedOf(string body)
+    {
+        return ReleaseAnalyzedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // On a release issue, once: its analysis read one thing and the issue asks for another, so it is
+    // analyzed again.
+    public static string ReleaseChanged(string read, string asks)
+    {
+        return $"<!-- harness:release-changed:{read}:{asks} -->";
+    }
 
     // On a release issue with no scope: the commit it asked the check its cut needs at — a green from there
     // on is its — and that it closed with nothing published, after which it asks anew.

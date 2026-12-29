@@ -149,6 +149,11 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return board.CreateStory(title, body, labels.Select(LabelOut).ToList(), ct);
     }
 
+    public Task<int> CreateStory(string title, string body, IReadOnlyCollection<string> labels, int milestone, CancellationToken ct = default)
+    {
+        return board.CreateStory(title, body, labels.Select(LabelOut).ToList(), milestone, ct);
+    }
+
     public Task<int?> FindOpen(string title, IReadOnlyCollection<string> labels, bool exact = true, CancellationToken ct = default)
     {
         return board.FindOpen(title, labels.Select(LabelOut).ToList(), exact, ct);
@@ -194,6 +199,11 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return board.VersionClosed(version, ct);
     }
 
+    public Task<Milestone?> Version(string version, CancellationToken ct = default)
+    {
+        return board.Version(version, ct);
+    }
+
     public Task<bool> HasVersion(string version, CancellationToken ct = default)
     {
         return board.HasVersion(version, ct);
@@ -207,6 +217,31 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
     public Task CloseVersion(string version, CancellationToken ct = default)
     {
         return board.CloseVersion(version, ct);
+    }
+
+    public Task<IReadOnlyList<Milestone>> Milestones(CancellationToken ct = default)
+    {
+        return board.Milestones(ct);
+    }
+
+    public Task<Milestone?> MilestoneOf(int story, CancellationToken ct = default)
+    {
+        return board.MilestoneOf(story, ct);
+    }
+
+    public Task SetMilestone(int story, int? milestone, CancellationToken ct = default)
+    {
+        return board.SetMilestone(story, milestone, ct);
+    }
+
+    public Task CloseMilestone(int milestone, CancellationToken ct = default)
+    {
+        return board.CloseMilestone(milestone, ct);
+    }
+
+    public Task<IReadOnlyList<FamilyStory>> Wearing(int milestone, string? label = null, CancellationToken ct = default)
+    {
+        return board.Wearing(milestone, label is null ? null : LabelOut(label), ct);
     }
 
     public Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)

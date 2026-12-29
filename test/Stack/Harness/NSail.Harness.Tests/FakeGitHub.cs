@@ -296,7 +296,7 @@ sealed class FakeGitHub : HttpMessageHandler
                 {
                     number = n, title = $"story {n}", createdAt = "2026-11-01T00:00:00Z", updatedAt = "2026-11-08T00:00:00Z",
                     projectItems = new { nodes = new[] { new { id = $"i{n}", updatedAt = "2026-11-08T00:00:00Z", project = new { number = 1 }, fieldValueByName = new { name = Shipped.ContainsKey(n) ? Stages.Released : Locked.Contains(n) ? Stages.InProgress : Stages.Ready } } } },
-                    milestone = Shipped.ContainsKey(n) ? new { number = 1 } : null,
+                    milestone = Shipped.ContainsKey(n) ? new { number = 1, title = "app/v1.0.0", dueOn = (string?)null, state = "CLOSED", issues = new { totalCount = Shipped.Count } } : null,
                     labels = new { nodes = Locked.Contains(n) ? new[] { new { name = Labels.Claimed } } : [] },
                     subIssuesSummary = new { total = 0, percentCompleted = 0 },
                     parent = (object?)null,
