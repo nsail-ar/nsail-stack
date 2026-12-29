@@ -26,6 +26,19 @@ public partial class ReleaseIssueTests
         Assert.Equal(!built, plan.Notes.Contains("#6 waits: its epic #5 is blocked by #2"));
     }
 
+    // A blocker merged where a pin has not brought it holds a release's cut, never the building under the epic it
+    // blocks: the story that adapts the product to the pin's bump may be one of them.
+    [Fact]
+    public void AStoryUnderAnEpicWhoseBlockerOnlyAwaitsThePinIsBuilt()
+    {
+        var plan = Plan(new Fixture().Story(2, "Merged", "area:stack").AwaitingPin(2).Story(5, "Backlog", subs: 1, blockers: [2]).Story(6, "Ready", parent: 5)
+            .Story(7, "Ready", Release, title: "Shop 1.3", blockers: [2]).Wears(7, M13));
+
+        Assert.True(Built(plan, 6));
+        Assert.DoesNotContain("#6 waits: its epic #5 is blocked by #2", plan.Notes);
+        Assert.Contains("release #7 (Shop 1.3) waits for #2", plan.Notes);
+    }
+
     [Fact]
     public void AStoryTwoLevelsUnderABlockedEpicIsHeldToo()
     {

@@ -366,9 +366,9 @@ public static class WorkerPlanner
     {
         var prefixes = new Dictionary<string, string>(options.ReleasePrefixes, StringComparer.OrdinalIgnoreCase);
         foreach (var (product, prefix) in ReleaseIssues.PrefixesOf(workers.Where(w => w.Kind == WorkKind.Release).Select(w => w.Options))) prefixes.TryAdd(product, prefix);
-        // What a release waits for: a story no release of its pinned repository holds, and one the default branch's pin does not hold.
-        return new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease.Concat(board.AwaitingPin).ToHashSet(), i => SuiteRed(i, options))
+        return new ReleaseIssues(issues, options.ReleaseLabel, options.Products, board.AwaitingRelease, i => SuiteRed(i, options))
         {
+            AwaitingPin = board.AwaitingPin,
             Newest = NewestReleases(board, prefixes),
             NewestOfLine = NewestOfLines(board, prefixes),
             LineBranches = board.LineBranches,

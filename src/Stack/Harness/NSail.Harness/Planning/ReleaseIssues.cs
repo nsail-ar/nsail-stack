@@ -95,6 +95,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // The lines' branches of the default repository as the code host lists them (BoardSnapshot.LineBranches).
     public IReadOnlyList<string> LineBranches { get; init; } = [];
 
+    // The stories merged into a pinned repository that the default branch's pin does not hold yet
+    // (BoardSnapshot.AwaitingPin): a release's cut waits for them, and nothing else does.
+    public IReadOnlySet<int> AwaitingPin { get; init; } = new HashSet<int>();
+
     // The stories whose fix merged into a line's branch and is still owed to the default one, each with that
     // branch (BoardSnapshot.OwesMain).
     public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
@@ -480,16 +484,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // `of`: the milestone of the release that asks. What hangs from the story and is placed in another
     // open version's milestone is that version's: an epic that spans two is resolved for each by its own.
-    bool Resolved(Issue story, HashSet<int> seen, int? of = null)
+    // `cut`: asked for a release's cut, which is of the default branch: it waits for that branch's pin too.
+    bool Resolved(Issue story, HashSet<int> seen, int? of = null, bool cut = false)
     {
         if (!seen.Add(story.Number)) return true;
         if (IsRelease(story)) return Published.Contains(story.Number);
         if (story.SubIssues > 0)
         {
             return story.OpenSubIssues <= Children[story.Number].Count(c => c.Parent == story.Number)
-                && Children[story.Number].Where(c => of is null || !Elsewhere(c, of.Value)).All(c => Resolved(c, seen, of));
+                && Children[story.Number].Where(c => of is null || !Elsewhere(c, of.Value)).All(c => Resolved(c, seen, of, cut));
         }
-        return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number);
+        return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number) && !(cut && AwaitingPin.Contains(story.Number));
     }
 
     // Whether the story is placed in an open version's milestone other than this one.
@@ -509,9 +514,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // What the release's cut still waits for: the stories of its scope not yet resolved.
     public IReadOnlyList<string> Waits(Issue release)
     {
-        var waits = Scope(release).Where(c => !Resolved(c, [], release.Milestone?.Number)).Select(c => $"#{c.Number}").ToList();
+        var waits = Scope(release).Where(c => !Resolved(c, [], release.Milestone?.Number, cut: true)).Select(c => $"#{c.Number}").ToList();
         waits.AddRange(release.OpenBlockers.Where(b => b != release.Number).Distinct().Order()
-            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [], release.Milestone?.Number)).Select(b => $"#{b}"));
+            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [], release.Milestone?.Number, cut: true)).Select(b => $"#{b}"));
         return waits.Distinct().ToList();
     }
 
