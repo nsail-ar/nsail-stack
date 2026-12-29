@@ -353,6 +353,87 @@ public partial class PinBumpTests
         Assert.Contains(merges.Items, i => i.Pr == 12);
     }
 
+    const string BuildError = "src/A.cs(1,1): error CS0246: The type 'NsGone' could not be found";
+
+    // The gate's red at the PR's head with no failed test: its build's.
+    static void RedOnItsBuild(Bench bench)
+    {
+        var errors = new HashSet<string> { BuildError };
+        bench.Repo.Said.Add((Pr, $"**Gate (harness), red**\n\n```\n{BuildError}\n```\n{Markers.Gate(false, bench.Sha, Main)}\n{Markers.GateFailed(bench.Sha, Main, errors)}"));
+    }
+
+    [Fact]
+    public async Task ABuildsRedOnAPinThatHoldsMergedWorkWaitsOpenOnTheStoryBuiltOnItsBranch()
+    {
+        var origin = await Pinned();
+        await Put(origin, Branch, Fix, "fixed", "a story's fix");
+        using var bench = await Meeting(origin, "0.1.1650", conflicting: false, commits: 2);
+        RedOnItsBuild(bench);
+        bench.Board.Add(4787, "the lookup behaviour", stage: "Merged", labels: "area:stack");
+        bench.Board.Add(50, "adapt the kits", stage: "Ready").OpenBlockers.Add(4787);
+
+        var outcome = await bench.Run();
+        var again = await bench.Run();
+
+        Assert.Empty(bench.Repo.Closed);
+        Assert.Empty(bench.Repo.Merges);
+        Assert.Equal(0, bench.Builder.Gates);
+        Assert.Equal(3, bench.Board.Cards.Count);
+        var (n, card) = Assert.Single(bench.Board.Cards, c => c.Value.Title == TestsRedTitle);
+        Assert.Contains("p1", card.Labels);
+        Assert.Equal("Ready", card.Stage);
+        var said = Assert.Single(card.Comments).Body;
+        Assert.Contains(BuildError, said);
+        Assert.Contains($"`{Branch}`", said);
+        var told = Assert.Single(bench.Board.Cards[50].Comments).Body;
+        Assert.Contains("This story owns the adaptation", told);
+        Assert.Contains(BuildError, told);
+        Assert.Contains($"PR #{Pr} stays open", told);
+        Assert.Contains($"#{n}", told);
+        Assert.Equal(n, Markers.PinHeldAt(bench.Bodies, bench.Sha));
+        Assert.Equal(2, bench.Bodies.Count);
+        Assert.True(outcome.Failed);
+        Assert.True(again.Idle);
+    }
+
+    [Fact]
+    public async Task ABuildsRedOverMergedWorkFilesNoStoryForTheAdaptationWhenNoneOwnsIt()
+    {
+        var origin = await Pinned();
+        await Put(origin, Branch, Fix, "fixed", "a story's fix");
+        using var bench = await Meeting(origin, "0.1.1650", conflicting: false, commits: 2);
+        RedOnItsBuild(bench);
+        bench.Board.Add(90, TestsRedTitle, stage: "In-Progress");
+
+        await bench.Run();
+
+        Assert.Empty(bench.Repo.Closed);
+        Assert.Single(bench.Board.Cards);
+        Assert.Contains(BuildError, Assert.Single(bench.Board.Cards[90].Comments).Body);
+        Assert.Equal(90, Markers.PinHeldAt(bench.Bodies, bench.Sha));
+    }
+
+    // A second commit that is main's own merged in is no merged work: the red closes the pin to its owner.
+    [Fact]
+    public async Task ABuildsRedOnAPinThatMetMainAndHoldsNoMergedWorkIsStillClosedToTheOwner()
+    {
+        var origin = await Pinned();
+        await Put(origin, "main", PinOf.File, Props("0.1.1652"), "a product moves the pin");
+        using (var first = await Meeting(origin, "0.1.1652", conflicting: true, commits: 1))
+        {
+            await first.Run();
+            var later = new BumpRepo("0.1.1652", remote: origin) { Head = await Shell.Git(origin, "rev-parse", Branch), Commits = 2 };
+            var bench = new Bench { Repo = later, Main = first.Main, Builder = first.Builder };
+            RedOnItsBuild(bench);
+
+            await bench.Run();
+
+            Assert.Single(later.Closed);
+            Assert.StartsWith("fix: the default branch builds at ", Assert.Single(bench.Board.Cards).Value.Title);
+            Assert.Null(Markers.PinHeldAt(bench.Bodies, bench.Sha));
+        }
+    }
+
     [Fact]
     public async Task APinsBranchThatMovedUnderTheJobIsNotOverwritten()
     {

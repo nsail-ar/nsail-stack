@@ -320,7 +320,7 @@ public partial class PinBumpTests
         var plan = SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true));
 
         Assert.DoesNotContain(plan.Items, i => i.Pr == 12);
-        Assert.Contains(plan.Notes, n => n.Contains("pin PR #12 (to 0.1.12) waits open on its red tests: #90"));
+        Assert.Contains(plan.Notes, n => n.Contains("pin PR #12 (to 0.1.12) waits open on its red: #90"));
         var held = Assert.Single(plan.HeldPins);
         Assert.Equal((12, "0.1.12", since), (held.Pr, held.Version, held.Since));
         Assert.Equal([90], held.Stories);

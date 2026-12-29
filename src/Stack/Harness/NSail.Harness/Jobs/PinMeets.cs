@@ -18,8 +18,10 @@ namespace NSail.Harness.Jobs;
 // pin's line and no other: the branch changed nothing else in the file. Any other conflict closes a PR that
 // holds its pin commit alone, as the default branch catching up with it does; one that holds merged work
 // stays open, and the conflict goes to the story built on its branch (PinBumps.Clash).
-public sealed class PinMeets(JobContext ctx, IRepository repo, Workspace workspace)
+public sealed class PinMeets(JobContext ctx, IRepository repo)
 {
+    Workspace Slots => ctx.WorkspaceOf(repo);
+
     // The job's outcome; null for a PR the gate judges as it is, which holds merged work and merges. One
     // the code host reads as conflicting and that merges here is read again on the next pass: its job
     // was planned to meet the default branch, not to run the pin's gate.
@@ -28,12 +30,9 @@ public sealed class PinMeets(JobContext ctx, IRepository repo, Workspace workspa
         var pins = new PinBumps(ctx);
         var main = repo.DefaultBranch;
         var file = bump.Pin.File;
-        var dir = await workspace.Prepare(slot, pr.HeadSha);
-        var tip = await Shell.GitOut(ct, dir, "rev-parse", workspace.Tip);
-        var fork = await Shell.GitOut(ct, dir, "merge-base", "HEAD", tip);
-        var changed = Lines(await Shell.GitOut(ct, dir, "-c", "core.quotePath=false", "diff", "--name-only", fork, "HEAD"));
-        var own = !changed.Contains(file) || OnlyPin(await Show(dir, $"{fork}:{file}"), await Show(dir, $"HEAD:{file}"), bump.Pin);
-        var work = pr.Commits > 1 && (!own || changed.Any(f => f != file));
+        var dir = await Slots.Prepare(slot, pr.HeadSha);
+        var (tip, own, beyond) = await Changes(dir, bump.Pin, ct);
+        var work = pr.Commits > 1 && beyond;
         if (at is not null && !work)
         {
             return await pins.Close(pr, HarnessTexts.Fill(ctx.Texts.BumpBehind, ("file", file), ("at", at), ("version", bump.Version)), $"{main} pins {at} already", ct);
@@ -56,7 +55,7 @@ public sealed class PinMeets(JobContext ctx, IRepository repo, Workspace workspa
 
         await Shell.Git(ct, dir, [.. identity, "commit", "-q", "-m", $"Merge {main} into {pr.HeadRef}"]);
         var head = await Shell.GitOut(ct, dir, "rev-parse", "HEAD");
-        var pushed = await Shell.Run("git", [.. workspace.Guard, "push", "-q", workspace.Url, $"HEAD:refs/heads/{pr.HeadRef}"], dir,
+        var pushed = await Shell.Run("git", [.. Slots.Guard, "push", "-q", Slots.Url, $"HEAD:refs/heads/{pr.HeadRef}"], dir,
             new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct);
         if (pushed.Failure(keep: l => !l.StartsWith("hint:", StringComparison.Ordinal)) is { } why)
         {
@@ -68,6 +67,24 @@ public sealed class PinMeets(JobContext ctx, IRepository repo, Workspace workspa
             : HarnessTexts.Fill(ctx.Texts.PinMeetsBehind, ("main", main), ("sha", head[..8]), ("file", file), ("at", at));
         await repo.Comment(pr.Number, $"{said}\n\n{ctx.Texts.Signature}");
         return new JobOutcome($"pin PR #{pr.Number}: {main} brought into {pr.HeadRef} at {head[..8]} — gated at its new head");
+    }
+
+    // Whether the PR's branch holds merged work: more than its pin commit, and a change since it left the
+    // default branch that is not the pin's line.
+    public async Task<bool> Worked(PullRequest pr, (PinOptions Pin, string Repository, string Version) bump, int slot, CancellationToken ct)
+    {
+        return pr.Commits > 1 && (await Changes(await Slots.Prepare(slot, pr.HeadSha), bump.Pin, ct)).Beyond;
+    }
+
+    // The checkout's head against the default branch's tip: whether it changed nothing in the pin's file but
+    // the pin, and whether it changed anything beyond that line.
+    async Task<(string Tip, bool Own, bool Beyond)> Changes(string dir, PinOptions pin, CancellationToken ct)
+    {
+        var tip = await Shell.GitOut(ct, dir, "rev-parse", Slots.Tip);
+        var fork = await Shell.GitOut(ct, dir, "merge-base", "HEAD", tip);
+        var changed = Lines(await Shell.GitOut(ct, dir, "-c", "core.quotePath=false", "diff", "--name-only", fork, "HEAD"));
+        var own = !changed.Contains(pin.File) || OnlyPin(await Show(dir, $"{fork}:{pin.File}"), await Show(dir, $"HEAD:{pin.File}"), pin);
+        return (tip, own, !own || changed.Any(f => f != pin.File));
     }
 
     // The pin's file as the default branch has it, staged as the merge's: with the pin at the PR's version,

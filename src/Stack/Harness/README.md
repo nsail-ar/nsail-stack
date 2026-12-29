@@ -162,6 +162,11 @@ the files it leaves.
     other red (a build's) is closed and sends what failed to the story that owns the adaptation — the open
     stories the released story (`{key}#{n}` in the PR's body) blocks, else the ones an earlier red pin went
     to (`Texts:BumpOwns` in a comment, still being built), else a new p1 in Ready (`Texts:BumpRedTitle`).
+    One whose branch holds merged work is not closed on such a red: it waits open as on a red of its tests, what
+    failed gone once per head to the story built on its branch (`Texts:BumpBuildRed`), so a newer version is
+    offered over it, carrying the work, while nobody builds that story; the stories that own the adaptation are
+    told as well, and none is filed for it, since a PR of theirs that moves the pin lands this one's work once it
+    meets main.
     Main never takes a pin its gate found red.
     A pin main moved under meets main before its gate (`PinMeets`), so that what a story's PR merged into its
     branch does not go with it. One that conflicts with main in its pin's line alone — a PR that lands the pin

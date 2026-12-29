@@ -167,6 +167,9 @@ public sealed class HarnessTexts
     public string BumpTestsRedTitle { get; set; } = "fix: the default branch's tests pass at the newest {repo} pin";
     public string BumpTestsRedStory { get; set; } = "The pin's PR waits on this story: its gate, which runs every product's browser suite, is red at a {repo} release. This story is built on the pin's branch, and each comment names a gate's failed tests. Each one is sorted against {repo}'s release notes: a test the release made stale is fixed on that branch, test files only, and the pin is gated again; a rule the release breaks goes to a {repo} story that names the test, and the pin waits for the next {repo} release.";
     public string BumpTestsRed { get; set; } = "{repo} `{ref}`: the gate of PR #{pr} (`{branch}`) is red at `{sha}`, so the pin waits open.\n\n```\n{failed}\n```";
+    public string BumpBuildRed { get; set; } = "{repo} `{ref}`: the gate of PR #{pr} (`{branch}`) is red at `{sha}` with no failed test, and its branch holds merged work, so the pin waits open.\n\n```\n{failed}\n```";
+    public string BumpBuildHeld { get; set; } = "Red at `{sha}` with no failed test: this branch holds merged work, so the pin waits open, and what failed went to #{story}, built on this branch.";
+    public string BumpRedKept { get; set; } = "PR #{pr} stays open with the work merged into its branch, and what failed went to #{story}, built on that branch, as well.";
     public string BumpHeld { get; set; } = "Red at `{sha}`: the pin waits open, and its failed tests went to #{story}, built on this branch.";
     public string PinRedAfter { get; set; } = "the whole run of pin PR #{pr} (to {version}), which ended after the pin landed";
     public string PinRedOnMain { get; set; } = "`main` without pin PR #{pr} (to {version}), whose whole run found it";

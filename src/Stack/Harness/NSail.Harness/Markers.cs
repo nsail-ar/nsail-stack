@@ -919,8 +919,8 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:gate:waits:{sha}:{main} -->";
     }
 
-    // A pin's head whose red tests went to the story built on its branch (PinBumps.Hold): it waits open,
-    // and is not sent again until its head moves. No verdict.
+    // A pin's head whose red went to the story built on its branch (PinBumps.Hold, HoldBuild): it waits
+    // open, and is not sent again until its head moves. No verdict.
     public static string PinHeld(string sha, int story, DateTimeOffset at)
     {
         return $"<!-- harness:pin:held:{sha}:{story}:{at.ToUnixTimeSeconds()} -->";

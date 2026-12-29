@@ -84,13 +84,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             {
                 return await pins.Close(pr, HarnessTexts.Fill(ctx.Texts.BumpBehind, ("file", stale.Pin.File), ("at", at), ("version", stale.Version)), $"main pins {at} already", ct);
             }
-            if ((at is not null || pr.Conflicting) && await new PinMeets(ctx, Repo, Workspace).Meet(pr, stale, at, slot, log, ct) is { } met) return met;
+            if ((at is not null || pr.Conflicting) && await new PinMeets(ctx, Repo).Meet(pr, stale, at, slot, log, ct) is { } met) return met;
         }
         // The plan read the thread before this job held the story: another harness may have judged the head since.
         var bodies = await Bodies(prNumber, ct);
         if (Standing(bodies) is { } said)
         {
-            if (bump is { } judged) return await pins.Land(pr, judged, said, bodies, log, ct);
+            if (bump is { } judged) return await pins.Land(pr, judged, said, bodies, log, ct, at => new PinMeets(ctx, Repo).Worked(pr, judged, slot, at));
             log.LogInformation("PR #{Pr}: {Said} at {Sha} already — no gate", prNumber, said, sha[..8]);
             return new JobOutcome($"{said.ToString().ToLowerInvariant()} at {sha[..8]} already — no gate", Idle: true);
         }
@@ -106,7 +106,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         var outcome = await Judged(prNumber, sha, OntoOf(pr), bump, slot, logPath, log, ct);
         if (bump is { } gated && !outcome.Idle && await Bodies(prNumber, ct) is var now && Standing(now) is { } verdict)
         {
-            return await pins.Land(pr, gated, verdict, now, log, ct);
+            return await pins.Land(pr, gated, verdict, now, log, ct, at => new PinMeets(ctx, Repo).Worked(pr, gated, slot, at));
         }
         return outcome;
 
@@ -194,7 +194,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         {
             await Shell.Run("git", ["merge", "--abort"], dir);
             // A pin's conflict the code host has not read yet is no red: it meets main as one it has read.
-            if (bump is { } moved && await new PinMeets(ctx, Repo, Workspace).Meet(await Repo.Pr(prNumber, ct), moved, null, slot, log, ct) is { } met) return met;
+            if (bump is { } moved && await new PinMeets(ctx, Repo).Meet(await Repo.Pr(prNumber, ct), moved, null, slot, log, ct) is { } met) return met;
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateConflict, ("base", onto)), null, "red", new JobOutcome($"red — conflicts with {onto}", Failed: true), log, ct);
         }
         var tree = await Shell.Git(ct, dir, "rev-parse", "HEAD^{tree}");
