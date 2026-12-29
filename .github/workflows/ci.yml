@@ -62,24 +62,6 @@ jobs:
       contents: write
       packages: write
 
-    # The data harnesses create throwaway databases on a real Postgres. TestDatabase connects
-    # to localhost as the role PGUSER names, postgres here where it is unset, and takes the
-    # password from PGPASSWORD (ConnectionStrings.Complete).
-    # The official image from AWS's public mirror: Docker Hub's anonymous pulls are rate-limited
-    # per runner address, and a refused pull fails the build before it starts.
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_PASSWORD: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-
     env:
       PGPASSWORD: ci
       DOTNET_NOLOGO: true
@@ -145,6 +127,30 @@ jobs:
           npx --yes @anthropic-ai/claude-code@2.1.346 plugin validate .claude-plugin/marketplace.json
           npx --yes @anthropic-ai/claude-code@2.1.346 plugin validate plugins/nsail-stack
 
+      # The data harnesses create throwaway databases on a real Postgres. TestDatabase connects
+      # to localhost as the role PGUSER names, postgres here where it is unset, and takes the
+      # password from PGPASSWORD (ConnectionStrings.Complete).
+      # A step and not a service: every registry limits anonymous pulls per runner address, the
+      # runners share theirs, and a service names one registry and fails the build before it
+      # starts. The same official image, from the first that answers.
+      - name: Postgres
+        if: steps.scope.outputs.docs != 'true'
+        run: |
+          for registry in public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library; do
+            if timeout 180 docker pull --quiet "$registry/postgres:18"; then image="$registry/postgres:18"; break; fi
+            echo "::warning::$registry refused the Postgres image"
+          done
+          [ -n "${image:-}" ] || { echo "::error::no registry gave the Postgres image"; exit 1; }
+          docker run --detach --name postgres --env POSTGRES_PASSWORD="$PGPASSWORD" --publish 5432:5432 "$image"
+          # Over TCP: the image's first start answers on its socket before it is up for good.
+          for _ in $(seq 60); do
+            if docker exec postgres pg_isready --quiet --host 127.0.0.1; then exit 0; fi
+            sleep 1
+          done
+          docker logs postgres
+          echo "::error::Postgres is not ready after 60 s"
+          exit 1
+
       # The backup tests run pg_dump, pg_restore and psql against the service, and pg_dump
       # refuses a server of a newer major than its own: the runner's client is older than the
       # service image. Put first on the PATH, because /usr/bin's wrapper picks the runner's own
@@ -152,7 +158,7 @@ jobs:
       - name: Postgres client
         if: steps.scope.outputs.docs != 'true'
         run: |
-          major=18  # the major of the postgres service image above
+          major=18  # the major of the postgres image above
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
