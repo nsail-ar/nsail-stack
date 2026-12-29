@@ -2770,11 +2770,36 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 /* Text wraps anywhere it has to: one unbroken string (a pasted link) in a text or a body cell
    must never widen the column that holds it. A figure or a Whole value is not free text and
-   keeps its one line: anywhere counts in min-content, so it would split them and spare
-   fitColumns nothing to shed. */
+   keeps its one line. anywhere counts in min-content as one character, which is what fitColumns
+   sheds by: no column hides to keep an ordinary word whole. */
 .ns-text,
 .ns-table td.mud-table-cell:not(.ns-col-numeric, .ns-col-money, .ns-col-whole) {
     overflow-wrap: anywhere;
+}
+
+/* WORDS STAY WHOLE in a table drawn as columns, once ns.js settled which columns it shows
+   (fitWords). anywhere alone lets the browser size a column under its own word while another
+   column has room, so the table counts every word: break-word breaks none that fits. A word too
+   wide for the row would then widen the table: the cells of its column (data-ns-wide) keep
+   anywhere, and one of them ("room") holds the column at the widest word the row does have room
+   for (--ns-word-room). A cell spanning
+   columns has none of its own to widen and keeps anywhere too.
+
+   On the screen only: a sheet is laid out at a width no script measured. Child by child, so a
+   table inside a cell answers for its own. */
+@media screen {
+    .ns-table[data-ns-words] > .mud-table-container > .mud-table-root > * > tr > td.mud-table-cell:not([colspan], [data-ns-wide], .ns-col-numeric, .ns-col-money, .ns-col-whole) {
+        overflow-wrap: break-word;
+    }
+
+    .ns-table[data-ns-words] > .mud-table-container > .mud-table-root > * > tr > td.mud-table-cell:not([colspan], [data-ns-wide]) .ns-text {
+        overflow-wrap: inherit;
+    }
+
+    .ns-table[data-ns-words] > .mud-table-container > .mud-table-root > * > tr > td.mud-table-cell[data-ns-wide="room"] {
+        box-sizing: border-box;
+        min-width: var(--ns-word-room);
+    }
 }
 
 /* NsText Secondary: the muted rank of body text. Not Color.Secondary — that is the
