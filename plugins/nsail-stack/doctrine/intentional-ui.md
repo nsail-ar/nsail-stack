@@ -194,12 +194,15 @@ runtime's startup assert on a WebAssembly feature, Blazor's failed start) and ra
 that reloads the document when pressed. One failure reloads on its own: a failed download of a
 `_framework/` file. Either a retired release rendered the document, naming fingerprints the current
 release answers with 404, and the document is sent `no-cache`; or the connection broke, even while
-the browser compiled the runtime as it arrived. `ns.js` knows it by a message that names the file,
-or by a `TypeError` whose frames are all in the loader's own file (`dotnet.js`, fingerprinted or
-not), since the browser's message may name none. It loads the document afresh and posts nothing of
-the boot failure it answers (handled, not uncaught) — once per tab until a boot succeeds, the way a
-bundler's client answers a chunk a deploy retired. Every other failure, and a second download failure,
-waits for the press and is posted: a boot that fails that way fails again, and a loop hides the failure.
+the browser compiled the runtime as it arrived. `ns.js` knows it by a message that names the file;
+by a `TypeError` whose frames are all in the loader's own file (`dotnet.js`, fingerprinted or not),
+since the browser's message may name none; or, when no frame names a script either, by the browser's
+own message that the network cut the compile, matched only in a wording a browser was seen to write.
+Any other `TypeError` without frames may be the page's own request and is not the boot's. It loads
+the document afresh and posts nothing of the boot failure it answers (handled, not uncaught) — once
+per tab until a boot succeeds, the way a bundler's client answers a chunk a deploy retired. Every
+other failure, and a second download failure, waits for the press and is posted: a boot that fails
+that way fails again, and a loop hides the failure.
 
 **Icons are chosen, never defaulted.** A glyph is the entry's one-word name in pictures: it says
 what the thing IS — an envelope for messaging, never the catch-all gear. **No two siblings share

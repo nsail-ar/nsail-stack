@@ -225,6 +225,13 @@ describe("ns.js's boot failure", () => {
       rejected(Object.assign(new TypeError("network error"), { stack: "TypeError: network error\n" + stack }));
     }
 
+    const cut = "WebAssembly compilation aborted: Network error: Response body loading was aborted";
+
+    // The same break as Chromium throws it when the error carries neither a frame nor a file.
+    function compileCut(rows = "") {
+      rejected(Object.assign(new TypeError(cut), { stack: `TypeError: ${cut}${rows && "\n" + rows}` }));
+    }
+
     function failedStart() {
       rejected(Object.assign(new Error("Failed to start platform. Reason: TypeError: network error"), {
         stack: "Error: Failed to start platform.\n    at _i (http://localhost:3000/_framework/blazor.web.js:1:207551)",
@@ -235,6 +242,9 @@ describe("ns.js's boot failure", () => {
       ["the loader's TypeError with a fetch_like frame", fetchFailed],
       ["the loader's TypeError with only an async frame", compileBroke],
       ["the loader's Error that names the file", downloadFailed],
+      ["the browser's TypeError that the network cut the compile, with no frame", () => compileCut()],
+      ["the browser's TypeError that the network cut the compile, with only its own function's row", () => compileCut(
+        "    at WebAssembly.compileStreaming (<anonymous>)")],
       ["a TypeError framed in the loader without a fingerprint", () => compileBroke("    at async http://localhost:3000/_framework/dotnet.js:4:28865")],
       ["a TypeError whose rows name the browser's own functions too", () => compileBroke(
         "    at WebAssembly.compileStreaming (<anonymous>)\n" + compiling + "\n    at async Promise.all (index 0)")],
@@ -267,6 +277,27 @@ describe("ns.js's boot failure", () => {
       expect(reload).not.toHaveBeenCalled();
       expect(handler).not.toHaveBeenCalled();
       expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "TypeError", stack }]);
+    });
+
+    it("loads nothing afresh and posts a cut compile that the page's own script started", () => {
+      const handler = watched();
+      const stack = "    at run (http://localhost:3000/app.js:1:1)";
+
+      compileCut(stack);
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "TypeError", stack }]);
+    });
+
+    it("loads nothing afresh and posts any other TypeError with no frames", () => {
+      const handler = watched();
+
+      rejected(Object.assign(new TypeError("Failed to fetch"), { stack: "TypeError: Failed to fetch" }));
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "TypeError", stack: "" }]);
     });
 
     it("posts a TypeError framed in the runtime's file even when a fresh load answers the boot", () => {
@@ -357,6 +388,46 @@ describe("ns.js's boot failure", () => {
         { source: "Promise", category: "Script", type: "TypeError", stack: compiling },
       ]);
     });
+
+    it("says the failure and posts every error when the frameless compile is cut again after the fresh load", () => {
+      compileCut();
+      reloaded();
+      posts = [];
+
+      const handler = watched();
+
+      compileCut();
+      compileCut();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(sent()).toEqual([
+        { source: "Promise", category: "Script", type: "TypeError", stack: "" },
+        { source: "Promise", category: "Script", type: "TypeError", stack: "" },
+      ]);
+    });
+
+    it("loads nothing afresh and posts a cut compile once the app has answered", () => {
+      const handler = watched();
+
+      (window as any).nsapp.appReady();
+      compileCut();
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+      expect(sent()).toEqual([{ source: "Promise", category: "Script", type: "TypeError", stack: "" }]);
+    });
+
+    it.each(["CompileError", "LinkError", "RuntimeError"] as const)(
+      "says and posts a %s whose message says the network cut the compile, with no fresh load", (type) => {
+        const handler = watched();
+
+        rejected(Object.assign(new WebAssembly[type](cut), { stack: `${type}: ${cut}` }));
+
+        expect(reload).not.toHaveBeenCalled();
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(sent()).toEqual([{ source: "Promise", category: "Script", type, stack: "" }]);
+      });
 
     it("loads afresh again only after a boot has succeeded", () => {
       downloadFailed();
