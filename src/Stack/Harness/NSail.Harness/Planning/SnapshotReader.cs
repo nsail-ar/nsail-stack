@@ -35,8 +35,8 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var releases = await home.Releases(ct);
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
-        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited);
         var unread = new List<string>();
+        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited, unread);
         var (lineBranches, owes, owesUnread) = await ReadOwes(issues, unread, ct);
         var givenUp = new List<string>();
         var published = await ReadPublished(issues, ct);
@@ -539,13 +539,14 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
 
     // The newest page of releases answers first; a product idle past it is asked for by its prefix. In the default
     // repository, whose page that is, the answer is kept, none included, until a release of the prefix shows on the
-    // page. A read the code host fails fails no pass: it reads as none, and is asked again once that is old.
-    async Task<Release?> Newest(IReadOnlyList<Release> releases, string prefix, IRepository repo, CancellationToken ct)
+    // page. A read the code host fails fails no pass: it is answered as failed, with none, and is asked again once
+    // that is old.
+    async Task<(Release? Last, bool Failed)> Newest(IReadOnlyList<Release> releases, string prefix, IRepository repo, CancellationToken ct)
     {
         if (releases.FirstOrDefault(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)) is { } shown)
         {
             _idle.TryRemove(prefix, out _);
-            return shown;
+            return (shown, false);
         }
         var kept = repo == repos.Default;
         if (!kept || !_idle.TryGetValue(prefix, out var known) || known.Failed && DateTimeOffset.UtcNow - known.At > AboveFresh)
@@ -560,7 +561,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             }
             if (kept) _idle[prefix] = known;
         }
-        return known.Last;
+        return (known.Last, known.Failed);
     }
 
     readonly ConcurrentDictionary<string, (Release? Last, bool Failed, DateTimeOffset At)> _idle = new();
@@ -578,7 +579,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             var product = worker.Product!.ToLowerInvariant();
             var prefix = $"{worker.TagPrefixOf(product)}v";
             var own = releases.Where(r => r.Tag.StartsWith(prefix, StringComparison.Ordinal)).ToList();
-            if (own.Count == 0 && await Newest(releases, prefix, repos.Default, ct) is { } idle) own.Add(idle);
+            if ((await Newest(releases, prefix, repos.Default, ct)).Last is { } idle && own.Count == 0) own.Add(idle);
             var unshipped = new List<string>();
             var floor = false;
             foreach (var release in own)
@@ -952,11 +953,12 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // default branch is one only when a PR of it merged into another branch, which the job says
     // (RedLanding.Astray). Shipped: the product published a release after the fix merged, whatever the walk
     // of that release has or has not moved yet. Shipped is read for every product a Release worker names,
-    // enabled on this machine or not, as the andon is lit (ReleaseAndon.Read).
+    // enabled on this machine or not, as the andon is lit (ReleaseAndon.Read). A merged fix whose product's newest
+    // release could not be read is neither: it stays as it stands, and `unread` takes its note.
     // Lit, when given, takes when each open red's newest red was reported (ReleaseJob.LitAt): the andon's
     // two hours run from it. Awaited takes the open PR of its own each red has (AwaitedOf, among prs).
     internal async Task<(List<ReleaseCandidate> Candidates, HashSet<int> Shipped)> ReadRedFixes(List<Issue> issues, Flight flight, IReadOnlyList<Release> releases, CancellationToken ct, DateTimeOffset? at = null, Dictionary<int, DateTimeOffset>? lit = null,
-        IReadOnlyList<StoryPr>? prs = null, Dictionary<int, string>? awaited = null)
+        IReadOnlyList<StoryPr>? prs = null, Dictionary<int, string>? awaited = null, List<string>? unread = null)
     {
         var result = new List<ReleaseCandidate>();
         var shipped = new HashSet<int>();
@@ -984,8 +986,13 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
                 var prefix = $"{release.TagPrefixOf(product)}v";
                 // A check has no tag to ask for.
                 var publishes = release.Repository is { } other ? repos.Of(other) : repos.Default;
-                var newest = release.Workflow is null && !release.Ships ? null
+                var (newest, failed) = release.Workflow is null && !release.Ships ? default
                     : await Newest(release.Repository is null ? releases : [], prefix, publishes, ct);
+                if (failed)
+                {
+                    unread?.Add($"#{i.Number}: whether {product} published since its fix merged could not be read: it stays as it stands until it is");
+                    continue;
+                }
                 if (newest is not null && await ShippedSince(merge, newest, release.Repository is null ? releases : [], prefix, publishes, ct))
                 {
                     shipped.Add(i.Number);

@@ -226,6 +226,31 @@ public class ReleaseAndonTests
         return (await reader.ReadRedFixes(issues, Flight.Empty, [], CancellationToken.None)).Candidates;
     }
 
+    // Whether the product published since the fix merged could not be read: the red is neither shipped nor cut
+    // again on that pass, which says so.
+    [Fact]
+    public async Task AMergedFixWhoseProductsNewestReleaseCouldNotBeReadStaysAsItStands()
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Workers["release-shop"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Shop", Workflow = "release-shop.yml" };
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["MergeOf"] = _ => Task.FromResult<Merge?>(new Merge("fixsha", DateTimeOffset.UtcNow.AddHours(-3))),
+            ["RunsSince"] = _ => Task.FromResult(0),
+            ["LatestRelease"] = _ => Task.FromException<Release?>(new ProviderException("the read failed", 502)),
+            ["Login"] = _ => Task.FromResult("harness"),
+        });
+        var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+        var issues = new Fixture().Story(1, "Merged", title: ShopRed).Build().Issues.ToList();
+        var unread = new List<string>();
+
+        var (candidates, shipped) = await reader.ReadRedFixes(issues, Flight.Empty, [], CancellationToken.None, unread: unread);
+
+        Assert.Empty(candidates);
+        Assert.Empty(shipped);
+        Assert.Equal("#1: whether Shop published since its fix merged could not be read: it stays as it stands until it is", Assert.Single(unread));
+    }
+
     [Fact]
     public async Task AFixMergedInAPinnedRepositoryIsCutOnceItsPinLands()
     {

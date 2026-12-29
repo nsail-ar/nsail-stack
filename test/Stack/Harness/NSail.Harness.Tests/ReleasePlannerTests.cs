@@ -473,6 +473,29 @@ public class ReleasePlannerTests
         Assert.Equal(1, asked);
     }
 
+    // A release of the product on the newest page drops the answer kept while it was idle: idle past the page
+    // again, the product is asked for anew.
+    [Fact]
+    public async Task AProductBackOnTheNewestPageIsAskedForAnewOnceIdlePastItAgain()
+    {
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Workers["release-quay"] = new WorkerOptions { Type = "Release", Enabled = true, Product = "Quay", Workflow = "release-quay.yml" };
+        var asked = 0;
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["LatestRelease"] = _ => Task.FromResult<Release?>(new Release(++asked == 1 ? "quay/v1.2.0" : "quay/v1.3.0", DateTimeOffset.UtcNow.AddDays(-9))),
+        });
+        var reader = new SnapshotReader(new MemoryBoard(), new RepositorySet([(repo, options.Repositories[0])]), null!, options);
+
+        var first = await reader.ReadUnshipped([], CancellationToken.None);
+        await reader.ReadUnshipped([new Release("quay/v1.3.0", DateTimeOffset.UtcNow)], CancellationToken.None);
+        var third = await reader.ReadUnshipped([], CancellationToken.None);
+
+        Assert.Equal("quay/v1.2.0", first.GetValueOrDefault("quay"));
+        Assert.Equal("quay/v1.3.0", third.GetValueOrDefault("quay"));
+        Assert.Equal(2, asked);
+    }
+
     // Nothing is merged back from a release branch: a story or a PR about one holds no cut.
     [Fact]
     public void ADaysCutWaitsForNoFixCarriedBackToMain()

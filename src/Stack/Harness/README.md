@@ -984,7 +984,8 @@ the files it leaves.
   still alone, and under one whose red story a job has locked it says whose job (machine, job, last renewal). Main's gate, the release's while an andon is lit, is no sign that the
   release moves: every merge of the line moves main. The andon stays lit; nothing unsticks it but what it waits for. It lifts when
   the red story ships (its walk moves it to Released, or its product published a release after the fix merged, read on every
-  machine whether it cuts that product or not) or a hand closes it; a story a hand holds
+  machine whether it cuts that product or not; on a pass that could not read the product's newest release the red
+  stays as it stands, neither shipped nor cut again, and the plan's notes say so) or a hand closes it; a story a hand holds
   (`ruling`, `hand`, `blocked`, `stalled`, `unwalkable`) keeps it lit and says so. A red story (a suite's or a red
   main's, `HarnessTexts.IsRed`) never asks a hand: a builder's question sends it to Analyze with no
   `ruling` (event `Reanalyze`; with a PR open, the next round decides it), a reviewer's crack goes
