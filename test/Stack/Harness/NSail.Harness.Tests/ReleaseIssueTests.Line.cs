@@ -513,6 +513,27 @@ public partial class ReleaseIssueTests
         Assert.StartsWith("This release waits for #6, which is closed: its fix merged into `release/shop/1.2`", word.Text);
     }
 
+    // A story of the fix that ended with no PR is not skipped: its work is the commit its analysis named, which the
+    // line's tip must hold; with none named, or one the branch lacks, the fix is not cut and the story is named.
+    [TheoryOn("linux")]
+    [InlineData("none", "#41 (no PR of it merged, and its analysis named no commit)")]
+    [InlineData("main", "#41 (no PR of it merged, and the branch lacks the commit its analysis named)")]
+    [InlineData("line", null)]
+    public async Task AStoryOfAFixThatEndedWithNoPrIsHeldByTheLineOrTheFixIsNotCut(string named, string? astray)
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var tip = await FixedOnTheLine(rig, 42);
+        var done = rig.Board.Add(41, "done with no PR", stage: Stages.Closed, labels: ["area:shop"], closedAt: DateTimeOffset.UtcNow);
+        if (named != "none") done.Comments.Add(new(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([named == "line" ? tip : (await rig.Head("main"))!])}", rig.Board.Actor));
+        var issue = Issue(rig, "shop/v1.0.1", scope: [41, 42]);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(astray is null, rig.Repo.Dispatched.Count == 1);
+        if (astray is not null) Assert.Contains($"`{Line}` does not hold the work of {astray}", Said(issue));
+    }
+
     // A release that opens a line is cut from main: under its lock the code host is asked what main is owed, whatever
     // this process saw of lines, and the release waits while a fix of an earlier line is not carried.
     [TheoryOn("linux")]

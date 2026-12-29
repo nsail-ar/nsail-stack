@@ -221,6 +221,7 @@ public sealed class HarnessTexts
     public string NamedRan { get; set; } = "The red's tests ran on it: {tests}.";
     public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
     public string DoneOwesMain { get; set; } = "This story's fix merged into `{branch}` ({prs}) and `{default}` does not hold it yet: `{verdict}` would end the story short of its carry. The analysis ends `ready`, for the builder to carry it; a fix `{default}` must not get wears `no-carry`, a hand's label.";
+    public string DoneOffItsLine { get; set; } = "This story is of the fix `{version}`, which is cut from `{branch}`, and that branch does not hold {what}: `done` would leave the story out of that version. The analysis ends `ready`, for the builder to bring the change to `{branch}` by the story's PR into it (the commit of `{default}`, picked with `-x`); `{default}` already holds it, so no carry is owed.";
     public string DoneFixNotThere { get; set; } = "The analysis named {sha} as holding this story's work, and the default branch holds no such commit.";
 
     // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag

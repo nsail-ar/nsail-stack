@@ -320,6 +320,11 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     refusal = refused;
                     break;
                 }
+                if (await OffItsLine(n, fix, ct) is { } offLine)
+                {
+                    refusal = offLine;
+                    break;
+                }
                 if (fix.Count > 0) comment = $"{comment.TrimEnd()}\n\n{Markers.Fix(fix)}";
                 await Post("Done");
                 return new Ending("done", "Done");
@@ -469,6 +474,25 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var owed = await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, n, ct);
         if (owed.Count == 0) return null;
         return HarnessTexts.Fill(ctx.Texts.DoneOwesMain, ("verdict", verdict), ("branch", owed[^1].Base), ("default", ctx.Repos.Default.DefaultBranch), ("prs", string.Join(", ", owed.Select(pr => $"#{pr.Number}"))));
+    }
+
+    // Why `done` cannot end a story of a fix (ReleaseIssues.PatchOf): the fix is cut from its line's branch, and
+    // that branch holds neither the commits the analysis named nor, with none named, a merge of the story. Done
+    // so, the version would publish without it. Null for any other story, and where the line holds the work.
+    async Task<string?> OffItsLine(int n, IReadOnlyList<string> fix, CancellationToken ct)
+    {
+        if (!ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Repo, ctx.Options, n, ct) is not { } patch) return null;
+        var mirror = await ctx.Workspace.Tags();
+        var line = await ReleaseJob.LineAt(ctx.Options, patch.Product, patch.Version, mirror, ct);
+        var lacks = new List<string>();
+        foreach (var sha in fix)
+        {
+            if (line is null || (await Shell.Run("git", ["merge-base", "--is-ancestor", sha, line.Value.Sha], mirror, ct: ct)).ExitCode != 0) lacks.Add($"`{sha[..Math.Min(8, sha.Length)]}`");
+        }
+        if (fix.Count == 0 && (await ctx.Repos.Default.PrsOf(n, "merged", ct)).Any(pr => pr.MergeSha is not null && pr.Base == patch.Branch)) return null;
+        if (fix.Count > 0 && lacks.Count == 0) return null;
+        var what = fix.Count == 0 ? "any work of this story: the analysis named no commit, and no PR of the story merged into it" : $"{string.Join(", ", lacks)}, which the analysis named";
+        return HarnessTexts.Fill(ctx.Texts.DoneOffItsLine, ("version", patch.Version), ("branch", patch.Branch), ("what", what), ("default", ctx.Repos.Default.DefaultBranch));
     }
 
     async Task<(IReadOnlyList<string> Shas, string? Refused)> NamedFix(int n, string title, string dir, string named, CancellationToken ct)

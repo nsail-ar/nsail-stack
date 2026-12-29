@@ -652,15 +652,25 @@ public sealed partial class ReleaseJob
 
     // Why a fix cannot be cut at its line's tip: a story of the release's scope has its work merged, and none
     // of it is a merge into a line's branch the tip holds — it was built on the default branch, or in another
-    // repository. Cut so, the version would publish without it. Null where the tip holds every story's work; a
-    // story with nothing merged has none to hold.
+    // repository — or it ended with no PR, and the tip lacks the commit its analysis named, or it named none. Cut
+    // so, the version would publish without it. Null where the tip holds every story's work.
     async Task<string?> Astray(ReleaseBrief release, string tip, string dir, CancellationToken ct)
     {
         var astray = new List<string>();
-        foreach (var story in release.Below.Select(b => b.Story.Number).Distinct().Order())
+        foreach (var story in release.Below.Where(b => b.Story.SubIssues == 0).Select(b => b.Story.Number).Distinct().Order())
         {
             var merged = await ctx.Repos.PrsOf(story, "merged", ct);
-            if (merged.Count == 0) continue;
+            if (merged.Count == 0)
+            {
+                // A story ended with no PR: its work is the commits its analysis named, which the tip must hold.
+                var named = ctx.Markers.FixOf(await ctx.Board.Comments(story, ct), await Repo.Login(ct));
+                // This release's own red, resolved by a hand, names nothing: the suite, run again at the tip, judges it (LineRed).
+                if (named is null && await SaidOnIssue(release.Issue.Number, Markers.ReleaseRed(story), ct)) continue;
+                var there = named is not null;
+                foreach (var sha in named?.Shas ?? []) there &= await Holds(dir, tip, sha);
+                if (!there) astray.Add($"#{story} ({(named is null ? "no PR of it merged, and its analysis named no commit" : "no PR of it merged, and the branch lacks the commit its analysis named")})");
+                continue;
+            }
             var held = false;
             foreach (var pr in merged.Where(pr => pr.MergeSha is not null && pr.Repo == Repo.Name && IsLineBranch(pr.Base)))
             {

@@ -871,6 +871,32 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains($"`main` does not hold it yet: `{verdict}` would end the story short of its carry", StringComparison.Ordinal));
     }
 
+    // A fix is cut from its line's branch: `done` ends a story of it only where that branch holds the commit the
+    // analysis named. On main alone, the version would publish without it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoneOnAStoryOfAFixIsTakenOnlyWhereItsLineHoldsTheCommitItNames(bool held)
+    {
+        _lined = true;
+        _releaseLabel = "release";
+
+        var (board, outcome) = await Run(Done(clone => Head(clone) + "\n"), "a story", b =>
+        {
+            var seed = Path.Combine(_root, "seed");
+            Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
+            Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "the fix, on main").GetAwaiter().GetResult();
+            Shell.Git(seed, "push", "-q", "origin", "main").GetAwaiter().GetResult();
+            if (held) Shell.Git(seed, "push", "-q", "origin", "HEAD:refs/heads/release/shop/1.3").GetAwaiter().GetResult();
+            b.Cards[1].Milestone = b.Titled("shop/v1.3.1").Number;
+            b.Add(7, "Shop 1.3.1", stage: Stages.Backlog, labels: ["release", "area:shop"]).Milestone = b.Cards[1].Milestone;
+        }, "area:shop");
+
+        Assert.Equal(held, outcome.Event == "Done");
+        Assert.Equal(!held, board.Cards[1].Comments.Any(c => c.Body.Contains("is cut from `release/shop/1.3`, and that branch does not hold", StringComparison.Ordinal)
+            && c.Body.Contains("`main` already holds it, so no carry is owed", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task AClosedVerdictOnAStoryWithoutTelemetryIsRefusedAndSentAgain()
     {
