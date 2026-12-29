@@ -19,8 +19,8 @@ underneath, never in your API) and React packages that speak the same messages.
 It is the foundation of the [NSail](https://github.com/nsail-ar) products, published here as MIT
 NuGet packages.
 
-> **Status: pre-release (0.x).** A new version ships at each release of `main`. The API still
-> moves; pin a version and read the changes before you bump it.
+> **Status: pre-release (0.x).** New versions ship often. The API still moves;
+> pin a version and read the changes before you bump it.
 
 ## Start here
 
