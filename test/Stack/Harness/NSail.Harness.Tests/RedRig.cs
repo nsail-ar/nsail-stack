@@ -229,7 +229,8 @@ sealed class RedRig : IDisposable
     public async Task Released(string tag, string sha)
     {
         await Shell.Git(Remote, "tag", tag, sha);
-        Repo.Newest = new Release(tag, DateTimeOffset.UtcNow);
+        if (ReleaseVersion.PreRelease(tag)) Repo.Builds.Add(new Release(tag, DateTimeOffset.UtcNow));
+        else Repo.Newest = new Release(tag, DateTimeOffset.UtcNow);
     }
 
     public Task Push(string sha, string branch)
@@ -300,6 +301,14 @@ sealed class RedRig : IDisposable
 
         // The releases published before the newest, newest first.
         public List<Release> Older { get; } = [];
+
+        // The pre-releases, which no list of the releases shows.
+        public List<Release> Builds { get; } = [];
+
+        public async Task<Release?> ReleaseAt(string tag, CancellationToken ct = default)
+        {
+            return (await Releases(ct)).Concat(Builds).FirstOrDefault(r => r.Tag == tag);
+        }
 
         public List<(string Workflow, string Inputs)> Dispatched { get; } = [];
 

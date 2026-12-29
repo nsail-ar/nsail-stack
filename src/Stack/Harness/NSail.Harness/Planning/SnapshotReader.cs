@@ -24,6 +24,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         await ReadStamps(ct);
         var issues = (await board.Stories(ct)).ToList();
         repos.Fixes(!string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) && issues.Any(i => NamesFix(i.Milestone) || NamesFix(i.ParentMilestone)));
+        var runs = await ReadRuns(issues, ct);
+        // A build left its line's branch, where what is found in it is fixed.
+        if (runs.Values.Any(r => r.Last is not null)) repos.Lines();
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
         var main = await home.Head(home.DefaultBranch, ct);
@@ -37,7 +40,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
         var unread = new List<string>();
-        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited, unread);
+        var (candidates, shipped) = await ReadRedFixes(issues, flight, WithBuilds(releases, issues, runs), ct, now, lit, prs, awaited, unread);
         var (lineBranches, owes, owesUnread) = await ReadOwes(issues, unread, ct);
         var givenUp = new List<string>();
         var published = await ReadPublished(issues, ct);
@@ -65,6 +68,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             StampedMilestones = StampedIn(StampedBefore(stamped)),
             Dispatched = await ReadDispatched(issues, releases, ct),
             AnalyzedScopes = await ReadAnalyzed(issues, ct),
+            Runs = runs,
             RecordedMilestones = Recorded(issues),
             UnsettledReleases = Unsettled(issues),
             Milestones = milestones,
@@ -194,7 +198,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             string? tag = null;
             if (ReleaseIssues.ProductOf(i.Labels, products) is { } product && prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is { } prefix)
             {
-                foreach (var candidate in pressed.Candidates(prefix, releases))
+                // A build is a pre-release, in no list of the releases: asked for by its tag, while its press is waited for.
+                IReadOnlyList<Release> among = pressed.Version is { } version && Jobs.ReleaseVersion.PreRelease(Jobs.ReleaseVersion.TagOf(prefix, version))
+                    ? await repos.Default.ReleaseAt(Jobs.ReleaseVersion.TagOf(prefix, version), ct) is { } build ? [build] : []
+                    : releases;
+                foreach (var candidate in pressed.Candidates(prefix, among))
                 {
                     if (pressed.Version is null && !await Holds(candidate, pressed.Sha, ct)) continue;
                     tag = candidate;
@@ -229,6 +237,37 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (known.Scope is { } scope) analyzed[i.Number] = scope;
         }
         return analyzed;
+    }
+
+    // The run of each release issue, by when the issue was last touched.
+    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseRun Run)> _runs = [];
+
+    // Where each open release issue of a product whose releases have rings stands (ReleaseRun), whatever its stage: a
+    // job that broke leaves one in Ready with its builds said.
+    internal async Task<IReadOnlyDictionary<int, ReleaseRun>> ReadRuns(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var runs = new Dictionary<int, ReleaseRun>();
+        foreach (var i in ReleaseRun.Ringed(issues, options))
+        {
+            if (!_runs.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                var login = await repos.Default.Login(ct);
+                var said = await board.Comments(i.Number, ct);
+                known = _runs[i.Number] = (i.TouchedAt, ReleaseRun.Read(said, _markers, login));
+                Record(i.Number, said, login);
+            }
+            runs[i.Number] = known.Run;
+        }
+        return runs;
+    }
+
+    // The releases with the first build of each run that was cut from the default branch: a red whose fix merged there
+    // before it is in it, and its own cut is not made again. The builds after it are of the line's branch.
+    IReadOnlyList<Release> WithBuilds(IReadOnlyList<Release> releases, IReadOnlyList<Issue> issues, IReadOnlyDictionary<int, ReleaseRun> runs)
+    {
+        var patches = issues.Where(i => NamesFix(i.Milestone)).Select(i => i.Number).ToHashSet();
+        var builds = runs.Where(r => r.Value.Last is not null && !patches.Contains(r.Key)).Select(r => new Release(r.Value.Builds[0].Tag, r.Value.Builds[0].At)).ToList();
+        return builds.Count == 0 ? releases : [.. releases.Concat(builds).OrderByDescending(r => r.PublishedAt)];
     }
 
     // The milestone a release issue's cut recorded (Markers.ReleaseMilestone), by its newest word that names one: it

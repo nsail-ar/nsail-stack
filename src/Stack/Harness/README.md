@@ -493,7 +493,7 @@ the files it leaves.
     rather than guess its build. A product may declare how its releases are walked before that tenant takes them
     (`Ring`; with none, they are walked there): `Mode: Own`, on a ring of the release's own — a clone of the test
     environment, at `Ring.Url` where a hand keeps one address for every release of the product —, or `Mode: None`, on the
-    tenant itself. A `Ring` needs `Board:ReleaseLabel` and an Ops to ask (`Harness:Ops:Rings`, below), and `Mode: None` names no `Url`: the start refuses the product, naming it. A build runs the story when its history holds the story's merge on main, or a
+    tenant itself. A `Ring` needs `Board:ReleaseLabel` and, unless it names a `Url`, an Ops to ask (`Harness:Ops:Rings`, below); `Mode: None` needs an absolute `Tenant` and names no `Url`: the start refuses the product, naming it. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick), or the
     story's newest merge into a line's branch (`release/{product}/{X.Y}`: a patch holds that merge, and never its carry to main;
     a story worked again merges there again, and a build, a cut or a line's tip that holds only its earlier merge does not hold its work;
@@ -577,7 +577,8 @@ the files it leaves.
     past it, how it runs against its time (`50% del tiempo, 5% mergeado: atrasado`: the two shares new work is
     ordered by; ten points apart is behind or ahead), its release issue and stage, where that release stands — on course while its cut waits only
     for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
-    wait for, ready and waiting its turn behind the release that cuts, still to arm in Backlog or Analyze, on its way out (`saliendo`) while its cut runs (In-Progress) — or `cedió el turno`, where it stands in its cut and gave the fleet's turn up —, in test
+    wait for, ready and waiting its turn behind the release that cuts, still to arm in Backlog or Analyze, on its way out (`saliendo`) while its cut runs (In-Progress) — or `cedió el turno`, where it stands in its cut and gave the fleet's turn up —, with its build
+    waiting for its ring, being walked there, or walked and on its way out where its product has a `Ring`, in test
     (`en test`) once published and being walked, whatever came back from the walk, or held, by its
     own hold and who can lift it, by what its cut waits for beyond its scope, by the plan's other notes about it, or by a story still to land that is itself held
     (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
@@ -1301,8 +1302,8 @@ the files it leaves.
     While the repository has neither that branch nor a tag of
     the line no builder takes
     the story, said once on it (`LineMissing`, `harness:line-missing`), with a release issue or without. A story routed to another repository is
-    built there as ever. Until a patch has a ring of its own, a patch of an older line cannot be walked on a
-    test tenant that follows the newest version: its stories wait for a hand.
+    built there as ever. A patch of an older line cannot be walked on a test tenant that follows the newest
+    version: where its product has no `Ring`, its stories wait for a hand.
     The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with
     `LineLanded`, which names the PR as `harness:line-merged:<pr>`), the story is back in Ready and owes main the
     same change: its next voyage is the carry. While the code host's list of merged PRs does not show that PR
@@ -1548,6 +1549,73 @@ the files it leaves.
     round on its open PR goes on, and a bug, the andon's own work, a red, what hangs from a red and the carry
     of a fix its line already holds are never held. Under an epic the note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
     however deep, are ordered and tiered with the epics' (`epic`) from its first one.
+  - **A release walked before its version** (a product with a `Ring`; with none, everything above is all there
+    is). Its cut publishes a **build** of the version and not the version: `shop/v1.3.0-rc.1`, the next `rc` of
+    its tags, on its workflow or its machine as any cut, and as a pre-release, which no reader takes for the
+    product's newest version nor for a release of it. The issue says it with its commit (`HarnessTexts.ReleaseBuilt`,
+    `harness:release-built {tag} {sha}`) and stays In-Progress; the line's branch is born there when the version
+    opens its line, before that word, so what comes later is built on it. A job that stopped between the tag and
+    the word is finished by the next one. Only a release issue publishes such a product: the day's cut, a red's
+    cut and the last green run their suite and publish nothing, and one whose Release worker cuts packages, or
+    another repository, is refused at the start. `Ring.Needs` (`Repository`, `Version`) is the least a build
+    carries of a pinned repository to be put on a ring: a commit that pins less is refused before anything is
+    published, with `hand`.
+    - **What it is** is read from the crew's words on its issue and from nothing in memory (`ReleaseRun`): a
+      harness that starts goes on from the word the last one left.
+    - **Its ship** (`ShipJob` on the build's tag, by whichever harness takes the `Ship` item while the issue does
+      not say it) is the stamp of a version's with these differences: what went in is this release's to walk, so a
+      landed story with no milestone is given the release's and a held one that wears a milestone of no version (a
+      sprint's) keeps it and is this release's by the ship's word; a Merged story planned for another open version
+      stays Merged, for that one; another product's is neither. It closes nothing, and says the stories it brought
+      (`harness:build-shipped {tag} {stories}`). `ReleaseIssues.ReleaseOf` answers this release for each.
+    - **Its ring** (`ReleaseRings`, once a pass, by whichever harness of the fleet takes the issue's lock). `Mode: Own`:
+      Ops is asked to make it at the build, with `hotfix` when the version is a patch, whose ring lives beside the
+      product's open release. `Mode: None`: Ops is asked to update the product's test ring, one release of the
+      product at a time. `Ring.Url`: a hand keeps it, and Ops is asked nothing. The ask is said
+      (`harness:ring-asked {tag}`), and the ring (`harness:ring {url} {tag}`) on Ops' `Done` alone: a build that runs
+      and whose records do not arrive is not up. The issue's words and Ops' answers are read again under the lock
+      before anything is asked or said, so a word that was not written is written by the next pass and nothing is
+      asked for twice.
+    - **What it waits for and what it does not.** Ops silent, a 5xx or a 401: a note in the plan, and the ask again.
+      A rule of Ops that ends by itself (another ring in its place, another act on it): the same. A ring not up
+      `Harness:Ops:Rings:Minutes` (60) after it was asked for, one that failed twice at a build — the first time it is
+      said (`harness:ring-failed`), and a failed make is removed and made anew — and one Ops refuses by any other rule: said
+      once with Ops' reason (`harness:ring-held`), with `hand`, and asked for again once `hand` is lifted. A ring a
+      person took down in Ops, or is taking down, is said the same way (`HarnessTexts.RingTaken`) and made again
+      only once `hand` is lifted. A held release keeps its ring; the plan's note says how long ago each was asked for.
+    - **Its removal** is a pass's too, for a ring that no open release wants: whoever closed the issue, or deleted it.
+      The ring is on record from before it is asked for until Ops says it is gone, as a lock named
+      `ring-{product}-{issue}` that no job holds and no sweep releases. The issue says it is removed
+      (`harness:ring-gone`) before Ops is asked, which is what tells it from a person's removal. A removal that fails is asked for again
+      every ten minutes. Taking `Ring` off every product leaves what lives: with nothing configured no pass reads
+      the records, so close its releases first, or take the rings down in Ops.
+    - **Its next builds.** From its first build on a release is its line's: a story its milestone places is built on
+      the line's branch and carried to the default one, as a fix's (*A fix's stories*), a new one and one the walk
+      sent back alike. Once everything it holds landed and some of it after the build (it stands Merged), the
+      release job takes the issue again and publishes the next `rc` at that branch's tip, the whole suite and the
+      check it needs run there; its red is a story of the release. Nothing of the default branch holds it, nor does an
+      earlier line's fix owed to that branch. A story that landed anywhere else, or a branch that does not hold the build
+      before, is refused with `hand`: nothing is left out in silence. The next build's ship moves and names only what it brings,
+      and only that is walked again. The ring goes to it once no walk of the release's stories runs, and
+      from the build's word until the ring runs it no walk starts there.
+    - **A preview** (an issue with no milestone) is a build of the next version, `shop/v1.4.0-preview.{issue}`,
+      whatever lines the product has. It gets a ring, is walked by whoever asked for it, publishes no version and
+      brings nothing to the board; closing its issue removes its ring. A product of `Mode: None` has no ring to give one: it is refused.
+    - **Its version.** Once every story it holds is walked and closed, the ones its build brought with no milestone
+      or a sprint's included, two things follow, neither waiting for the other. Its ring of its own is removed;
+      a story that enters the release after that asks for none at a build it is not in: the ring comes with the next
+      `rc`. And the release job publishes the version, `shop/v1.3.0`, at the last build's commit: no suite runs again,
+      and the workflow or the machine **builds that commit once more** under the version's number — the same source as
+      what was walked, not the same image. From its word on (`harness:release-published`) all is a version's as above:
+      the issue waits in QA, its ship stamps, the pass closes the issue and its milestone. A fix merged into an earlier
+      line after the release's first build is in no build of it: said once with `hand` before the version
+      (`ReleaseWithout`, `harness:release-without {story}`), which publishes without it once the label is lifted.
+    - **What only the test tenant proves**, a story with `walk-on-test` of a product with rings of its own, is walked
+      last: it holds neither the ring nor the version, and does hold the close. Its walk waits for the product's test
+      tenant to run a build that holds it, or its carry, and that tenant takes no pre-release: that is the version, or
+      a later one. One its walk sends back is fixed as any published version's story. A preview has none, and nothing
+      of it reaches the test tenant. A product of `Mode: None` makes no difference of the label, and needs a tenant
+      that says which build it runs (`Live.Header`): one read at its newest tag would never show a build.
   - **Limits.** A release issue is for a product released from the default repository: one whose Release worker
     names a `Repository`, or that no Release worker of the fleet cuts (a worker's `Product` is the product's
     name in `Harness:Products`), is said in the plan's notes and never cut. A milestone is one repository's: a
@@ -1775,7 +1843,8 @@ start, since a token of one Ops is sent to no other. Its doors are `release-ring
 `api/ops/node/`. An ask answers at once with where the act stands, or with the rule that refuses it, and is
 safe to repeat: asking again is how it is followed. An Ops that is down, answers a 5xx or a page that is not
 its own, or does not know the token (said once in the log, as a warning) fails nothing: what asked waits and
-says why, and nothing is asked again for two minutes.
+says why, and nothing is asked again for two minutes. `Minutes` is how long a ring asked for is waited for
+before a hand is.
 
 The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, every `Minutes`): a
 `HarnessReport` POSTed to `api/ops/node/harness` — the machine, its version, its status and its stats,

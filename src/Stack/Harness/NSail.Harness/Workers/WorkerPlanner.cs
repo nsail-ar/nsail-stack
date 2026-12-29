@@ -141,11 +141,12 @@ public static class WorkerPlanner
         // A release is one to start where the job its worker would run next is its own — not its product's
         // red, nor a cut in flight — and that job may start here. What kept it from the plan is said once.
         var unplanned = new List<string>();
+        var builds = released.Unshipped();
         var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds, (w, issue) =>
-            OnItsOwn(w, board, issues, options, unplanned, new Dictionary<string, Issue> { [w.Options.ReleaseKey!] = issue }).FirstOrDefault(i => i.Kind == WorkKind.Release && i.Story == issue.Number) is { } cut && may(w, cut));
+            OnItsOwn(w, board, issues, options, unplanned, new Dictionary<string, Issue> { [w.Options.ReleaseKey!] = issue }, builds).FirstOrDefault(i => i.Kind == WorkKind.Release && i.Story == issue.Number) is { } cut && may(w, cut));
         notes.AddRange(askedNotes);
         items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w, null))
-            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked))
+            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked, builds))
             .Select(item => andon.Count > 0 && ReleaseAndon.Owns(item, andon) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
         notes.AddRange(unplanned.Except(notes).ToList());
         // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
@@ -410,6 +411,8 @@ public static class WorkerPlanner
             Analyzed = board.AnalyzedScopes,
             Unsettled = board.UnsettledReleases,
             Live = board.LockHolders.Where(h => board.ReadAt - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
+            Rings = options.Rings,
+            Runs = board.Runs,
             Now = board.ReadAt,
         };
     }
@@ -445,7 +448,7 @@ public static class WorkerPlanner
         return newest;
     }
 
-    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked)
+    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked, IReadOnlyList<(string Product, string Tag)> builds)
     {
         var flight = board.Flight;
         switch (w.Kind)
@@ -457,6 +460,10 @@ public static class WorkerPlanner
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
                     yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{tag} published", wf, Worker: w.Name, ProductName: product, Tag: tag);
+                }
+                foreach (var (built, build) in builds.Where(b => ReleaseIssues.Cuts(w, b.Product) && w.Options.Repository is null && !flight.ShipTags.Contains(b.Tag)))
+                {
+                    yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{build} built", wf, Worker: w.Name, ProductName: built, Tag: build);
                 }
                 if (flight.ReleaseWorkflows.Contains(wf)) break;
                 var fix = board.Releases.FirstOrDefault(r => r.Workflow == wf);

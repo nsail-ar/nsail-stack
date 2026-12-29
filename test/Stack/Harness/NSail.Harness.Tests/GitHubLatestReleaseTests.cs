@@ -48,6 +48,25 @@ public class GitHubLatestReleaseTests
         Assert.Equal(["shop/v1.3.0"], (await repo.Releases()).Select(r => r.Tag));
     }
 
+    sealed class OneTag(string tag, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var known = Uri.UnescapeDataString(request.RequestUri!.AbsolutePath) == $"/repos/o/r/releases/tags/{tag}";
+            return Task.FromResult(new HttpResponseMessage(known ? HttpStatusCode.OK : HttpStatusCode.NotFound) { Content = new StringContent(known ? body : """{"message":"Not Found"}""", Encoding.UTF8, "application/json") });
+        }
+    }
+
+    // Asked for by its very tag it is there, and a tag with no release is none.
+    [Fact]
+    public async Task APreReleaseIsFoundByItsTag()
+    {
+        var repo = Repo(new OneTag("shop/v1.4.0-rc.1", Published("shop/v1.4.0-rc.1", 20)));
+
+        Assert.Equal("shop/v1.4.0-rc.1", (await repo.ReleaseAt("shop/v1.4.0-rc.1"))?.Tag);
+        Assert.Null(await repo.ReleaseAt("shop/v1.4.0-rc.2"));
+    }
+
     // Nor is its tag the newest of a line.
     [Fact]
     public async Task APreReleasesTagIsNotTheNewestOfItsLine()

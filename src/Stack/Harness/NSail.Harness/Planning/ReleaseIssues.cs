@@ -86,6 +86,112 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // (Markers.ClaimLapse). A lock left longer is no job's, whether or not a sweep took it off yet.
     public IReadOnlySet<int> Live { get; init; } = new HashSet<int>();
 
+    // How the releases of each product are walked before their version, by its name (ProductOptions.Ring): one that
+    // is not here publishes its version at its cut.
+    public IReadOnlyDictionary<string, RingOptions> Rings { get; init; } = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase);
+
+    // Where each open release issue of those products stands between its first build and its version (ReleaseRun).
+    public IReadOnlyDictionary<int, ReleaseRun> Runs { get; init; } = new Dictionary<int, ReleaseRun>();
+
+    public static IReadOnlyDictionary<string, RingOptions> RingsOf(HarnessOptions options)
+    {
+        var rings = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase);
+        foreach (var product in Products(options).Keys)
+        {
+            if (options.RingOf(product) is { } ring) rings[product] = ring;
+        }
+        return rings;
+    }
+
+    // The release's run, once it published a build that waits for its walk; null for any other.
+    public ReleaseRun? Walking(Issue release)
+    {
+        return Runs.TryGetValue(release.Number, out var run) && run is { Last: not null, Published: false } ? run : null;
+    }
+
+    // Whether the release has cut its branch: what a later version holds is built on the default one from there on.
+    bool HasCut(Issue release)
+    {
+        return release.Stage == Stages.InProgress || Published.Contains(release.Number) || Walking(release) is not null;
+    }
+
+    // The stories the release's walk is made of: each open one of its scope, and for one that has parts its open parts.
+    IReadOnlyList<Issue> Leaves(Issue release)
+    {
+        var leaves = new SortedDictionary<int, Issue>();
+        var seen = new HashSet<int>();
+        void Add(Issue story)
+        {
+            if (!seen.Add(story.Number) || IsRelease(story) || red(story)) return;
+            if (story.SubIssues == 0) leaves[story.Number] = story;
+            foreach (var part in Children[story.Number].Where(c => !Elsewhere(c, release.Milestone!.Number))) Add(part);
+        }
+        foreach (var story in Scope(release)) Add(story);
+        return [.. leaves.Values];
+    }
+
+    // The stories of a release that has published a build whose work landed after it: the next build brings them.
+    public IReadOnlyList<int> Reworked(Issue release)
+    {
+        return [.. Leaves(release).Where(s => s.Stage == Stages.Merged).Select(s => s.Number)];
+    }
+
+    // The stories a release still has to see walked at its last build. One a clone cannot prove (Labels.WalkOnTest) holds
+    // no release that has one: it is walked last, where the version is.
+    public IReadOnlyList<Issue> Unwalked(Issue release)
+    {
+        var clone = ProductOf(release.Labels, products) is { } product && Rings.TryGetValue(product, out var ring) && ring.Mode == RingMode.Own;
+        return [.. Leaves(release).Where(s => !(clone && s.Has(Labels.WalkOnTest)))];
+    }
+
+    // Whether all a release's last build holds is walked: what is left is to publish it as its version.
+    public bool AllWalked(Issue release)
+    {
+        return Walking(release) is not null && Walks(release) is null && Reworked(release).Count == 0;
+    }
+
+    // What a release that has published a build waits for; null once its job has it: to be built again, from its line's
+    // branch, when everything it holds landed and some of it after the build, or to publish its version (AllWalked).
+    public string? Walks(Issue release)
+    {
+        return AfterBuild(release)?.Note;
+    }
+
+    (ReleaseWait Why, string Note)? AfterBuild(Issue release)
+    {
+        if (Walking(release) is not { Last: { } build }) return null;
+        if (release.Milestone is null) return (ReleaseWait.Asker, $"its build `{build.Tag}` is walked by whoever asked for it, until this issue closes");
+        if (build.Shipped is null) return (ReleaseWait.Ship, $"its build `{build.Tag}` waits to be walked over the board");
+        if (Waits(release) is { Count: > 0 } waits) return (ReleaseWait.NextBuild, $"its build `{build.Tag}` is out, and the next one waits for {string.Join(", ", waits)}");
+        if (Reworked(release).Count > 0) return null;
+        return Unwalked(release) is { Count: > 0 } left ? (ReleaseWait.Walk, $"its build `{build.Tag}` waits for the walk of {string.Join(", ", left.Select(s => $"#{s.Number}"))}") : null;
+    }
+
+    // The builds whose stories are still to be put where they are walked, each with its product. A preview's are
+    // nobody's: it is walked by whoever asked for it.
+    public IReadOnlyList<(string Product, string Tag)> Unshipped()
+    {
+        return [.. issues.Where(i => IsRelease(i) && i.Milestone is not null).OrderBy(i => i.Number)
+            .Select(i => (Product: ProductOf(i.Labels, products), Walking(i)?.Last)).Where(r => r is { Product: not null, Last.Shipped: null }).Select(r => (r.Product!, r.Last!.Tag))];
+    }
+
+    // The releases a ring is kept for (ReleaseRings): each at its newest build, until it publishes its version.
+    public IReadOnlyList<RingDue> Ringed()
+    {
+        var ringed = new List<RingDue>();
+        foreach (var i in issues.Where(IsRelease).OrderBy(i => i.Number))
+        {
+            if (Walking(i) is not { Last: { } build } run || ProductOf(i.Labels, products) is not { } product || !Rings.TryGetValue(product, out var ring) || !Prefixes.TryGetValue(product, out var prefix)) continue;
+            ringed.Add(new RingDue(i, product, ring, run, build.Tag[$"{prefix}v".Length..], VersionOf(i) is { } version && !ReleaseVersion.OpensLine(version))
+            {
+                Stories = i.Milestone is null ? new HashSet<int>() : Leaves(i).Select(s => s.Number).ToHashSet(),
+                Walked = AllWalked(i),
+                ToWalk = i.Milestone is null || Unwalked(i).Any(s => s.Stage is Stages.Released or Stages.Qa),
+            });
+        }
+        return ringed;
+    }
+
     // Whether the release job said on the issue that its cut published.
     public static async Task<bool> SaysPublished(IBoard board, int issue, Markers markers, string login, CancellationToken ct)
     {
@@ -442,7 +548,14 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             mends |= red(open);
             at = open.Parent;
         }
-        return (null, null);
+        return CarriedBy(story) is { } carrier ? (carrier.Milestone, carrier) : (null, null);
+    }
+
+    // The open release whose build carried the story, by the word of the build's ship: one no version's milestone
+    // places is that release's, until the story closes.
+    Issue? CarriedBy(Issue story)
+    {
+        return issues.Where(i => IsRelease(i) && Runs.TryGetValue(i.Number, out var run) && run.Builds.Any(b => b.Shipped?.Contains(story.Number) == true)).MinBy(i => i.Number);
     }
 
     // The milestone, where its title reads as a version of a product: the only kind that places a story.
@@ -463,15 +576,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return null;
     }
 
-    // The fix the story belongs to: the version of the open milestone that places it (Placed), where that is
-    // past its line's first (third number above 0) and still to be published, with the open release issue of
+    // The version the story belongs to and whose line's branch it is built on: the one of the open milestone that
+    // places it (Placed), still to be published, where that is past its line's first (third number above 0) or its
+    // release has published a build, which left that branch there; with the open release issue of
     // that milestone when there is one. Its stories are built on that line's branch. Null for any other story:
     // a closed milestone, and an open one of a version already out, is the stamp of a cut made — an automatic
     // cut's number is a patch too —, and a story that wears it is built on the default branch.
     public PatchRelease? PatchOf(Issue story)
     {
         var (worn, release) = Placed(story);
-        if (worn is not { Open: true } || VersionOf(worn) is not { } named || ReleaseVersion.OpensLine(named.Version) || Passed(named.Product, named.Version)) return null;
+        if (worn is not { Open: true } || VersionOf(worn) is not { } named || Passed(named.Product, named.Version)) return null;
+        if (ReleaseVersion.OpensLine(named.Version) && (release is null || Walking(release) is null)) return null;
         return new PatchRelease(release?.Number, named.Product, named.Version);
     }
 
@@ -501,7 +616,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // is asked for the newest version of the fix's line (`repo`).
     public static async Task<PatchRelease?> PatchOf(IBoard board, IRepository repo, HarnessOptions options, int story, CancellationToken ct)
     {
-        if (await Around(board, options, story, ct) is not var (tree, issue) || tree.PatchOf(issue) is not { } patch) return null;
+        if (await Around(board, repo, options, story, ct) is not var (tree, issue) || tree.PatchOf(issue) is not { } patch) return null;
         if (!tree.Prefixes.TryGetValue(patch.Product, out var prefix)) return patch;
         var start = $"{prefix}v";
         var newest = await repo.NewestTag($"{start}{ReleaseVersion.LineOf(patch.Version)}.", ct);
@@ -510,7 +625,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // The open issues as a job reads them, with what places this story among them; null where the board has no
     // release issues, or the story is not open.
-    internal static async Task<(ReleaseIssues Tree, Issue Story)?> Around(IBoard board, HarnessOptions options, int story, CancellationToken ct)
+    internal static async Task<(ReleaseIssues Tree, Issue Story)?> Around(IBoard board, IRepository repo, HarnessOptions options, int story, CancellationToken ct)
     {
         if (options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
         var issues = await board.Stories(ct);
@@ -530,6 +645,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             Above = above,
             Worn = worn,
+            Rings = RingsOf(options),
+            Runs = await ReleaseRun.All(board, options, new Markers(options.ReviewMarker, options.MarkerAuthors), repo.Login, issues, ct),
             Prefixes = PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
         }, issue);
     }
@@ -564,12 +681,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Placed(story).Milestone is { Open: true } placed && placed.Number != of;
     }
 
-    // The open issues that wear the release's milestone, and the ones a closed issue that wears it leaves
-    // under it — but itself, another release issue and the reds.
+    // The open issues that wear the release's milestone, the ones a closed issue that wears it leaves
+    // under it, and the ones its builds carried and no version places — but itself, another release issue and the reds.
     IEnumerable<Issue> Scope(Issue release)
     {
         if (release.Milestone is not { } worn) return [];
-        return issues.Where(i => i.Number != release.Number && !IsRelease(i) && !red(i) && (Versioned(i.Milestone) ?? Through(i))?.Number == worn.Number).OrderBy(i => i.Number);
+        return issues.Where(i => i.Number != release.Number && !IsRelease(i) && !red(i)
+            && ((Versioned(i.Milestone) ?? Through(i))?.Number == worn.Number || CarriedBy(i)?.Number == release.Number && Placed(i).Release?.Number == release.Number)).OrderBy(i => i.Number);
     }
 
     // The release's scope by number, as its analysis records it (Markers.ReleaseScope).
@@ -630,7 +748,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             {
                 // A blocker that hangs from the blocked one is part of it: it holds the cut, never its own building.
                 if (b == story.Number || _byNumber.TryGetValue(b, out var inside) && Under(inside, above)) continue;
-                if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) && blocker.Stage == Stages.InProgress || Resolved(blocker, []))) continue;
+                if (_byNumber.TryGetValue(b, out var blocker) && (IsRelease(blocker) && HasCut(blocker) || Resolved(blocker, []))) continue;
                 return $"#{story.Number} waits: its epic #{above.Number} is blocked by #{b}";
             }
         }
@@ -651,7 +769,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     Issue? Behind(Issue release)
     {
         return release.OpenBlockers.Where(b => b != release.Number).Distinct().Order().Select(b => _byNumber.GetValueOrDefault(b)).OfType<Issue>()
-            .FirstOrDefault(b => IsRelease(b) && b.Stage != Stages.InProgress && !Published.Contains(b.Number));
+            .FirstOrDefault(b => IsRelease(b) && !HasCut(b));
     }
 
     // Whether the story hangs from the other, however deep.
@@ -678,7 +796,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             var named = theirs.Version;
             if (!ReleaseVersion.OpensLine(named) || !ReleaseVersion.LineBefore(named, mine.Version) || Passed(mine.Product, named)) continue;
             var release = ReleaseIn(other);
-            if (release is not null && (release.Stage == Stages.InProgress || Published.Contains(release.Number))) continue;
+            if (release is not null && HasCut(release)) continue;
             if (first is { } lowest && ReleaseVersion.Compare(named, lowest.Version) >= 0) continue;
             first = (other, release, named);
         }
@@ -705,11 +823,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 
     // Whether a release in its cut holds the turn: a live job's lock is on it (`Live`), or the board moved
-    // it within the lapse (Markers.ClaimLapse). A red of its cut reserves nothing, by its lock or by its
-    // moves: one that builders take and leave without end would hold the turn for good.
+    // it within the lapse (Markers.ClaimLapse) and no build of it is out — its walk is no cut, however lately
+    // it touched the issue. A red of its cut reserves nothing, by its lock or by its moves: one that builders
+    // take and leave without end would hold the turn for good.
     bool Holds(Issue release)
     {
-        return Live.Contains(release.Number) || Recent(release.TouchedAt);
+        return Live.Contains(release.Number) || Walking(release) is null && Recent(release.TouchedAt);
     }
 
     bool Recent(DateTimeOffset? touched)
@@ -771,6 +890,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         // The red its cut found is the red's job's, which takes the release to its cut with it: beside
         // an open one, whoever holds it, the suite is not run again at every new head.
         if (Children[issue.Number].FirstOrDefault(red) is { } lit) return (ReleaseWait.Red, $"{name} waits for its red #{lit.Number}");
+        // Past its first build it is cut from its line's branch, and its version from the last one: nothing of the default one holds it.
+        if (Walking(issue) is not null) return AfterBuild(issue) is { } walk ? (walk.Why, $"{name}: {walk.Note}") : null;
         if (Waits(issue) is { Count: > 0 } waits) return (ReleaseWait.Scope, $"{name} waits for {string.Join(", ", waits)}");
         if (OwesUnread && VersionOf(issue) is { } opens && ReleaseVersion.OpensLine(opens))
         {
@@ -813,7 +934,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             var start = ReleaseJob.BranchPrefix(product.ToLowerInvariant());
             if (LineBranches.Where(b => b.StartsWith(start, StringComparison.Ordinal)).ToList() is { Count: > 0 } lines)
             {
-                notes.Add($"{product} has a line's branch ({string.Join(", ", lines.Select(l => $"`{l}`"))}): only a release issue that names its version publishes {product} — the day's cut, a red's cut and a preview publish nothing");
+                notes.Add(Rings.ContainsKey(product)
+                    ? $"{product} has a line's branch ({string.Join(", ", lines.Select(l => $"`{l}`"))}), and its releases are walked before their version: only a release issue publishes {product}, a preview its build alone — the day's cut and a red's cut publish nothing"
+                    : $"{product} has a line's branch ({string.Join(", ", lines.Select(l => $"`{l}`"))}): only a release issue that names its version publishes {product} — the day's cut, a red's cut and a preview publish nothing");
             }
         }
         // A debt to main no builder's plan holds: its story is closed, has parts, or stands landed.
@@ -922,8 +1045,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 // is awaited; stories joined its scope after its analysis; a red of its cut is open; its scope or a
 // blocker is still to land; what the default branch is owed could not be read; the default branch lacks
 // an earlier line's fix; a lower version of its product is still to publish; the check its worker needs
-// has no green.
-public enum ReleaseWait { NoProduct, NoWorker, Elsewhere, Pressed, Joined, Red, Scope, Unread, Lacks, Earlier, Check }
+// has no green. With a build out: it is a preview's, walked by whoever asked for it; its ship has not walked
+// over the board; its next build waits for a story still to land; its stories are still to be walked.
+public enum ReleaseWait { NoProduct, NoWorker, Elsewhere, Pressed, Joined, Red, Scope, Unread, Lacks, Earlier, Check, Asker, Ship, NextBuild, Walk }
 
 // A fix release as its stories read it: its issue where there is an open one, its product by name and its
 // version (`X.Y.Z`).

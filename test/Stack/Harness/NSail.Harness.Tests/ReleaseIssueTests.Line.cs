@@ -28,14 +28,14 @@ public partial class ReleaseIssueTests
 
     // The story fixed on the line by its own PR, which writes the file there, and carried to main by another:
     // Merged. The line's tip.
-    static async Task<string> FixedOnTheLine(RedRig rig, int story, string? file = null, string text = "fixed\n")
+    internal static async Task<string> FixedOnTheLine(RedRig rig, int story, string? file = null, string text = "fixed\n", string line = Line)
     {
         await Shell.Git(rig.Seed, "fetch", "-q", "origin");
-        await Shell.Git(rig.Seed, "checkout", "-q", "--detach", $"origin/{Line}");
+        await Shell.Git(rig.Seed, "checkout", "-q", "--detach", $"origin/{line}");
         await rig.Write(file ?? $"shop/fix-{story}.txt", text);
-        var tip = await rig.Commit($"app#{story}: fix(shop): the price (#{80 + story})", Line);
+        var tip = await rig.Commit($"app#{story}: fix(shop): the price (#{80 + story})", line);
         await Shell.Git(rig.Seed, "checkout", "-q", "main");
-        rig.Repo.Merged.Add(new PrRef(80 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}", DateTimeOffset.UtcNow.AddMinutes(-10), "acme/app", tip, Line));
+        rig.Repo.Merged.Add(new PrRef(80 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}", DateTimeOffset.UtcNow, "acme/app", tip, line));
         await rig.Write($"shop/carried-{story}.txt", "fixed\n");
         var carry = await rig.Commit($"app#{story}: fix(shop): the price (#{90 + story})");
         rig.Repo.Merged.Add(new PrRef(90 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}-carry", DateTimeOffset.UtcNow, "acme/app", carry));

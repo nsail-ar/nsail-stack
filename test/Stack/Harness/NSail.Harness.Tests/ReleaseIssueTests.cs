@@ -34,7 +34,7 @@ public partial class ReleaseIssueTests
     }
 
     // A release issue: `milestone` titles the one it wears — none, a preview — and each story of `scope` wears it too.
-    static MemoryBoard.Card Issue(RedRig rig, string? milestone = null, int n = 7, string stage = Stages.Ready, params int[] scope)
+    internal static MemoryBoard.Card Issue(RedRig rig, string? milestone = null, int n = 7, string stage = Stages.Ready, params int[] scope)
     {
         var card = rig.Board.Add(n, "Shop, the next one", stage: stage, labels: ["release", "area:shop"]);
         if (milestone is null) return card;
@@ -44,7 +44,7 @@ public partial class ReleaseIssueTests
     }
 
     // A story merged into main by its own PR.
-    static async Task<string> Lands(RedRig rig, int story, string title = "a story")
+    internal static async Task<string> Lands(RedRig rig, int story, string title = "a story")
     {
         await rig.Write($"shop/{story}.txt", "work\n");
         var sha = await rig.Land($"app#{story}: {title}", 60 + story, story);
@@ -58,7 +58,7 @@ public partial class ReleaseIssueTests
     }
 
     // The commit the issue last said it pressed its workflow at.
-    static string Pressed(MemoryBoard.Card card)
+    internal static string Pressed(MemoryBoard.Card card)
     {
         return card.Comments.Select(c => Markers.ReleaseDispatchedOf(c.Body)).Last(p => p is not null)!.Value.Sha;
     }

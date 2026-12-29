@@ -87,6 +87,21 @@ public class LockSweepTests
         Assert.DoesNotContain(log.Seen, r => r.Level == LogLevel.Error);
     }
 
+    // The record of a release's ring lives as long as the ring: no job holds it, and no sweep releases it.
+    [Fact]
+    public async Task TheRecordOfAReleasesRingIsNoStaleLockHoweverOldItIs()
+    {
+        var hub = new FakeGitHub { Cuts = ["ring-acme-7", "release-acme"], LockAge = Stale };
+        using var harness = new FakeGitHub.Harness(hub);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.Equal(1, hub.Deletes);
+        Assert.Contains("is no job's", await harness.Loop.Unlock("ring-acme-7"));
+        Assert.Equal(1, hub.Deletes);
+    }
+
     [Fact]
     public async Task ACutLockWhoseDeleteGitHubFailsStaysForTheNextPassAndThePassPlansOn()
     {

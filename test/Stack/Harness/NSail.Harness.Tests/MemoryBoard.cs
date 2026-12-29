@@ -47,7 +47,7 @@ sealed class MemoryBoard : IBoard
     {
         StoriesReads++;
         IReadOnlyList<Issue> open = Cards.Where(c => c.Value.ClosedAt is null)
-            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, c.Value.Children.Count, c.Value.OpenBlockers.ToList(), -1, false,
+            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, c.Value.Children.Count, c.Value.OpenBlockers.ToList(), -1, c.Value.Milestone is not null,
                 Cards.Where(p => p.Value.Children.Contains(c.Key)).Select(p => p.Key).FirstOrDefault(), 0)
             {
                 TouchedAt = c.Value.TouchedAt,

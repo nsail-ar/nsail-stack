@@ -53,4 +53,7 @@ public sealed class RingDoorOptions
     public string? Url { get; set; }
     public string? Token { get; set; }
     public string? TokenFile { get; set; }
+
+    // How long a ring asked for is waited for, up and with its records, before a hand is asked.
+    public int Minutes { get; set; } = 60;
 }

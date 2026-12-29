@@ -30,6 +30,22 @@ public static partial class ReleaseVersion
         return Suffixed().IsMatch(tag);
     }
 
+    // The version a pre-release's tag is a build of (`X.Y.Z`); null where it reads as none.
+    public static string? BuildOf(string prefix, string tag)
+    {
+        var start = $"{prefix}v";
+        return tag.StartsWith(start, StringComparison.Ordinal) && tag.IndexOf('-', start.Length) is var dash and > 0 ? Read(tag[start.Length..dash]) : null;
+    }
+
+    // The next build of a version, `X.Y.Z-rc.N`: N one past the highest of its tags.
+    public static string NextBuild(string prefix, string version, IEnumerable<string> tags)
+    {
+        var start = $"{TagOf(prefix, version)}-rc.";
+        var last = tags.Where(t => t.StartsWith(start, StringComparison.Ordinal))
+            .Select(t => int.TryParse(t[start.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0).DefaultIfEmpty(0).Max();
+        return string.Create(CultureInfo.InvariantCulture, $"{version}-rc.{last + 1}");
+    }
+
     // The newest tag `{prefix}vX.Y.Z` by its numbers (v0.10.0 is newer than v0.9.0); null with none.
     public static string? Last(string prefix, IEnumerable<string> tags)
     {

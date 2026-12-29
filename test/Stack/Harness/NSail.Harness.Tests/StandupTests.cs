@@ -460,6 +460,47 @@ public class StandupTests
         Assert.DoesNotContain("frenada:", mail.Html, StringComparison.Ordinal);
     }
 
+    // A release with a build out is said where the build is and never as published: waiting for its ring, being walked
+    // there, walked, or held — by its own hold, with its build when that is the ring's, or by a story still to walk.
+    [Theory]
+    [InlineData("built", "release #7 [In-Progress] · 1.3.0-rc.1 espera su ring", "#00a5ff")]
+    [InlineData("up", "release #7 [In-Progress] · probando 1.3.0-rc.1 en su ring", "#00a5ff")]
+    [InlineData("ring of the build before", "release #7 [In-Progress] · 1.3.0-rc.1 espera su ring", "#00a5ff")]
+    [InlineData("found", "release #7 [In-Progress] · probando 1.3.0-rc.1 en su ring", "#00a5ff")]
+    [InlineData("ring failed", "release #7 [In-Progress] · frenada: en sus manos — Sin dueño; 1.3.0-rc.1 sin ring", "#c27c0e")]
+    [InlineData("a hand's", "release #7 [In-Progress] · frenada: en sus manos — Sin dueño", "#c27c0e")]
+    [InlineData("story held", "release #7 [In-Progress] · frenada: #41 QA no puede probarla", "#c27c0e")]
+    [InlineData("walked", "release #7 [In-Progress] · 1.3.0-rc.1 probada, saliendo", "#00a5ff")]
+    [InlineData("one more", "release #7 [In-Progress] · 1.3.0-rc.1 probada, falta el próximo build", "#00a5ff")]
+    [InlineData("on test", "release #7 [In-Progress] · probando 1.3.0-rc.1 en el ambiente de test", "#00a5ff")]
+    [InlineData("waits for test", "release #7 [In-Progress] · 1.3.0-rc.1 espera el ambiente de test", "#00a5ff")]
+    public void AReleaseWithABuildOutIsSaidWhereItsBuildIs(string state, string said, string color)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var mode = state.Contains("test", StringComparison.Ordinal) ? RingMode.None : RingMode.Own;
+        var ringed = Releasing with { Rings = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase) { ["shop"] = new() { Mode = mode } } };
+        var run = new ReleaseRun { Builds = [new ReleaseBuild("shop/v1.3.0-rc.1", "abcdef1234567890", now) { Shipped = [41] }] };
+        run = state switch
+        {
+            "built" or "waits for test" => run,
+            "ring of the build before" => run with { Ring = ("https://r7.shop.test", "shop/v1.3.0-rc.0", now) },
+            "ring failed" => run with { Held = true },
+            "one more" => run with { Left = true },
+            _ => run with { Ring = ("https://r7.shop.test", "shop/v1.3.0-rc.1", now) },
+        };
+        var board = new Fixture().Story(7, "In-Progress", state is "ring failed" or "a hand's" ? "release,area:shop,hand" : "release,area:shop", title: "Release shop/v1.3").Wears(7, "shop/v1.3");
+        if (state is not "walked") board.Story(41, state is "found" or "one more" ? "Ready" : "QA", state == "story held" ? "area:shop,unwalkable" : "area:shop").Wears(41, "shop/v1.3");
+        var snapshot = board.Build() with { Runs = new Dictionary<int, ReleaseRun> { [7] = run } };
+        var releases = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, ringed);
+        // What the pass that keeps the rings adds to the plan's own notes.
+        var notes = WorkerPlanner.Make(snapshot, SampleWorkers.Workers, ringed).Notes.Append(state == "waits for test" ? $"release #7 {ReleaseRings.TestTaken}, where release #6 is walked" : "release #7: its ring at `shop/v1.3.0-rc.1` waits");
+
+        var mail = StandupJob.Render(Facts() with { Milestones = Milestones(new StandupPlan(releases, snapshot.Issues, [.. notes])) }, Art, "dev1", logo: false);
+
+        Assert.Contains($"      {said}\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains($"<span style=\"color:{color}\">· {said[(said.IndexOf('·') + 2)..]}</span>", mail.Html, StringComparison.Ordinal);
+    }
+
     // A version names the first stories it still holds and counts the rest, as every list of the mail.
     [Fact]
     public void AVersionNamesEightOfTheStoriesItStillHoldsAndCountsTheRest()

@@ -49,8 +49,19 @@ public sealed class RingOptions
 {
     public RingMode Mode { get; set; }
 
-    // The one address every release's ring of the product answers at, where a hand keeps it; none, and each has its own.
+    // The one address every release's ring of the product answers at, where a hand keeps it: Ops is asked nothing.
+    // None, and each has its own, which Ops makes.
     public string? Url { get; set; }
+
+    // What a build has to carry to be put on a ring: with an older one no release is cut. None, any build is.
+    public RingNeedsOptions? Needs { get; set; }
+}
+
+// The version of a pinned repository (RepositoryOptions.Pin) a ring's builds carry at least.
+public sealed class RingNeedsOptions
+{
+    public string Repository { get; set; } = "";
+    public string Version { get; set; } = "";
 }
 
 // The build a tenant runs, as a tag of the repository: the tag `{Tag}{value}` of the response header

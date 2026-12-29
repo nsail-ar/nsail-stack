@@ -524,6 +524,73 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:ring {url} {tag} -->";
     }
 
+    // On a release issue whose product's releases have rings: a build published before its version, and the commit it
+    // is of. The newest is what its ring takes and, once walked, the commit its version is published at.
+    // The release issue said that its walked builds lack this story's fix of an earlier line.
+    public static string ReleaseWithout(int story)
+    {
+        return $"<!-- harness:release-without {story} -->";
+    }
+
+    public static string ReleaseBuilt(string tag, string sha)
+    {
+        return $"<!-- harness:release-built {tag} {sha} -->";
+    }
+
+    static readonly Regex ReleaseBuiltLine = new(@"^<!-- harness:release-built ([^\s>]+) ([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Tag, string Sha)? ReleaseBuiltOf(string body)
+    {
+        return ReleaseBuiltLine.Match(body) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Value) : null;
+    }
+
+    // The ship of a build is done: the stories it moved to Released or gave the release's milestone, whose walk is
+    // due since. With no such word the build is still to be shipped on the board, and nothing is said walked.
+    public static string BuildShipped(string tag, IEnumerable<int> stories)
+    {
+        return $"<!-- harness:build-shipped {tag} {string.Join(',', stories)} -->";
+    }
+
+    static readonly Regex BuildShippedLine = new(@"^<!-- harness:build-shipped ([^\s>]+) ([0-9,]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Tag, IReadOnlyList<int> Stories)? BuildShippedOf(string body)
+    {
+        if (BuildShippedLine.Match(body) is not { Success: true } m) return null;
+        return (m.Groups[1].Value, [.. m.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(n => int.Parse(n, System.Globalization.CultureInfo.InvariantCulture))]);
+    }
+
+    // The release's ring was asked for at this build: how long it is waited for is counted from here.
+    public static string RingAsked(string tag)
+    {
+        return $"<!-- harness:ring-asked {tag} -->";
+    }
+
+    static readonly Regex RingAskedLine = new(@"^<!-- harness:ring-asked ([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? RingAskedOf(string body)
+    {
+        return RingAskedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // The ring failed at this build, and is asked for once more.
+    public static string RingFailed(string tag)
+    {
+        return $"<!-- harness:ring-failed {tag} -->";
+    }
+
+    static readonly Regex RingFailedLine = new(@"^<!-- harness:ring-failed ([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? RingFailedOf(string body)
+    {
+        return RingFailedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // The ring waits for a hand, and is asked for again once `hand` is lifted.
+    public const string RingHeld = "<!-- harness:ring-held -->";
+
+    // The release has no ring any more.
+    public const string RingGone = "<!-- harness:ring-gone -->";
+
     static readonly Regex ReleaseRingLine = new(@"^<!-- harness:ring (https?://[^\s>]+) ([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
 
     public static (string Url, string Tag)? ReleaseRingOf(string body)

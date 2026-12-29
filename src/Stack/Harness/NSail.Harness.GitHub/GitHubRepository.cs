@@ -570,6 +570,19 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         throw new GitHubPageLimitException($"repos/{repo}/releases", MaxReleasePages);
     }
 
+    public async Task<Release?> ReleaseAt(string tag, CancellationToken ct = default)
+    {
+        try
+        {
+            var r = await gh.Get($"repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}", ct);
+            return r.GetProperty("draft").GetBoolean() ? null : new Release(tag, r.GetProperty("published_at").GetDateTimeOffset());
+        }
+        catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
     const int ReleasesPerPage = 100;
 
     // 3000 releases back: a bound on the walk, far past any product's idle spell.
@@ -585,19 +598,26 @@ public sealed class GitHubRepository(GitHubClient gh, RepositoryOptions options,
         {
             if (previous is null)
             {
-                object page = latest ? new { tag_name = tag, name = tag, generate_release_notes = true } : new { tag_name = tag, name = tag, generate_release_notes = true, make_latest = "false" };
-                await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", page, ct), ct);
+                await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", Page(("generate_release_notes", true)), ct), ct);
                 return;
             }
             // The release's own call takes no tag to write its notes from: they are asked for first, and sent as its body.
             var notes = await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases/generate-notes", new { tag_name = tag, previous_tag_name = previous }, ct), ct);
             var body = notes.ValueKind == JsonValueKind.Object && notes.TryGetProperty("body", out var written) && written.ValueKind == JsonValueKind.String ? written.GetString() : "";
-            object noted = latest ? new { tag_name = tag, name = tag, body } : new { tag_name = tag, name = tag, body, make_latest = "false" };
-            await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", noted, ct), ct);
+            await Settled(() => gh.Send(HttpMethod.Post, $"repos/{repo}/releases", Page(("body", body)), ct), ct);
         }
         // GitHub refuses a second release of one tag: the first one stands.
         catch (GitHubException e) when (e.HttpStatus == HttpStatusCode.UnprocessableEntity && e.Message.Contains("already_exists", StringComparison.Ordinal))
         {
+        }
+
+        Dictionary<string, object?> Page((string Name, object? Value) notes)
+        {
+            var page = new Dictionary<string, object?> { ["tag_name"] = tag, ["name"] = tag, [notes.Name] = notes.Value };
+            if (ReleaseVersion.PreRelease(tag)) page["prerelease"] = true;
+            // The code host makes no pre-release the latest, and refuses one sent as it.
+            if (!latest || ReleaseVersion.PreRelease(tag)) page["make_latest"] = "false";
+            return page;
         }
     }
 

@@ -19,19 +19,18 @@ internal sealed record ReleaseRing(int Release, string Url, string Tag)
         return issues.ReleaseOf(story) is { } release && product.Labels.Any(release.Has) ? release : null;
     }
 
-    // The ring the issue's newest word names; null with none.
+    // The ring the issue's newest word names; null with none, one said gone since, or one that runs a build before the
+    // newest: it is being taken to that one, and no walk starts there until it runs it.
     public static async Task<ReleaseRing?> Read(JobContext ctx, int release, CancellationToken ct)
     {
-        var login = await ctx.Repo.Login(ct);
-        var said = (await ctx.Board.Comments(release, ct)).Where(c => ctx.Markers.Wrote(c, login)).OrderBy(c => c.At);
-        return said.Select(c => Markers.ReleaseRingOf(c.Body)).LastOrDefault(r => r is not null) is { } ring ? new ReleaseRing(release, ring.Url, ring.Tag) : null;
+        return ReleaseRun.Read(await ctx.Board.Comments(release, ct), ctx.Markers, await ctx.Repo.Login(ct)) is { Ring: { } ring } run && (run.Last is null || run.Last.Tag == ring.Tag) ? new ReleaseRing(release, ring.Url, ring.Tag) : null;
     }
 
     // The ring a story is walked on for each product that has one for it, off the board as it stands.
     public static async Task<IReadOnlyDictionary<ProductOptions, ReleaseRing>> Of(JobContext ctx, int story, CancellationToken ct)
     {
         var rings = new Dictionary<ProductOptions, ReleaseRing>();
-        if (!ctx.Options.HasRings || await ReleaseIssues.Around(ctx.Board, ctx.Options, story, ct) is not var (issues, issue)) return rings;
+        if (!ctx.Options.HasRings || await ReleaseIssues.Around(ctx.Board, ctx.Repo, ctx.Options, story, ct) is not var (issues, issue)) return rings;
         foreach (var p in ctx.Options.Products.Values)
         {
             if (WalkedOn(issues, issue, p, ctx.Options) is { } release && await Read(ctx, release.Number, ct) is { } ring) rings[p] = ring;

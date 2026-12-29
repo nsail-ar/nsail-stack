@@ -106,10 +106,17 @@ public interface IRepository
         return (await Releases(ct)).FirstOrDefault(r => r.Tag.StartsWith(tagPrefix, StringComparison.Ordinal));
     }
 
+    // The published release of this very tag, a pre-release too; null with none.
+    async Task<Release?> ReleaseAt(string tag, CancellationToken ct = default)
+    {
+        return (await Releases(ct)).FirstOrDefault(r => r.Tag == tag);
+    }
+
     // Publishes the release of a tag the remote already holds, named as the tag, its notes written
     // by the code host: since the release it picks or, given `previous`, since that tag (a fix follows its
     // line's last version, which need not be the newest release). One already published is left as it is.
-    // `latest` off: the code host is told not to show it as the repository's latest release.
+    // `latest` off: the code host is told not to show it as the repository's latest release. A pre-release's tag
+    // (ReleaseVersion.PreRelease) is published as one.
     Task CreateRelease(string tag, CancellationToken ct = default, string? previous = null, bool latest = true);
 
     // Publishes the release of a tag the remote already holds with every file attached, by file name,

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.Locks;
 using NSail.Harness.Rings;
 
 namespace NSail.Harness.Tests;
@@ -175,10 +176,69 @@ sealed class RingOps : HttpMessageHandler, IHttpClientFactory
     }
 }
 
-// A clock that moves when the test says so.
-sealed class HandClock : TimeProvider
+// The fleet's locks in memory, a story's and a named one's, each its owner's to release. A test reads Held once what
+// takes them stopped.
+sealed class RingLocks : IStoryLock
 {
-    DateTimeOffset _now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
+    readonly Lock _gate = new();
+
+    public Dictionary<string, LockHolder> Held { get; } = [];
+
+    static string Name(int story)
+    {
+        return story.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
+    {
+        return TryAcquire(Name(story), holder, ct);
+    }
+
+    public Task<LockHolder?> Holder(int story, CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult(Held.GetValueOrDefault(Name(story)));
+    }
+
+    public Task<bool> Release(int story, LockHolder owner, CancellationToken ct = default)
+    {
+        return Release(Name(story), owner, ct);
+    }
+
+    public Task<bool> Renew(int story, LockHolder owner, CancellationToken ct = default)
+    {
+        return Renew(Name(story), owner, ct);
+    }
+
+    public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(Held.Where(h => int.TryParse(h.Key, out _)).ToDictionary(h => int.Parse(h.Key, System.Globalization.CultureInfo.InvariantCulture), h => h.Value));
+    }
+
+    public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult(Held.TryAdd(name, holder));
+    }
+
+    public Task<bool> Release(string name, LockHolder owner, CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult(Held.TryGetValue(name, out var h) && h.Is(owner) && Held.Remove(name));
+    }
+
+    public Task<bool> Renew(string name, LockHolder owner, CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult(Held.TryGetValue(name, out var h) && h.Is(owner));
+    }
+
+    public Task<IReadOnlyDictionary<string, LockHolder>> Named(CancellationToken ct = default)
+    {
+        lock (_gate) return Task.FromResult<IReadOnlyDictionary<string, LockHolder>>(Held.Where(h => !int.TryParse(h.Key, out _)).ToDictionary());
+    }
+}
+
+// A clock that moves when the test says so.
+sealed class HandClock(DateTimeOffset? start = null) : TimeProvider
+{
+    DateTimeOffset _now = start ?? new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
     public override DateTimeOffset GetUtcNow()
     {

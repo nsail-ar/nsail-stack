@@ -29,6 +29,10 @@ namespace NSail.Harness.Jobs;
 // recorded, else the one it wears, by its number: it stays open until the issue closes, and the word on
 // the issue (Markers.ReleaseStamped) is what says the release was walked. A preview the tag is the cut of (Markers.ReleaseCut) is told the walk and the tag, whose
 // milestone's stories it waits for.
+// The build a release publishes before its version (ReleaseRun) is walked the same way, and closes nothing: what went
+// in it is this release's to walk, whatever milestone that is no version's it wears, but a story planned for another
+// open version stays Merged, for that one. The word on the issue (Markers.BuildShipped) says the build was walked and
+// which stories it brought. The version that follows finds them moved, and leaves those of another version the same.
 public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -44,12 +48,18 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         await ctx.Workspace.Fetch(dir, prune: false, $"+refs/tags/{p}/*:refs/tags/{p}/*");
         string[] tags = [.. (await Shell.GitOut(ct, dir, "tag", "-l", $"{p}/v*", "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(t => !ReleaseVersion.PreRelease(t))];
-        var last = tags.SkipWhile(t => t != tag).Skip(1).FirstOrDefault();
+        var build = ReleaseVersion.PreRelease(tag);
+        var open = await ctx.Board.Stories(ct);
+        var building = build ? await Building(tag, open, ct) : null;
+        if (build && building is null) return new JobOutcome($"{tag}: no open release waits for its walk over the board", Idle: true);
+        // A build brings what came after the one before it, or after the product's last version under its own.
+        var last = !build ? tags.SkipWhile(t => t != tag).Skip(1).FirstOrDefault()
+            : building!.Value.Before ?? tags.FirstOrDefault(t => ReleaseVersion.Read(t[$"{p}/v".Length..]) is { } v && ReleaseVersion.BuildOf($"{p}/", tag) is { } of && ReleaseVersion.Compare(v, of) < 0);
         var range = last is null ? tag : $"{last}..{tag}";
         var log = await Shell.Git(ct, dir, "log", "--format=%B", range);
         await w.WriteLineAsync($"== ship {tag} (since {last ?? "the first commit"}) on {ctx.Options.Machine}");
-        var open = await ctx.Board.Stories(ct);
-        var release = await Asked(tag, p, open, ct);
+        var release = building is var (built, stamps, _) ? (built, stamps) : await Asked(tag, p, open, ct);
+        var brought = new SortedSet<int>();
         var kept = new List<int>();
         var products = Products().Select(q => q.ToLowerInvariant()).ToHashSet();
 
@@ -57,7 +67,9 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         {
             try
             {
-                await Stamp(n, tag, release?.Milestone, open, true, p, products, kept, w, ct);
+                if (await Stamp(n, tag, release?.Milestone, open, true, p, products, kept, w, ct)
+                    || build && open.FirstOrDefault(s => s.Number == n) is { } story && Stages.Landed.Contains(story.Stage) && !Waits(story.Labels, p, products)
+                        && (story.Milestone?.Number == release!.Value.Milestone || OfNoVersion(story))) brought.Add(n);
             }
             // A name in a message that is no story (a PR's number, a typo) ships nothing.
             catch (ProviderException e)
@@ -101,9 +113,22 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
                 await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: {(held ? "held" : "not held")} by {tag} ({string.Join(", ", prs.Select(pr => $"{pr.Repo}#{pr.Number}").Concat(named.Select(sha => sha[..8])))})");
             }
             if (!held) continue;
+            if (release is { } mine && (build || ctx.Options.RingOf(p) is not null) && story.Milestone is { Open: true } planned && planned.Number != mine.Milestone && !OfNoVersion(story))
+            {
+                kept.Add(story.Number);
+                await w.WriteLineAsync($"{ctx.Names.Ref(story.Number)}: in {tag}, and stays Merged for {planned.Title}, the version it is planned for");
+                continue;
+            }
             await Stamp(story.Number, tag, release?.Milestone, open, false, p, products, kept, w, ct);
             await ctx.Board.SetStage(story.Number, Stages.Released, ct);
             moved.Add(story.Number);
+        }
+
+        if (build)
+        {
+            brought.UnionWith(moved);
+            await Shipped(release!.Value.Issue.Number, tag, brought, kept.Where(k => !brought.Contains(k)).ToList(), ct);
+            return new JobOutcome($"{tag} walked over the board: {(brought.Count == 0 ? "no story it brings" : ReleaseBrief.Refs(brought))} to be walked");
         }
 
         var overtaken = SnapshotReader.OvertakenBy(tag);
@@ -116,6 +141,31 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
         var keeps = kept.Count == 0 ? "" : $"; {ReleaseBrief.Refs(kept.Order())} shipped in it and keep{(kept.Count == 1 ? "s" : "")} another open milestone";
         var past = overtaken.Count == 0 ? "" : $"; {string.Join(", ", overtaken)} ended with it, its own walk never finished here";
         return new JobOutcome((moved.Count == 0 ? $"{tag} walked: no Merged story it holds" : $"{tag} walked: {string.Join(", ", moved.Select(n => $"#{n}"))} Released") + keeps + past);
+    }
+
+    // The open release issue whose build this is and whose ship is still to say its word, with the milestone it stamps
+    // and the release's build before it.
+    async Task<(Issue Issue, int Milestone, string? Before)?> Building(string tag, IReadOnlyList<Issue> open, CancellationToken ct)
+    {
+        foreach (var (n, run) in await ReleaseRun.All(ctx.Board, ctx.Options, ctx.Markers, ctx.Repo.Login, open, ct))
+        {
+            if (run.Builds.Any(b => b.Tag == tag && b.Shipped is null) && open.First(i => i.Number == n) is { Milestone: { } worn } issue) return (issue, worn.Number, run.Builds.TakeWhile(b => b.Tag != tag).LastOrDefault()?.Tag);
+        }
+        return null;
+    }
+
+    // Whether the story is planned for no version: it wears an open milestone that names none, a sprint's.
+    bool OfNoVersion(Issue story)
+    {
+        return story.Milestone is { Open: true } worn && !Prefixes().Any(q => ReleaseVersion.Titled(q.Value, worn.Title) is not null);
+    }
+
+    async Task Shipped(int release, string tag, IReadOnlyCollection<int> brought, List<int> kept, CancellationToken ct)
+    {
+        var login = await ctx.Repo.Login(ct);
+        if (ReleaseRun.Read(await ctx.Board.Comments(release, ct), ctx.Markers, login).Builds.Any(b => b.Tag == tag && b.Shipped is not null)) return;
+        var left = kept.Count == 0 ? "" : HarnessTexts.Fill(ctx.Texts.BuildKept, ("stories", ReleaseBrief.Refs(kept.Order())));
+        await ctx.Board.Comment(release, $"{HarnessTexts.Fill(ctx.Texts.BuildShipped, ("tag", tag), ("kept", left))} {ctx.Texts.Signature}\n{Markers.BuildShipped(tag, brought)}");
     }
 
     // The end of a tag's walk, which is what says it was walked: the word on the release issue it is of (Stamped),
@@ -165,12 +215,13 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
     // milestone. Else it is a Merged story the tag holds, shipping now: a closed milestone on it is
     // another cut's stamp and gives way, and one that keeps an open milestone that is not this cut's
     // goes to `kept`.
-    async Task Stamp(int n, string tag, int? mine, IReadOnlyList<Issue> open, bool named, string p, IReadOnlySet<string> products, List<int> kept, TextWriter w, CancellationToken ct)
+    // True where it was given one.
+    async Task<bool> Stamp(int n, string tag, int? mine, IReadOnlyList<Issue> open, bool named, string p, IReadOnlySet<string> products, List<int> kept, TextWriter w, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 })
         {
             await ctx.Board.SetVersion(n, tag, ct);
-            return;
+            return true;
         }
         var read = open.FirstOrDefault(s => s.Number == n);
         // Asked of the board right before the write: a person may have planned the story since the read.
@@ -185,18 +236,19 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
             if (why is not null)
             {
                 await w.WriteLineAsync($"{ctx.Names.Ref(n)} named, not stamped: {why}");
-                return;
+                return false;
             }
         }
         else if (worn is { Open: true })
         {
-            if (worn.Number == mine || mine is null && worn.Title == tag) return;
+            if (worn.Number == mine || mine is null && worn.Title == tag) return false;
             if (!kept.Contains(n)) kept.Add(n);
             await w.WriteLineAsync($"{ctx.Names.Ref(n)}: shipped in {tag} and keeps the open milestone it wears");
-            return;
+            return false;
         }
         if (mine is not null) await ctx.Board.SetMilestone(n, mine, ct);
         else await ctx.Board.SetVersion(n, tag, ct);
+        return true;
     }
 
     // The walk of an issue's release is said on the issue, once, with the tag walked and the milestone
@@ -218,7 +270,8 @@ public sealed class ShipJob(WorkItem item, JobContext ctx) : IJob
     // said its cut started at is that cut (ReleaseJob.Unsaid), whose word the release job says when it finds it.
     async Task<IReadOnlyList<int>> Previews(string tag, string p, IReadOnlyList<Issue> open, string dir, CancellationToken ct)
     {
-        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label) return [];
+        // The preview of a product whose releases have rings is a build of its own, and no version is the cut of it.
+        if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || ctx.Options.RingOf(p) is not null) return [];
         var products = ReleaseIssues.Products(ctx.Options);
         var login = await ctx.Repo.Login(ct);
         var previews = new List<int>();

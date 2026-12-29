@@ -154,6 +154,17 @@ public sealed class HarnessOptions
     // Whether some product's releases are walked on rings of their own.
     internal bool HasRings => Products.Values.Any(p => p.Ring is { Mode: RingMode.Own });
 
+    // How the product's releases are walked (ProductOptions.Ring), by its name; null where they publish at their cut.
+    internal RingOptions? RingOf(string product)
+    {
+        return ProductOf(product)?.Ring;
+    }
+
+    internal ProductOptions? ProductOf(string product)
+    {
+        return Products.FirstOrDefault(p => string.Equals(string.IsNullOrWhiteSpace(p.Value.Name) ? p.Key : p.Value.Name, product, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
     // The labels a story the harness files for a red main or a red suite is born with (the planner
     // already puts it first by its title); a red suite's also wears the area of the Products entry of
     // its name. Lists start empty: configuration appends to a default.
@@ -278,7 +289,23 @@ public sealed class HarnessOptions
             var name = string.IsNullOrWhiteSpace(p.Name) ? key : p.Name;
             if (p.Ring is { } ring)
             {
-                if (Ops.RingsUrl is null)
+                if (Workers.Values.Any(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase) && string.Equals(w.Product, name, StringComparison.OrdinalIgnoreCase) && (w.Packages is not null || w.Repository is not null)))
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name} declares a Ring and its Release worker cuts packages, or another repository: a ring runs a build of the default repository");
+                }
+                if (ring.Mode == RingMode.None && !(Uri.TryCreate(p.Tenant, UriKind.Absolute, out var tenant) && tenant.Scheme is "https" or "http"))
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Mode is None and it names no Tenant: its releases would be walked nowhere");
+                }
+                if (ring.Mode == RingMode.None && p.Live.TagOnly)
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Mode is None and it declares Live.TagOnly: a tenant that does not say which build it runs is read at the newest version, which holds no build before it, and its releases would wait for their walk for good");
+                }
+                if (ring.Needs is { } needs && (Repositories.All(r => r.Name != needs.Repository || r.Pin is null) || Jobs.ReleaseVersion.Read(needs.Version) is null))
+                {
+                    throw new InvalidOperationException($"Harness:Products: {name}'s Ring.Needs names a version (x.y.z) of a repository with a Pin: {needs.Repository} {needs.Version} is none");
+                }
+                if (ring.Url is null && Ops.RingsUrl is null)
                 {
                     throw new InvalidOperationException($"Harness:Products: {name} declares a Ring and neither Harness:Ops:Rings nor Harness:Ops names a Url: its releases' builds would be put nowhere");
                 }

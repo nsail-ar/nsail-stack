@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
+
+using System.Text.RegularExpressions;
+using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
+
+namespace NSail.Harness.Jobs;
+
+// The cut of a release whose product's releases are walked before their version (ProductOptions.Ring). It publishes a
+// build, `X.Y.Z-rc.N` — a preview's, the next number with `-preview.{issue}` —, a pre-release no reader takes for a
+// version. The line's branch is born at the build of the version that opens it, and the issue, In-Progress still, says
+// the build with its commit (Markers.ReleaseBuilt): from there on the pass puts it where it is walked.
+public sealed partial class ReleaseJob
+{
+    // What this cut is published as, where that is not what the issue's milestone names.
+    string? _as;
+
+    // The release the code host writes this one's notes since, where it would pick another by its date: a fix's line's
+    // last version, and the version before a build.
+    string? Follows => Fix || _asked?.Ring is not null ? _before : null;
+
+    async Task<string> BuildVersion(ReleaseBrief release, string p, string dir, JobStep step, TextWriter w, CancellationToken ct)
+    {
+        if (release.Version is not { } version) return $"{await NextVersion(p, dir, step, w, ct)}{PreviewSuffix(release)}";
+        var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{release.Tag}-*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return ReleaseVersion.NextBuild(release.Prefix, version, tags);
+    }
+
+    // Why the next build of a release is not cut at its line's tip; null where it is. The tip holds the build before
+    // it, and what landed since: a story whose work is not there was merged elsewhere, and cut so the version would
+    // publish without it.
+    async Task<JobOutcome?> Unready(ReleaseBrief release, string tip, string dir, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        var last = release.Run.Last!;
+        var brings = new List<int>();
+        foreach (var story in release.Tree.Reworked(release.Issue))
+        {
+            if (await ctx.Board.StageOf(story, ct) == Stages.Merged) brings.Add(story);
+        }
+        if (brings.Count == 0) return new JobOutcome($"release #{n}: {last.Tag} brought what landed", Idle: true);
+        var astray = new List<int>();
+        foreach (var story in brings)
+        {
+            if (!await ShipsIn(story, tip, dir, ct)) astray.Add(story);
+        }
+        var why = !await Holds(dir, tip, last.Sha) ? $"`{_line}` does not hold `{last.Tag}`, the build before this one: the next one is cut from the branch that holds it"
+            : astray.Count > 0 ? $"`{_line}` does not hold the work of {ReleaseBrief.Refs(astray)}, which landed after `{last.Tag}`: what is added to a release that has a build is merged into its line's branch, or leaves its milestone"
+            : tip == last.Sha ? $"`{_line}` holds nothing after `{last.Tag}`, and {ReleaseBrief.Refs(brings)} stands Merged: that build holds it, and its walk over the board did not move it"
+            : null;
+        return why is null ? null : await Refused(release, why, await ctx.Board.Comments(n, ct), await Repo.Login(ct));
+    }
+
+    // Whether all the release's last build holds is walked: this cut is its version.
+    bool _walked;
+
+    // The version is what was walked: the last build's commit, published again under the version's number with no suite
+    // run, on its workflow or its machine as the build was.
+    async Task<JobOutcome> Version(ReleaseBrief release, string p, string product, JobStep step, string dir, TextWriter w, CancellationToken ct)
+    {
+        var build = release.Run.Last!;
+        if (await Without(release, build, dir, ct) is { } without) return without;
+        _as = null;
+        var at = build.Sha[..Math.Min(8, build.Sha.Length)];
+        await w.WriteLineAsync($"== release {p}: {build.Tag} is walked, and {release.Tag} is published at its commit, {at}, on {ctx.Options.Machine}");
+        await Shell.Git(ct, dir, "checkout", "-q", "--detach", build.Sha);
+        if (ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry) is not { } cannot) return await Publish(p, product, release.Version!, build.Sha, dir, step, w, $"{build.Tag} walked", ct);
+        if (step.Worker.Workflow is null) return new JobOutcome($"{build.Tag} is walked — this machine cannot ship {release.Tag} and no workflow does: {cannot}", Failed: true);
+        await Press(build.Sha, ct);
+        return new JobOutcome($"{build.Tag} is walked — {Item.Workflow} dispatched for {release.Tag} at {at}");
+    }
+
+    // A fix that entered an earlier line after the release's first build is in none of its builds, and the default
+    // branch's carry of it does not reach them. A person's call: said once with `hand`, and published without it once
+    // that is lifted.
+    async Task<JobOutcome?> Without(ReleaseBrief release, ReleaseBuild build, string dir, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        var login = await Repo.Login(ct);
+        var comments = await ctx.Board.Comments(n, ct);
+        if (await Lacks(release, build.Sha, dir, ct, story => comments.Any(c => ctx.Markers.Says(c, Markers.ReleaseWithout(story), login))) is not { } lacks) return null;
+        // The label first: the word with no `hand` beside it would read as lifted.
+        await ctx.Board.AddLabels(n, Labels.Hand);
+        var said = HarnessTexts.Fill(ctx.Texts.ReleaseWithout, ("tag", release.Tag), ("build", build.Tag), ("story", lacks.Story), ("line", lacks.Line), ("branch", LineBranch(release.Product.ToLowerInvariant(), release.Version!)));
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseWithout(lacks.Story)}");
+        return new JobOutcome($"release #{n} is not published yet: {build.Tag} does not hold the fix #{lacks.Story} merged into {lacks.Line} — a hand's", Failed: true);
+    }
+
+    static string PreviewSuffix(ReleaseBrief release)
+    {
+        return $"-preview.{release.Issue.Number}";
+    }
+
+    // Why the commit's build cannot be put on a ring (RingOptions.Needs); null for one that can, and for a release with no ring.
+    async Task<string?> Unringable(string sha, CancellationToken ct)
+    {
+        if (_asked is not { Ring: { Needs: { } needs } } || ctx.Options.Repositories.First(r => r.Name == needs.Repository).Pin is not { } pin) return null;
+        var at = await Repo.FileAt(pin.File, sha, ct) is { } file && Regex.Match(file, pin.Pattern) is { Success: true } m ? ReleaseVersion.Read(m.Groups[1].Value) : null;
+        if (at is not null && ReleaseVersion.Compare(at, needs.Version) >= 0) return null;
+        return $"`{sha[..Math.Min(8, sha.Length)]}` carries {needs.Repository} {at ?? "at no version that reads"}, and a ring takes a build with {needs.Version} or later";
+    }
+
+    // The build a cut of this machine tagged and stopped before saying: its tag stands on a commit the issue said a cut
+    // started at, or on one grown from it. The version's stands on its last build's.
+    async Task<(string Tag, string Sha)?> StoppedBuild(ReleaseBrief brief, IReadOnlyList<string> started, string dir, CancellationToken ct)
+    {
+        if (brief is { Tag: { } named, Run.Last: { } last } && await Standing(brief.Prefix, named, last.Sha, dir, ct) is { } version) return (version, last.Sha);
+        var mine = brief.Tag is { } tag ? $"{tag}-rc.*" : $"{brief.Prefix}v*{PreviewSuffix(brief)}";
+        var tags = (await Shell.GitOut(ct, dir, "tag", "--list", mine, "--sort=-v:refname")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var unsaid in tags.Where(t => brief.Run.Builds.All(b => b.Tag != t)))
+        {
+            var at = (await Shell.GitOut(ct, dir, "rev-parse", $"refs/tags/{unsaid}^{{commit}}")).Trim();
+            foreach (var sha in started)
+            {
+                if (await Holds(dir, at, sha)) return (unsaid, at);
+            }
+        }
+        return null;
+    }
+
+    // The build is out: the line it opens gets its branch, and then the issue says it. In that order, so a job that
+    // stops between the two does both again; the word is what the walk of the build starts from.
+    async Task Built(ReleaseBrief release, string tag, string sha, string dir, bool lift, CancellationToken ct)
+    {
+        _cut = !OnLine;
+        var n = release.Issue.Number;
+        if (release.Version is { } version) await OpenLine(release, version, tag, dir, ct);
+        IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];
+        var said = HarnessTexts.Fill(ctx.Texts.ReleaseBuilt, ("tag", tag), ("sha", sha[..Math.Min(8, sha.Length)]), ("carried", Carried(carried)), ("walked", release.Version is null ? ctx.Texts.PreviewWalked : ""));
+        await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseBuilt(tag, sha)}{(Worn is { } worn ? $"\n{Markers.ReleaseMilestone(worn)}" : "")}");
+        if (lift) await ctx.Board.RemoveLabel(n, Labels.Hand);
+    }
+}

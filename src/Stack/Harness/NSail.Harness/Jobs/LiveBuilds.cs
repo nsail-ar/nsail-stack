@@ -33,6 +33,9 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
         public Dictionary<(string Merge, string Prefix, bool Ring), string?> First { get; } = [];
     }
 
+    // What the tenants are asked through, by the pass and by the walk it starts; null, the network.
+    internal HttpMessageHandler? Handler => tenants;
+
     // How many answers were read from git's history rather than remembered.
     internal int HistoryReads { get; private set; }
 

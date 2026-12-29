@@ -796,7 +796,7 @@ public sealed class HarnessLoop(
             else log.LogWarning("cut lock sweep left for the next pass — the provider did not answer");
             return;
         }
-        foreach (var (name, h) in named)
+        foreach (var (name, h) in named.Where(l => !ReleaseRings.IsRecord(l.Key)))
         {
             var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release);
             var why = h.Machine == options.Value.Machine && !owned ? "its cut died with an earlier job of this machine"
@@ -1263,6 +1263,13 @@ public sealed class HarnessLoop(
         return $"{worker}#{story.ToString(CultureInfo.InvariantCulture)}";
     }
 
+    // The newest cut a story waited for: the last one, or the ship of a release's build that brought it since.
+    internal static DateTimeOffset? BroughtAt(WorkItem item, BoardSnapshot snapshot)
+    {
+        var builds = snapshot.Runs.Values.SelectMany(r => r.Builds).Where(b => item.Story is { } n && b.Shipped?.Contains(n) == true).Select(b => b.ShippedAt);
+        return builds.Append(snapshot.LastCutAt).Max();
+    }
+
     internal bool WalkedSinceCut(WorkItem item, DateTimeOffset? lastCut)
     {
         return item is { Kind: WorkKind.Qa, Story: { } n } && _walked.TryGetValue(n, out var at) && (lastCut is null || at > lastCut);
@@ -1445,6 +1452,18 @@ public sealed class HarnessLoop(
     // Per release issue in Ready, the stories its scope took since its analysis as this harness last read
     // them, and since when (ReleasePairs.Return).
     readonly Dictionary<int, (string Joined, DateTimeOffset Since)> _joined = [];
+
+    ReleaseRings? _rings;
+
+    // The rings of the releases (ReleaseRings), with what the plan says of each. An Ops that does not answer, or a
+    // board that fails one of them, costs the pass nothing.
+    async Task<Plan> KeepRings(Plan plan, ReleaseIssues releases, HarnessOptions o, CancellationToken ct)
+    {
+        if (releases.Rings.Count == 0 || jobs.Rings is not { } rings) return plan;
+        _rings ??= new ReleaseRings(board, locks, rings, jobs.Markers, jobs.Repo.Login, jobs.Options, log);
+        var notes = await _rings.Keep(releases.Ringed(), new LockHolder(o.Machine, "rings", "Rings", DateTimeOffset.UtcNow, _instance), ct);
+        return notes.Count == 0 ? plan : plan with { Notes = [.. plan.Notes, .. notes] };
+    }
 
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
     List<StuckStory> NoteStuck(Plan plan)
@@ -1723,7 +1742,7 @@ public sealed class HarnessLoop(
             Unsettle(snapshot.Issues);
             Planned(plan.Items, started);
             Unwalked(snapshot.Issues);
-            var runnable = plan.Items.Where(i => !BackedOff(i) && !WalksLater(i) && !WalkedSinceCut(i, snapshot.LastCutAt) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
+            var runnable = plan.Items.Where(i => !BackedOff(i) && !WalksLater(i) && !WalkedSinceCut(i, BroughtAt(i, snapshot)) && !Settled(i, snapshot.Issues) && (TakeNew || !StartsStory(i)));
             var runningItems = _running.Values.Select(r => r.Item).ToList();
             if (plan.Items.Any(i => HeldBySuite(i, runningItems, Known)))
             {
@@ -1777,6 +1796,7 @@ public sealed class HarnessLoop(
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
                         pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, _stamps, log, stop,
                         columnless: pairs.Columnless(), unlabelled: pairs.Unlabelled(), published: async (release, ct) => await ReleaseIssues.SaysPublished(board, release, jobs.Markers, await jobs.Repo.Login(ct), ct));
+                    plan = await KeepRings(plan, pairs, o, stop);
                 }
                 call = PassCall.Start;
                 if (open)
@@ -1844,6 +1864,7 @@ public sealed class HarnessLoop(
     {
         var named = await locks.Named(ct);
         if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
+        if (ReleaseRings.IsRecord(name)) return $"`{name}` is no job's: it is the record of a release's ring, which goes with the ring";
         if (h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
         if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release)) return $"`{name}`'s job still runs";
         if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
@@ -2264,6 +2285,7 @@ public sealed class HarnessLoop(
             Products = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? new Dictionary<string, IReadOnlyCollection<string>>() : ReleaseIssues.Products(o),
             ReleasePrefixes = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? new Dictionary<string, string>() : ReleaseIssues.PrefixesOf(o.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
             ReleaseWalked = o.Texts.ReleaseWalked,
+            Rings = string.IsNullOrWhiteSpace(o.Board.ReleaseLabel) ? new Dictionary<string, RingOptions>() : ReleaseIssues.RingsOf(o),
         };
     }
 
@@ -2374,7 +2396,7 @@ public sealed class HarnessLoop(
             WorkKind.Review => new ReviewJob(item, jobs, history),
             WorkKind.Gate => new GateJob(item, jobs),
             WorkKind.Main => new MainGateJob(item, jobs),
-            WorkKind.Qa => new QaJob(item, jobs, history),
+            WorkKind.Qa => new QaJob(item, jobs, history, Tenants.Handler),
             WorkKind.Release => new ReleaseJob(item, jobs, history),
             WorkKind.Ship => new ShipJob(item, jobs),
             WorkKind.Watch => new WatchJob(item, jobs, watches),

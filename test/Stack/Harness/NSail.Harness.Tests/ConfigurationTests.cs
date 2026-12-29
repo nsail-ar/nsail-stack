@@ -124,7 +124,13 @@ public class ConfigurationTests
         Assert.Equal(RingMode.None, o.Products["ops"].Ring!.Mode);
         Ringed(new RingOptions()).Validate();
         Ringed(new RingOptions { Url = "https://ring.shop.test" }).Validate();
-        Ringed(new RingOptions { Mode = RingMode.None }).Validate();
+        var none = Ringed(new RingOptions { Mode = RingMode.None });
+        none.Products["shop"].Tenant = "https://test.shop.test";
+        none.Validate();
+        // A ring a hand keeps is asked of no Ops.
+        var kept = Ringed(new RingOptions { Url = "https://ring.shop.test" });
+        kept.Ops.Rings = new RingDoorOptions();
+        kept.Validate();
     }
 
     [Fact]
@@ -134,6 +140,11 @@ public class ConfigurationTests
         unlabelled.Board.ReleaseLabel = null;
         var unasked = Ringed(new RingOptions());
         unasked.Ops.Rings = new RingDoorOptions();
+        var packed = Ringed(new RingOptions());
+        var silent = Ringed(new RingOptions { Mode = RingMode.None });
+        silent.Products["shop"].Tenant = "https://test.shop.test";
+        silent.Products["shop"].Live = new LiveOptions { Tag = "shop/v", TagOnly = true };
+        packed.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Packages = new PackagesOptions { Pack = "Shop.sln", Feed = "https://feed.example/index.json" } };
 
         foreach (var (o, why) in new[]
         {
@@ -141,6 +152,10 @@ public class ConfigurationTests
             (unasked, "neither Harness:Ops:Rings nor Harness:Ops names a Url"),
             (Ringed(new RingOptions { Mode = RingMode.None, Url = "https://ring.shop.test" }), "Ring.Mode is None"),
             (Ringed(new RingOptions { Url = "ring.shop.test" }), "no http address"),
+            (Ringed(new RingOptions { Mode = RingMode.None }), "names no Tenant"),
+            (Ringed(new RingOptions { Needs = new RingNeedsOptions { Repository = "acme/lib", Version = "1.0.0" } }), "Ring.Needs"),
+            (packed, "cuts packages"),
+            (silent, "Live.TagOnly"),
         })
         {
             var said = Assert.Throws<InvalidOperationException>(o.Validate).Message;
