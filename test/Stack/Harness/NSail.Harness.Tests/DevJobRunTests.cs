@@ -222,9 +222,12 @@ public partial class DevJobRunTests : IDisposable
             throw new NotSupportedException();
         }
 
+        // The newest tag the code host answers with, whatever prefix is asked for.
+        public string? Newest { get; set; }
+
         public Task<string?> NewestTag(string prefix, CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            return Task.FromResult(Newest);
         }
 
         public List<(string Tag, string File)> Attached { get; } = [];
@@ -910,6 +913,31 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
         Assert.Equal(patched, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.LineMissing, StringComparison.Ordinal));
+    }
+
+    // An automatic cut's number is a patch too, and its milestone is the stamp of what shipped: a story back from
+    // QA that wears it — closed, or open with its version out — is no fix of a line. It is built on the default
+    // branch and no line's branch is made for it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStoryThatWearsTheMilestoneOfAVersionAlreadyOutIsBuiltOnTheDefaultBranch(bool closed)
+    {
+        var (board, first) = await UnderARelease("1.3.1", branch: false);
+        var seed = Path.Combine(_root, "seed");
+        await Shell.Git(seed, "tag", "acme/v1.3.0", first);
+        await Shell.Git(seed, "tag", "acme/v1.3.1");
+        await Shell.Git(seed, "push", "-q", "origin", "acme/v1.3.0", "acme/v1.3.1");
+        var stamp = board.Cards[1].Milestone!.Value;
+        if (closed) board.Plans[stamp] = board.Plans[stamp] with { Open = false };
+        else Repo.Newest = "acme/v1.3.1";
+        var seat = new Seat("src/fix.txt", null, "fix: the price\n\nWords.");
+
+        var outcome = await Run(seat, board, new Lines(), configure: Releases);
+
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Null(Assert.Single(Repo.Onto));
+        Assert.Null(await RemoteHead("release/acme/1.3"));
     }
 
     [Fact]

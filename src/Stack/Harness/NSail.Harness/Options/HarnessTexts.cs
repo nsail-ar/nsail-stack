@@ -253,6 +253,8 @@ public sealed class HarnessTexts
     public string ReleaseFiled { get; set; } = "The release of {product} `{milestone}`: the act of sending that milestone to test. Its scope is the open issues that wear the milestone; Ready arms its cut.";
     public string ReleaseStamped { get; set; } = "The walk of `{tag}` is done: what shipped in it wears this release's milestone.{kept}";
     public string ReleasePreviewStamped { get; set; } = "The walk of `{tag}`, this preview's cut, is done: what shipped in it and wore no milestone wears `{tag}`'s.";
+    // What a published release issue says once of a story that wears its milestone and is worked again.
+    public string ReleaseReturned { get; set; } = "QA found a bug in #{story}, which this version published: what is built for it now is in no cut of this version, and it is built on the default branch. Put it in a new patch's milestone, or in the next version's.";
     public string ReleaseKept { get; set; } = " Shipped in it and left in the open milestone each wears: {stories}.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";

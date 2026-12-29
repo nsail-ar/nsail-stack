@@ -377,19 +377,38 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return null;
     }
 
-    // The fix the story belongs to: the version of the milestone that places it (Placed), where that is past
-    // its line's first (third number above 0), with the open release issue of that milestone when one is
-    // filed. Its stories are built on that line's branch. Null for any other story.
+    // The fix the story belongs to: the version of the open milestone that places it (Placed), where that is
+    // past its line's first (third number above 0) and still to be published, with the open release issue of
+    // that milestone when one is filed. Its stories are built on that line's branch. Null for any other story:
+    // a closed milestone, and an open one of a version already out, is the stamp of a cut made — an automatic
+    // cut's number is a patch too —, and a story that wears it is built on the default branch.
     public PatchRelease? PatchOf(Issue story)
     {
         var (worn, release) = Placed(story);
-        if (VersionOf(worn) is not { } named || ReleaseVersion.OpensLine(named.Version)) return null;
+        if (worn is not { Open: true } || VersionOf(worn) is not { } named || ReleaseVersion.OpensLine(named.Version) || Passed(named.Product, named.Version)) return null;
         return new PatchRelease(release?.Number, named.Product, named.Version);
     }
 
+    // The stories worked again while they wear the milestone of a release that published, each with that
+    // release's issue: what is built for one now is in no cut of that version (ReleasePairs.Tell).
+    public IReadOnlyList<(int Release, int Story)> Returned()
+    {
+        if (label is null) return [];
+        return [.. issues.Where(i => !IsRelease(i) && i.Milestone is not null && i.Stage is Stages.Analyze or Stages.Ready or Stages.InProgress or Stages.Review)
+            .Select(i => (Release: ReleaseIn(i.Milestone!), Story: i.Number)).Where(r => r.Release is not null && Published.Contains(r.Release.Number))
+            .Select(r => (r.Release!.Number, r.Story)).OrderBy(r => r.Story)];
+    }
+
+    // What a pass owes each release issue to say once, with the marker that says it was said (ReleasePairs.Tell).
+    public IReadOnlyList<(int Release, string Marker, string Text)> Words(HarnessTexts texts)
+    {
+        return [.. Returned().Select(r => (r.Release, Markers.ReleaseReturned(r.Story), HarnessTexts.Fill(texts.ReleaseReturned, ("story", r.Story))))];
+    }
+
     // The same as a job asks it, off the board as it stands: the closed issues above the story are followed
-    // as a pass follows them (SnapshotReader.ReadAbove), each with the milestone it wears.
-    public static async Task<PatchRelease?> PatchOf(IBoard board, HarnessOptions options, int story, CancellationToken ct)
+    // as a pass follows them (SnapshotReader.ReadAbove), each with the milestone it wears, and the code host
+    // is asked for the newest version of the fix's line (`repo`).
+    public static async Task<PatchRelease?> PatchOf(IBoard board, IRepository repo, HarnessOptions options, int story, CancellationToken ct)
     {
         if (options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
         var issues = await board.Stories(ct);
@@ -405,12 +424,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (parent?.Milestone is { } closed) worn[parent.Number] = closed;
             at = above[at];
         }
-        return new ReleaseIssues(issues, label, Products(options), new HashSet<int>(), i => ReleaseJob.IsSuiteRed(options, i.Title))
+        var prefixes = PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
+        var patch = new ReleaseIssues(issues, label, Products(options), new HashSet<int>(), i => ReleaseJob.IsSuiteRed(options, i.Title))
         {
             Above = above,
             Worn = worn,
-            Prefixes = PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
+            Prefixes = prefixes,
         }.PatchOf(issue);
+        if (patch is null || !prefixes.TryGetValue(patch.Product, out var prefix)) return patch;
+        var start = $"{prefix}v";
+        var newest = await repo.NewestTag($"{start}{ReleaseVersion.LineOf(patch.Version)}.", ct);
+        return newest is not null && ReleaseVersion.Read(newest[start.Length..]) is { } ofLine && ReleaseVersion.Compare(ofLine, patch.Version) >= 0 ? null : patch;
     }
 
     // How many closed issues in a row a job follows above a story.

@@ -534,6 +534,32 @@ public partial class ReleaseIssueTests
         }
     }
 
+    // A story back from QA still wears the milestone of the version that shipped it: that version's release
+    // issue says so once, however many passes and machines read it, and says nothing of a story still walked.
+    [Fact]
+    public async Task AStoryWorkedAgainInAPublishedReleasesMilestoneIsSaidOnceOnThatRelease()
+    {
+        var board = new MemoryBoard();
+        var worn = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        release.Milestone = worn;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
+        board.Add(3, "a story", stage: Stages.Ready, labels: ["area:shop"]).Milestone = worn;
+        board.Add(4, "a story still walked", stage: Stages.Qa, labels: ["area:shop"]).Milestone = worn;
+        var locks = new PairLocks();
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var snapshot = await Read(board) with { PublishedReleases = new HashSet<int> { 7 } };
+            var words = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Words(new HarnessTexts());
+            await ReleasePairs.Tell(board, locks, Box("box1"), new Markers("review"), _ => Task.FromResult(board.Actor), words, new HarnessTexts(), new HashSet<string>(), NullLogger.Instance, CancellationToken.None);
+        }
+
+        var said = Assert.Single(release.Comments, c => c.Body.Contains("harness:release-returned", StringComparison.Ordinal));
+        Assert.StartsWith("QA found a bug in #3, which this version published", said.Body);
+        Assert.Contains(Markers.ReleaseReturned(3), said.Body);
+    }
+
     // What a pass tells the armed release issues of no pair, and to which.
     static async Task<IReadOnlyList<int>> Refuse(MemoryBoard board, IStoryLock locks)
     {

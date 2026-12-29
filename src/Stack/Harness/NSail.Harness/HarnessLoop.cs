@@ -1432,6 +1432,9 @@ public sealed class HarnessLoop(
     // The open milestones found to be the stamp of a cut already made, with no release issue: not asked again (ReleasePairs).
     readonly HashSet<int> _stamps = [];
 
+    // The words a pass owed a release issue and found said (ReleasePairs.Tell).
+    readonly HashSet<string> _told = [];
+
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
     List<StuckStory> NoteStuck(Plan plan)
     {
@@ -1752,6 +1755,7 @@ public sealed class HarnessLoop(
                 {
                     var pairs = WorkerPlanner.Released(snapshot, snapshot.Issues, workers, asking);
                     await ReleasePairs.Refuse(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Refusals(), o.Texts, log, stop);
+                    await ReleasePairs.Tell(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Words(o.Texts), o.Texts, _told, log, stop);
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
                         pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, asking.Products, o.Texts, _stamps, log, stop,
                         columnless: pairs.Columnless(), asked: (milestone, product, ct) => ReleasePairs.Published(jobs.Repo, asking.ReleasePrefixes, milestone, product, ct));

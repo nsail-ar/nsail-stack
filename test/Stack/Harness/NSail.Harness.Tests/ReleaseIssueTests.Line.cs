@@ -99,7 +99,7 @@ public partial class ReleaseIssueTests
         Assert.Equal([red.Key], issue.Children);
         // It is the release's by the milestone it wears, and built where the release's stories are.
         Assert.Equal(issue.Milestone, red.Value.Milestone);
-        Assert.Equal(Line, (await ReleaseIssues.PatchOf(rig.Board, rig.Options, red.Key, CancellationToken.None))?.Branch);
+        Assert.Equal(Line, (await ReleaseIssues.PatchOf(rig.Board, rig.Repo, rig.Options, red.Key, CancellationToken.None))?.Branch);
         Assert.Contains($"Its suite went red at `{broken[..8]}`, the tip of `{Line}`: the fix is #{red.Key}", Said(issue));
         Assert.Equal($"Shop's suite red at {broken[..8]}, the tip of {Line}: #{red.Key} fixes it there, and release #7 waits for it", outcome.Summary);
         // The red is a story of its scope like any other: the release waits for it, and files no second one.

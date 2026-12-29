@@ -313,7 +313,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // with no line's work known in the repository (RepositorySet.Lined): the board is not read for it.
     async Task<PatchRelease?> PatchOf(int n, IReadOnlySet<string> labels, CancellationToken ct)
     {
-        if (Item.Pr is not null || !ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Options, n, ct) is not { } patch) return null;
+        if (Item.Pr is not null || !ctx.Repos.Lined || await ReleaseIssues.PatchOf(ctx.Board, ctx.Repo, ctx.Options, n, ct) is not { } patch) return null;
         if (await RepositoryOf(n, labels, ct) != ctx.Repo) return null;
         return (await CarryOwed(n, labels, ct)).Count > 0 ? null : patch;
     }

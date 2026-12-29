@@ -84,6 +84,39 @@ public static class ReleasePairs
         }
     }
 
+    // A word the pass owes a release issue, said once: under a lock named for the issue, the issue's comments
+    // read before it is written. `told` keeps the ones this harness found said, so no later pass reads for them.
+    public static async Task Tell(IBoard board, IStoryLock locks, LockHolder holder, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<(int Release, string Marker, string Text)> words,
+        HarnessTexts texts, ISet<string> told, ILogger log, CancellationToken ct)
+    {
+        foreach (var (release, marker, text) in words.Where(w => !told.Contains(w.Marker)))
+        {
+            var name = $"release-{release}";
+            try
+            {
+                if (!await locks.TryAcquire(name, holder, ct)) continue;
+                try
+                {
+                    var me = await login(ct);
+                    if (!(await board.Comments(release, ct)).Any(c => markers.Says(c, marker, me)))
+                    {
+                        await board.Comment(release, $"{text} {texts.Signature}\n{marker}");
+                        log.LogInformation("release #{Release} was told: {Text}", release, text);
+                    }
+                    told.Add(marker);
+                }
+                finally
+                {
+                    await locks.Release(name, holder, ct);
+                }
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("release #{Release} was not told what the pass owes it: {Error}", release, e.Message);
+            }
+        }
+    }
+
     // How many times the milestone's list is asked for an issue just filed before its lock is let go.
     public const int ShownAsks = 5;
 

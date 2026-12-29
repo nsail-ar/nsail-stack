@@ -1063,7 +1063,13 @@ the files it leaves.
     holds and tiers nothing, is no earlier line of anything, and a story that wears it is placed as one that
     wears none, by its nearest ancestor that wears a version's. A fix's stories are told the same way
     (`ReleaseIssues.PatchOf`): a story is of the fix whose milestone places it, that fix's release issue filed
-    yet or not, and what hangs from a fix's release issue is the fix's only by the milestone it wears.
+    yet or not, and what hangs from a fix's release issue is the fix's only by the milestone it wears. Only
+    an open milestone whose version is still to be published is a fix to build: a closed one, or an open one
+    whose version is out, is the stamp of a cut made — an automatic cut's number is a patch too — and a story
+    that wears it is built on the default branch. A story worked again (Analyze to Review) while it wears the
+    milestone of a release that published is said once on that release's issue (`ReleaseReturned`,
+    `harness:release-returned:<n>`): a person puts it in a new patch's milestone, where it is built on that
+    line, or in the next version's.
   - **The pair** (`ReleasePairs`). Once a pass, by whichever harness of the fleet gets there first — a lock
     named for the milestone, the board asked again under it — an open milestone whose title reads as a
     version of a product a Release worker cuts from the default repository, and that no release issue wears,

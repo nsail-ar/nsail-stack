@@ -368,7 +368,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     // Whether the milestone's title names a fix of a line (`X.Y.Z`, Z above 0) of a product a Release worker cuts.
     bool NamesFix(Milestone? milestone)
     {
-        return milestone is not null && Prefixes().Values.Any(prefix => Jobs.ReleaseVersion.Titled(prefix, milestone.Title) is { } version && !Jobs.ReleaseVersion.OpensLine(version));
+        return milestone is { Open: true } && Prefixes().Values.Any(prefix => Jobs.ReleaseVersion.Titled(prefix, milestone.Title) is { } version && !Jobs.ReleaseVersion.OpensLine(version));
     }
 
     IReadOnlyDictionary<string, string> Prefixes()
