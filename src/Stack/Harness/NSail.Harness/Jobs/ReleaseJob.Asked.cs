@@ -405,6 +405,11 @@ public sealed partial class ReleaseJob
         {
             return $"it names a version ({version}) and no issue wears its milestone nor blocks it: a release of whatever the default branch holds is a preview, an issue with no milestone";
         }
+        // A fix's cut asks the same of its line's tip (Astray).
+        if (!fix && await Unlinked(brief, ct) is { } unlinked)
+        {
+            return $"#{unlinked} is in its scope and stands merged with no merged PR and no commit named for it: no cut can be read as holding it — link its PR, have its analysis name its commit, or take it out of the release";
+        }
         var branch = LineBranch(brief.Product.ToLowerInvariant(), version);
         var cutFrom = fix && (await Shell.Run("git", ["rev-parse", "-q", "--verify", $"refs/remotes/origin/{branch}"], dir)).ExitCode == 0;
         if (fix && within.Length == 0 && !cutFrom)
@@ -544,6 +549,20 @@ public sealed partial class ReleaseJob
             if (!await Holds(dir, sha, landing.Sha)) return false;
         }
         return true;
+    }
+
+    // The open story of the release's scope, or its blocker, that stands landed with no merge of its own and no
+    // commit its analysis named: nothing ties it to a commit, and published so it would be taken off the version as
+    // one the cut does not hold.
+    async Task<int?> Unlinked(ReleaseBrief release, CancellationToken ct)
+    {
+        foreach (var story in release.Scope().Order())
+        {
+            if (release.Stories.FirstOrDefault(s => s.Number == story) is not { SubIssues: 0 } open || !Stages.Landed.Contains(open.Stage) || open.Has(release.Label)) continue;
+            if (await ctx.LandingOf(story, ct) is not null || (await ctx.Repos.OnLines(story, ct)).Count > 0 || await ctx.Repos.AwaitsPin(story, ct)) continue;
+            return story;
+        }
+        return null;
     }
 
     // The story of the release's scope, or its blocker, merged in a pinned repository whose merge the default

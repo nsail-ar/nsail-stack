@@ -1049,7 +1049,9 @@ the files it leaves.
     build under another number (with something new on main's head, the check the cut needs is asked for there
     and the release waits for it); an older open issue of the
     product asks for the same version; it names a version and no issue wears its milestone nor blocks it — a
-    milestone whose other issues are all closed is a scope resolved, and is cut —; or it is a fix of a line the
+    milestone whose other issues are all closed is a scope resolved, and is cut —; an open story of its scope, or
+    a blocker, stands merged with no merged PR and no commit named for it — no cut can be read as holding it, and
+    published so it would lose the milestone as one the cut does not hold —; or it is a fix of a line the
     repository has neither a branch nor a version of, or whose branch does not hold the line's newest version.
   - **Scope and arming.** It waits in Backlog; Ready arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
     `unwalkable`) disarms it. Its scope is the open issues that wear its milestone — never itself, another
