@@ -40,6 +40,9 @@ sealed class RedRig : IDisposable
     public HarnessOptions Options { get; }
     public JobContext Ctx { get; private set; } = null!;
 
+    // The fleet's locks as the jobs reach them, where a test holds any.
+    public IStoryLock? Locks { get; init; }
+
     public RedRig(int builds = 1)
     {
         Repo = new Host(Remote, Path.Combine(Root, "host"));
@@ -125,6 +128,7 @@ sealed class RedRig : IDisposable
             Seats, Options, dotnet is null ? [] : [dotnet], NullLoggerFactory.Instance, Leases)
         {
             Builder = Builders.For(Options.Repositories[0].Build, () => Options.BuildNodes),
+            Locks = Locks,
         };
         Seats.Leases = Leases;
         await Write("shop.paths", "shop/\ntests/\n");

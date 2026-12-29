@@ -622,13 +622,16 @@ public partial class ReleaseIssueTests
         Assert.Contains("release #7 waits for #8 (1.3.0) to publish", plan.Notes);
     }
 
+    // Neither waits for a version: both are ready, and one cuts at a time.
     [Fact]
     public void APreviewAndAnotherProductsReleaseWaitForNoVersion()
     {
         var plan = Plan(new Fixture().Story(6, "Ready", Release).Story(8, "Backlog", Release).Wears(8, "shop/v1.3.0")
             .Story(9, "Ready", "release,area:clinic").Wears(9, "clinic/v2.0").Story(10, "Merged").Wears(10, "clinic/v2.0"));
 
-        Assert.Equal([(6, "shop"), (9, "clinic")], plan.Items.Where(i => i.Kind == WorkKind.Release).Select(i => (i.Story!.Value, i.Product!)));
+        Assert.Equal([(6, "shop")], plan.Items.Where(i => i.Kind == WorkKind.Release).Select(i => (i.Story!.Value, i.Product!)));
+        Assert.Contains("release #9 (story 9) waits its turn behind release #6 (story 6): one release cuts at a time", plan.Notes);
+        Assert.DoesNotContain(plan.Notes, n => n.Contains("to publish", StringComparison.Ordinal));
     }
 
     // A release that blocks another holds its cut until it publishes, whatever the product.
@@ -812,5 +815,61 @@ public partial class ReleaseIssueTests
         Assert.Equal(regrown ? [(7, "4,5")] : [], WorkerPlanner.Released(board, board.Issues, SampleWorkers.Workers, Asking).Regrown().Select(r => (r.Release, string.Join(",", r.Joined))));
         Assert.Equal(regrown, plan.Notes.Any(n => n.StartsWith("release #7 (Shop 1.3) waits: #4, #5 joined its scope after its analysis", StringComparison.Ordinal)));
         Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+    }
+
+    // Of the releases with nothing to wait for one starts, across products: a fix of a line before a
+    // version that opens one, then the milestone due first — the furthest past, then the nearest, one with
+    // no date last —, then the lowest number; a preview has no date. The others say whose turn it is.
+    [Theory]
+    [InlineData(5, -2, false, 9)]
+    [InlineData(-9, -2, false, 7)]
+    [InlineData(null, 30, false, 9)]
+    [InlineData(null, null, false, 7)]
+    [InlineData(-9, null, true, 9)]
+    public void OfTheReleasesReadyToCutTheOneFurthestBehindStartsAndTheOthersWaitTheirTurn(int? shop, int? clinic, bool fix, int first)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var theirs = fix ? "clinic/v1.0.1" : "clinic/v2.0";
+        var board = new Fixture().Planned(M13, shop is { } s ? now.AddDays(s) : null).Planned(theirs, clinic is { } c ? now.AddDays(c) : null)
+            .Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13)
+            .Story(4, "Merged", "area:clinic").Wears(4, theirs).Story(9, "Ready", "release,area:clinic", title: "Clinic next").Wears(9, theirs)
+            .Story(11, "Ready", "release,area:admin", title: "Admin, a preview");
+        if (fix) board.Tagged("clinic/v1.0.0").Line("clinic/1.0", "1.0.0");
+
+        var plan = Plan(board);
+
+        var waits = first == 7 ? 9 : 7;
+        Assert.Equal([first], plan.Items.Where(i => i.Kind == WorkKind.Release).Select(i => i.Story!.Value));
+        Assert.Contains($"release #{waits} ({(waits == 7 ? "Shop 1.3" : "Clinic next")}) waits its turn behind release #{first} ({(first == 7 ? "Shop 1.3" : "Clinic next")}): one release cuts at a time", plan.Notes);
+        Assert.Contains($"release #11 (Admin, a preview) waits its turn behind release #{first} ({(first == 7 ? "Shop 1.3" : "Clinic next")}): one release cuts at a time", plan.Notes);
+    }
+
+    // A release is in its cut from its start to its published word, the mending of its reds included: no
+    // other starts meanwhile, whatever its product, and each says which one it waits for. One a person
+    // holds gives the turn up; lifted, it takes it again in order — of two in their cut, one goes on. One
+    // that wears no product's label is nobody's to cut, and holds no turn.
+    [Theory]
+    [InlineData("no product", 9)]
+    [InlineData("red", null)]
+    [InlineData("pressed", null)]
+    [InlineData("cut again", 7)]
+    [InlineData("hand", 9)]
+    [InlineData("ruling", 9)]
+    [InlineData("published", 9)]
+    [InlineData("both", 7)]
+    public void NoReleaseStartsItsCutWhileAnotherIsInItsOwn(string how, int? cuts)
+    {
+        var labels = how is "hand" or "ruling" ? $"{Release},{how}" : how == "no product" ? "release" : Release;
+        var board = new Fixture().Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, "In-Progress", labels, title: "Shop 1.3", subs: how == "red" ? 1 : 0).Wears(7, M13)
+            .Story(4, "Merged", "area:clinic").Wears(4, "clinic/v2.0").Story(9, how == "both" ? "In-Progress" : "Ready", "release,area:clinic", title: "Clinic 2.0").Wears(9, "clinic/v2.0");
+        if (how == "red") board.Story(5, "Analyze", "area:shop", title: "Regression red on main (Shop)", parent: 7).OpenSubIssues(7, 1);
+        if (how == "pressed") board.Pressed(7, TimeSpan.FromMinutes(10));
+        if (how == "published") board.Unsettled(7);
+
+        var plan = Plan(board);
+
+        var asked = plan.Items.Where(i => i.Kind == WorkKind.Release && i.Why == ReleaseJob.AskedBy(i.Story ?? 0)).Select(i => i.Story!.Value).ToList();
+        Assert.Equal(how == "published" ? [7, 9] : cuts is { } one ? [one] : [], asked);
+        Assert.Equal(how is "red" or "pressed" or "cut again" or "both", plan.Notes.Contains("release #9 (Clinic 2.0) waits its turn behind release #7 (Shop 1.3): one release cuts at a time"));
     }
 }

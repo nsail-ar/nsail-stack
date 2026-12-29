@@ -566,7 +566,7 @@ the files it leaves.
     past it, how it runs against its time (`50% del tiempo, 5% mergeado: atrasado`: the two shares new work is
     ordered by; ten points apart is behind or ahead), its release issue and stage, where that release stands — on course while its cut waits only
     for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
-    wait for, still to arm in Backlog, on its way out (`saliendo`) while its cut runs (In-Progress), in test
+    wait for, ready and waiting its turn behind the release that cuts, still to arm in Backlog, on its way out (`saliendo`) while its cut runs (In-Progress), in test
     (`en test`) once published and being walked, whatever came back from the walk, or held, by its
     own hold and who can lift it, by what its cut waits for beyond its scope, by the plan's other notes about it, or by a story still to land that is itself held
     (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
@@ -1324,7 +1324,24 @@ the files it leaves.
     milestone, or whose parent does, or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage
     does not read the board for its story's milestone, and a pass asks for the merges into lines only where the
     code host lists a line's branch.
-  - **The cut.** An armed issue with its scope resolved is due at once, for its product's release worker, on one
+  - **One at a time** (`ReleaseIssues.Turn`). Across products one release cuts at a time. A release is in
+    its cut from its start (In-Progress) to its published word, the mending of its reds included; while one
+    is, no other starts. Of those with nothing left to wait for, the turn is the first by: a fix of a line
+    before a version that opens one and before a preview, then the milestone's date — the furthest past,
+    then the nearest, one with no date last —, then the issue's number. Each of the others says whose turn
+    it is (`release #N (title) waits its turn behind release #M (title): one release cuts at a time`), in the
+    plan's notes and in the standup. One a person holds (`ruling`, `blocked`, `stalled`, `hand`,
+    `unwalkable`) gives the turn up, and takes it again in that order once lifted; one that wears no one
+    product's label is nobody's to cut and holds no turn — a job that runs is never
+    stopped for it, so of two found in their cut only the first is taken again. Two machines read the plan
+    apart, so the job takes the turn itself before its cut starts: under the fleet's one lock
+    (`releases-turn`) it reads the board again and moves its issue to In-Progress unless the turn is
+    another's; else it cuts nothing and says whose. The lock is held for that step alone, and the turn is the
+    issue standing In-Progress: a job that dies in its cut leaves the turn to the job that takes the issue
+    again, and a lock a job died holding is let go by its machine's next sweep, or by any machine's once it
+    lapsed. The order among a product's versions (*Version*) stands beside it. Only release issues take turns:
+    the day's cut, a rehearsal, a pin's gate and the default branch's gate are no release's turn.
+  - **The cut.** An armed issue with its scope resolved, whose turn it is, is due at once, for its product's release worker, on one
     machine: it takes the cut's lock (`HarnessLoop.CutOf`), so it never runs beside the day's cut, a red's or a
     rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
     a version is cut even with nothing new under the product's `Paths` (a preview with nothing new says so on

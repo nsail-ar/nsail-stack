@@ -798,7 +798,7 @@ public sealed class HarnessLoop(
         }
         foreach (var (name, h) in named)
         {
-            var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name);
+            var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release);
             var why = h.Machine == options.Value.Machine && !owned ? "its cut died with an earlier job of this machine"
                 : Lapsed(h, DateTimeOffset.UtcNow);
             try
@@ -1844,7 +1844,7 @@ public sealed class HarnessLoop(
         var named = await locks.Named(ct);
         if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
         if (h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
-        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name)) return $"`{name}`'s job still runs";
+        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release)) return $"`{name}`'s job still runs";
         if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
         log.LogWarning("{Lock}: lock released — the analyst's unlock", name);
         return null;

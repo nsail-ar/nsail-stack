@@ -3,6 +3,7 @@
 
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
+using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 
@@ -225,6 +226,11 @@ public sealed partial class ReleaseJob
             {
                 await Refused(brief, why, comments, login);
                 _uncut = $"release #{issue.Number} cannot be cut as it asks, and waits for a hand: nothing is cut";
+                return null;
+            }
+            if (await OutOfTurn(brief, ct) is { } behind)
+            {
+                _uncut = $"{behind}: nothing is cut";
                 return null;
             }
             _asked = brief;
@@ -648,6 +654,46 @@ public sealed partial class ReleaseJob
     {
         var login = await Repo.Login(ct);
         return (await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login));
+    }
+
+    // The lock the fleet's turn is taken under (OutOfTurn): held for that step alone, by no job's beat.
+    // No cut's lock is named so, whatever a product is called (HarnessLoop.CutOf).
+    public const string TurnLock = "releases-turn";
+
+    // One release cuts at a time, across products (ReleaseIssues.Turn): before its cut starts the issue
+    // takes the fleet's turn — under the turn's lock, the board read again, it moves to In-Progress unless
+    // the turn is another's, and then says whose: nothing is cut. The turn itself is the issue standing
+    // In-Progress, so a job that dies in its cut leaves it to the job that takes the issue again; the lock
+    // a job died holding is let go by its machine's sweep, or by anyone's once it lapsed
+    // (HarnessLoop.SweepCutLocks).
+    async Task<string?> OutOfTurn(ReleaseBrief release, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        var holder = new LockHolder(ctx.Options.Machine, $"turn-{n}", "Release", DateTimeOffset.UtcNow);
+        if (ctx.Locks is { } locks && !await locks.TryAcquire(TurnLock, holder, ct)) return $"release #{n} waits its turn: another release takes it now";
+        try
+        {
+            var stories = await ctx.Board.Stories(ct);
+            if (stories.FirstOrDefault(i => i.Number == n) is not { } mine) return $"release #{n} is no open issue";
+            var login = await Repo.Login(ct);
+            var unsettled = new HashSet<int>();
+            foreach (var other in stories.Where(i => i.Number != n && i.Has(release.Label) && i.Stage == Stages.InProgress))
+            {
+                if (await ReleaseIssues.SaysPublished(ctx.Board, other.Number, ctx.Markers, login, ct)) unsettled.Add(other.Number);
+            }
+            var turn = new ReleaseIssues(stories, release.Label, ReleaseIssues.Products(ctx.Options), new HashSet<int>(), i => IsSuiteRed(ctx.Options, i.Title))
+            {
+                Unsettled = unsettled,
+                Prefixes = ReleaseIssues.PrefixesOf(ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
+            }.Turn([mine]);
+            if (turn is not null && turn.Number != n) return $"release #{n} {ReleaseIssues.AwaitsTurn(turn)}";
+            if (mine.Stage != Stages.InProgress) await ctx.Board.SetStage(n, Stages.InProgress, ct);
+            return null;
+        }
+        finally
+        {
+            if (ctx.Locks is { } held) await held.Release(TurnLock, holder, CancellationToken.None);
+        }
     }
 
     // The cut starts: the issue stands In-Progress while its release runs, and says once per commit what

@@ -883,9 +883,11 @@ public partial class ReleaseIssueTests
     }
 
     // The release the red is of cannot be cut — it asks for something else than was read, for a version that is
-    // out, or it stands in Ready with a story its analysis did not read — so the job that takes its red on mends it
+    // out, it stands in Ready with a story its analysis did not read, or the turn is another release's — so the
+    // job that takes its red on mends it
     // and cuts nothing: what main holds is not published under an automatic number in its place.
     [TheoryOn("linux")]
+    [InlineData("turn", "release #7 waits its turn behind release #6 (Clinic 2.0): one release cuts at a time: nothing is cut")]
     [InlineData("joined", "release #7 is not cut: #42 joined its scope after its analysis — back to Analyze once its scope stands still")]
     [InlineData("changed", "release #7 asks for something else than its analysis read, and went back to Analyze: nothing is cut")]
     [InlineData("unfit", "release #7 cannot be cut as it asks, and waits for a hand: nothing is cut")]
@@ -896,7 +898,8 @@ public partial class ReleaseIssueTests
         var broken = await rig.Break();
         await rig.Push(broken, "release/shop/20261222");
         rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
-        var issue = Issue(rig, how switch { "changed" => M14, "joined" => M13, _ => "shop/v1.0.0" }, stage: how == "joined" ? Stages.Ready : Stages.InProgress, scope: 41);
+        var issue = Issue(rig, how switch { "changed" => M14, "joined" or "turn" => M13, _ => "shop/v1.0.0" }, stage: how == "joined" ? Stages.Ready : Stages.InProgress, scope: 41);
+        if (how == "turn") rig.Board.Add(6, "Clinic 2.0", stage: Stages.InProgress, labels: ["release", "area:clinic"]);
         if (how == "joined")
         {
             rig.Board.Add(42, "added after the analysis", stage: Stages.Merged).Milestone = issue.Milestone;
@@ -1000,6 +1003,55 @@ public partial class ReleaseIssueTests
         Assert.Equal(cut ? Stages.InProgress : Stages.Ready, issue.Stage);
         Assert.Equal(!cut, outcome.Idle);
         if (!cut) Assert.Equal("release #7 is not cut: #42 joined its scope after its analysis — back to Analyze once its scope stands still", outcome.Summary);
+    }
+
+    // The plan this job came from is older than another release's start: before its cut starts the issue
+    // takes the fleet's turn off the board as it stands, and with another release in its cut nothing is
+    // cut and the issue stays in Ready. One a person holds, or that said it published, holds no turn.
+    [TheoryOn("linux")]
+    [InlineData("cutting", false)]
+    [InlineData("hand", true)]
+    [InlineData("published", true)]
+    public async Task ACutDoesNotStartWhileAnotherReleaseIsInItsOwn(string how, bool cut)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        var other = rig.Board.Add(9, "Clinic 2.0", stage: Stages.InProgress, labels: how == "hand" ? ["release", "area:clinic", "hand"] : ["release", "area:clinic"]);
+        if (how == "published") other.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", "harness"));
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(cut ? 1 : 0, rig.Repo.Dispatched.Count);
+        Assert.Equal(cut ? Stages.InProgress : Stages.Ready, issue.Stage);
+        Assert.Equal(!cut, outcome.Idle);
+        if (!cut) Assert.Equal("release #7 waits its turn behind release #9 (Clinic 2.0): one release cuts at a time", outcome.Summary);
+        Assert.DoesNotContain(issue.Comments, c => c.Body.Contains("turn", StringComparison.Ordinal));
+    }
+
+    // Two machines read the same plan: the turn is taken under one lock, so while another job takes it
+    // this one cuts nothing, and the job that took it lets the lock go once its issue stands In-Progress.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheTurnIsTakenUnderOneLockAndLetGoOnceTheIssueIsInItsCut(bool taken)
+    {
+        var locks = new PairLocks();
+        if (taken) await locks.TryAcquire(ReleaseJob.TurnLock, new LockHolder("box2", "turn-9", "Release", DateTimeOffset.UtcNow));
+        var rig = new RedRig { Locks = locks };
+        rig.Options.Board.ReleaseLabel = "release";
+        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        await rig.Start();
+        using var started = rig;
+        await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(taken ? 0 : 1, rig.Repo.Dispatched.Count);
+        Assert.Equal(taken ? Stages.Ready : Stages.InProgress, issue.Stage);
+        Assert.Equal(taken ? [ReleaseJob.TurnLock] : [], (await locks.Named()).Keys);
+        if (taken) Assert.Equal("release #7 waits its turn: another release takes it now", outcome.Summary);
     }
 
     // A rig whose release worker publishes from this machine: its packages go to a feed.

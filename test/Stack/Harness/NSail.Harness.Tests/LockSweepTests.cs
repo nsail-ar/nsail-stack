@@ -154,6 +154,22 @@ public class LockSweepTests
         Assert.DoesNotContain("Server Error", skipped.Flattened, StringComparison.Ordinal);
     }
 
+    // The lock the fleet's turn is taken under is held for one step and renewed by no beat: one a job died
+    // holding is released by the cuts' sweep, and the turn is the next release's to take.
+    [Fact]
+    public async Task TheTurnsLockADeadJobLeftIsSweptAsACutsIs()
+    {
+        var hub = new FakeGitHub { Cuts = [ReleaseJob.TurnLock], LockAge = Markers.ClaimLapse + TimeSpan.FromMinutes(1) };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.Equal(1, hub.Deletes);
+        Assert.Contains(log.Seen, r => r.Template == "{Lock}: lock released — {Why}" && Equals(r.Value("Lock"), ReleaseJob.TurnLock));
+    }
+
     // A pin's gate's lock (HarnessLoop.CutOf) is the cuts' sweep's: one a dead harness left unrenewed is released.
     [Fact]
     public async Task APinsLockItsHolderLeftUnrenewedIsSweptAsACutsIs()

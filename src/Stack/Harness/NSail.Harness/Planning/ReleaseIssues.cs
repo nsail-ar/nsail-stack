@@ -659,8 +659,30 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return first;
     }
 
+    // One release cuts at a time, across products, and this is the one whose turn it is: of those in their
+    // cut, else of these that would start theirs now (`ready`), the first — a fix of a line before a version
+    // that opens one and before a preview, then the milestone due first (the furthest past, then the
+    // nearest; one with no date last), then the lowest number. A release is in its cut from its start
+    // (In-Progress) to its published word, the mending of its reds included; one a person holds gives the
+    // turn up, and takes it again in this order once lifted, and one that is no one product's is nobody's
+    // to cut and holds none. Null with none.
+    public Issue? Turn(IEnumerable<Issue> ready)
+    {
+        var cutting = issues.Where(i => IsRelease(i) && i.Stage == Stages.InProgress && !Unsettled.Contains(i.Number) && !Published.Contains(i.Number)
+            && !Labels.Held.Any(i.Has) && ProductOf(i.Labels, products) is not null).ToList();
+        return (cutting.Count > 0 ? cutting : ready).OrderBy(i => VersionOf(i) is { } version && !ReleaseVersion.OpensLine(version) ? 0 : 1)
+            .ThenBy(i => i.Milestone?.Due ?? DateTimeOffset.MaxValue).ThenBy(i => i.Number).FirstOrDefault();
+    }
+
+    // What a release that waits for the fleet's turn says, in the plan and in its job.
+    public static string AwaitsTurn(Issue turn)
+    {
+        return $"waits its turn behind release #{turn.Number} ({Titled(turn.Title)}): one release cuts at a time";
+    }
+
     // Per release key, the armed issue its worker cuts now, and what the plan says of the armed ones
-    // that wait. `holds`: the keys whose cut waits for the check it needs, and why.
+    // that wait. `holds`: the keys whose cut waits for the check it needs, and why. Of those with nothing
+    // to wait for, only the one whose turn it is starts (Turn).
     public (IReadOnlyDictionary<string, Issue> Due, IReadOnlyList<string> Notes) Plan(IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds)
     {
         var due = new Dictionary<string, Issue>();
@@ -692,6 +714,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             }
         }
         var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
+        var ready = new List<(string Key, Issue Issue, string Name)>();
         foreach (var (issue, _) in releases)
         {
             // From its cut on a release goes by what the cut recorded, whatever its pair reads as since.
@@ -790,7 +813,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 notes.Add($"{name} waits for its {worker.Options.Needs} check: {why}");
                 continue;
             }
-            due.TryAdd(key, issue);
+            ready.Add((key, issue, name));
+        }
+        var turn = Turn(ready.Select(r => r.Issue));
+        foreach (var (key, issue, name) in ready)
+        {
+            if (turn is null || turn.Number == issue.Number) due.TryAdd(key, issue);
+            else notes.Add($"{name} {AwaitsTurn(turn)}");
         }
         return (due, notes);
     }

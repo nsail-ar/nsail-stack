@@ -202,6 +202,14 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return new StandupStory(i.Number, i.Title, note, link(i.Number));
         }
 
+        // With nothing to wait for but the fleet's turn a release is ready, not held, and says whose turn it is.
+        string Queued(List<string> held, string course)
+        {
+            if (held.Select(n => FleetTurn().Match(n)).FirstOrDefault(t => t.Success) is not { } fleet) return course;
+            held.RemoveAll(n => FleetTurn().IsMatch(n));
+            return $"{Ready}, espera su turno detrás de #{fleet.Groups["release"].Value}";
+        }
+
         var versions = new List<(string Product, string Version, StandupMilestone Said)>();
         var others = new List<StandupMilestone>();
         var shown = new HashSet<int>();
@@ -246,6 +254,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 course = After(turn.Groups["version"].Value);
             }
             else if (building && read.Ahead(m) is { } ahead) course = After(ahead);
+            course = Queued(held, course);
             var stopped = unlanded.Select(i => Stopped(i, scope)).OfType<string>().ToList();
             held.AddRange(stopped.Take(StoppedMax));
             if (stopped.Count > StoppedMax) held.Add($"y {stopped.Count - StoppedMax} más");
@@ -258,7 +267,8 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         {
             var scope = Scope(release.Milestone);
             var (held, waits) = Held(release, scope);
-            return new StandupLoose(Story(release, release.Stage), release.Milestone is null, held, Course(release, waits.Any(scope.Contains)));
+            var course = Queued(held, Course(release, waits.Any(scope.Contains)));
+            return new StandupLoose(Story(release, release.Stage), release.Milestone is null, held, course);
         }
 
         string Order(string product)
@@ -394,6 +404,10 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     // The plan's note of a release whose turn has not come (ReleaseIssues).
     [GeneratedRegex(@"^release #\d+ waits for #\d+ \((?<version>[^)]+)\) to publish$")]
     private static partial Regex Turn();
+
+    // The plan's note of a release that waits for the fleet's turn (ReleaseIssues.AwaitsTurn).
+    [GeneratedRegex(@"^release #\d+ \(.*\) waits its turn behind release #(?<release>\d+) \(")]
+    private static partial Regex FleetTurn();
 
     [GeneratedRegex(@"^\S+#\d+:\s*")]
     private static partial Regex Reference();

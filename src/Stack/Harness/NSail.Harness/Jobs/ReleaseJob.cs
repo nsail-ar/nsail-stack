@@ -260,6 +260,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
                 return _asked is { } unnumbered ? await Refused(unnumbered, numberless, await ctx.Board.Comments(unnumbered.Issue.Number, ct), await Repo.Login(ct)) : new JobOutcome(numberless, Idle: true);
             }
         }
+        if (_asked is { } mine && await OutOfTurn(mine, ct) is { } behind) return new JobOutcome(behind, Idle: true);
         await Started(head, dir, ct);
 
         var judged = false;
