@@ -119,8 +119,9 @@ public sealed partial class ReleaseJob
     // of the code host now, whatever line's work this process has seen (Carries.Debts): a release that opens a line
     // is cut from the default branch, and would publish without that fix. One that wears `no-carry` owes nothing.
     // `sha`: the commit the release is cut at, which must hold the carry of every such fix a carry settled — the
-    // first it does not hold is answered with that carry's commit.
-    async Task<(int Story, string Line, string? Carry)?> Lacks(ReleaseBrief release, string? sha, string dir, CancellationToken ct)
+    // first it does not hold is answered with that carry's commit. `Merge`: the commit the answer is about — the
+    // story's newest merge into the line still owed, or that carry's.
+    async Task<(int Story, string Line, string? Carry, string Merge)?> Lacks(ReleaseBrief release, string? sha, string dir, CancellationToken ct)
     {
         if (release.Version is not { } version || !ReleaseVersion.OpensLine(version)) return null;
         var prefix = BranchPrefix(release.Product.ToLowerInvariant());
@@ -128,16 +129,16 @@ public sealed partial class ReleaseJob
         {
             return branch.StartsWith(prefix, StringComparison.Ordinal) && ReleaseVersion.Read(branch[prefix.Length..]) is { } line && ReleaseVersion.LineBefore(line, version) ? ReleaseVersion.LineOf(line) : null;
         }
-        foreach (var (story, branch, _) in await Carries.Debts(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, ct))
+        foreach (var (story, branch, owed) in await Carries.Debts(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, ct))
         {
             if (Earlier(branch) is not { } line || (await ctx.Board.Labels(story, ct)).Contains(Labels.NoCarry)) continue;
-            return (story, line, null);
+            return (story, line, null, owed[^1].MergeSha!);
         }
         if (sha is null) return null;
         foreach (var (story, branch, carry) in ctx.Repos.Settled.Values.OrderBy(s => s.Story))
         {
             if (carry is null || Earlier(branch) is not { } line || await Holds(dir, sha, carry)) continue;
-            return (story, line, carry);
+            return (story, line, carry, carry);
         }
         return null;
     }
@@ -163,7 +164,7 @@ public sealed partial class ReleaseJob
     {
         if (_asked is not { } release || await Lacks(release, sha, dir, ct) is not { } lacks) return null;
         var n = release.Issue.Number;
-        var marker = Markers.ReleaseOvertaken(lacks.Story);
+        var marker = Markers.ReleaseOvertaken(lacks.Merge);
         if (!await SaidOnIssue(n, marker, ct))
         {
             await ctx.Board.Comment(n, $"{HarnessTexts.Fill(ctx.Texts.ReleaseOvertaken, ("story", lacks.Story), ("line", lacks.Line), ("default", Repo.DefaultBranch))} {ctx.Texts.Signature}\n{marker}");

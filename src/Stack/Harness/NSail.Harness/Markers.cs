@@ -416,10 +416,10 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // On a release issue that opens a line: nothing was published from its cut, for the story whose fix entered an
-    // earlier line since the cut began. Said once per story.
-    public static string ReleaseOvertaken(int story)
+    // earlier line since the cut began. Said once per merge: a story merged into the line again is said again.
+    public static string ReleaseOvertaken(string sha)
     {
-        return $"<!-- harness:release-overtaken:{story} -->";
+        return $"<!-- harness:release-overtaken:{sha} -->";
     }
 
     // On a release issue that opens a line: the closed story whose fix main lacks, said once per story.

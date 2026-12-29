@@ -1057,7 +1057,7 @@ the files it leaves.
     opened before one landed takes no fix of a red and is not cut — the red closes on the default branch's
     green and the release is cut there. A fix that entered an earlier line since the cut began is not in it,
     and neither is one whose carry landed while the suite ran: nothing is published from that cut, the
-    issue says so once (`ReleaseOvertaken`, `harness:release-overtaken:<n>`) and stays armed, and once the
+    issue says so once (`ReleaseOvertaken`, `harness:release-overtaken:<sha>`, once per merge) and stays armed, and once the
     default branch holds the carry the release is cut again from it, its suite run there. While an open
     milestone of a product names a version past its newest tag — its release issue filed or not — no automatic
     number — the day's cut's, a preview's, a

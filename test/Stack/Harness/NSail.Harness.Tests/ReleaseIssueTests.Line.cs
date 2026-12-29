@@ -616,7 +616,38 @@ public partial class ReleaseIssueTests
         Assert.Equal("release #7 is not published from this cut: it does not hold the fix #41 merged into 1.0 — cut again from main once that holds its carry", outcome.Summary);
         Assert.Empty(rig.Repo.Dispatched);
         Assert.Equal(Stages.InProgress, issue.Stage);
-        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(41), StringComparison.Ordinal));
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken("abc"), StringComparison.Ordinal));
+    }
+
+    // A story merged into the earlier line again, while a later cut runs, is said on the issue as its first merge was.
+    [FactOn("linux")]
+    public async Task ASecondMergeOfAStoryIntoAnEarlierLineDuringALaterCutIsSaidToo()
+    {
+        using var rig = await Rig();
+        await Lands(rig, 45);
+        rig.Board.Add(41, "a fix of 1.0", stage: Stages.Ready, labels: ["area:shop"]);
+        var issue = Issue(rig, "shop/v1.1", scope: 45);
+        var merges = new Queue<PrRef>([new PrRef(88, "app#41: fix(shop): the price", "story/app-41", DateTimeOffset.UtcNow.AddMinutes(-10), "acme/app", "abc", Line),
+            new PrRef(90, "app#41: fix(shop): the price, again", "story/app-41", DateTimeOffset.UtcNow, "acme/app", "def", Line)]);
+        var cuts = 0;
+        rig.Repo.Marking = context =>
+        {
+            if (context.EndsWith("/held", StringComparison.Ordinal) && rig.Repo.Merged.Count(pr => pr.Base == Line) < cuts) rig.Repo.Merged.Add(merges.Dequeue());
+        };
+
+        cuts = 1;
+        await rig.Run(Asked());
+        await rig.Write("shop/carried.txt", "fixed\n");
+        var carry = await rig.Commit("app#41: fix(shop): the price (#89)", "main");
+        rig.Repo.Merged.Add(new PrRef(89, "app#41: fix(shop): the price", "story/app-41-carry", DateTimeOffset.UtcNow, "acme/app", carry));
+        rig.Repo.Bodies[89] = Markers.Carried([88]);
+        cuts = 2;
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal("release #7 is not published from this cut: it does not hold the fix #41 merged into 1.0 — cut again from main once that holds its carry", outcome.Summary);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken("abc"), StringComparison.Ordinal));
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken("def"), StringComparison.Ordinal));
     }
 
     // A fix whose line's tip still carries the line's earlier version has nothing to publish: said at once, `hand`.
@@ -696,7 +727,7 @@ public partial class ReleaseIssueTests
         Assert.Equal("release #7 is not published from this cut: it does not hold the fix #41 merged into 1.0 — cut again from main once that holds its carry", outcome.Summary);
         Assert.Equal(0, early);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {carry}, version = 1.1.0 }}"), Assert.Single(rig.Repo.Dispatched));
-        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(41), StringComparison.Ordinal));
+        Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(carry), StringComparison.Ordinal));
     }
 
     // The check a cut needs stands green on a commit from before the carry landed: the release is not cut there,
