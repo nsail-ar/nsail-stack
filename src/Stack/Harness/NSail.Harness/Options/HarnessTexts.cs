@@ -262,7 +262,7 @@ public sealed class HarnessTexts
     // branch (`{branch}`) is still owed to the default branch.
     public string ReleaseLacks { get; set; } = "This release waits for #{story}, which is closed: its fix merged into `{branch}` and the default branch does not hold it. Only its carry settles that, or `no-carry` on the story: reopened to Ready, the story is carried.";
     // What a published release issue says once of a story that wears its milestone and is worked again.
-    public string ReleaseReturned { get; set; } = "QA found a bug in #{story}, which this version published: what is built for it now is in no cut of this version, and it is built on the default branch. Put it in a new patch's milestone, or in the next version's.";
+    public string ReleaseReturned { get; set; } = "#{story} is being worked on and wears the milestone of this version, which is published — QA sent it back, or it was put there since: what is built for it now is in no cut of this version, and it is built on the default branch. Put it in a new patch's milestone, or in the next version's.";
     public string ReleaseKept { get; set; } = " Shipped in it and left in the open milestone each wears: {stories}.";
     public string ReleaseCarried { get; set; } = "\n\n**It carries:** {stories}{more}.";
     public string ReleaseMore { get; set; } = " and {count} more";

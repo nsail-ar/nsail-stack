@@ -85,11 +85,11 @@ public static class ReleasePairs
     }
 
     // A word the pass owes a release issue, said once: under a lock named for the issue, the issue's comments
-    // read before it is written. `told` keeps the ones this harness found said, so no later pass reads for them.
+    // read before it is written. `told` keeps the ones this harness found said, each with its issue, so no later pass reads for them.
     public static async Task Tell(IBoard board, IStoryLock locks, LockHolder holder, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<(int Release, string Marker, string Text)> words,
         HarnessTexts texts, ISet<string> told, ILogger log, CancellationToken ct)
     {
-        foreach (var (release, marker, text) in words.Where(w => !told.Contains(w.Marker)))
+        foreach (var (release, marker, text) in words.Where(w => !told.Contains($"{w.Release} {w.Marker}")))
         {
             var name = $"release-{release}";
             try
@@ -103,7 +103,7 @@ public static class ReleasePairs
                         await board.Comment(release, $"{text} {texts.Signature}\n{marker}");
                         log.LogInformation("release #{Release} was told: {Text}", release, text);
                     }
-                    told.Add(marker);
+                    told.Add($"{release} {marker}");
                 }
                 finally
                 {

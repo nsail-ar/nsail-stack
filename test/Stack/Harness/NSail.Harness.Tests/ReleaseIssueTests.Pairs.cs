@@ -585,8 +585,27 @@ public partial class ReleaseIssueTests
         }
 
         var said = Assert.Single(release.Comments, c => c.Body.Contains("harness:release-returned", StringComparison.Ordinal));
-        Assert.StartsWith("QA found a bug in #3, which this version published", said.Body);
+        Assert.StartsWith("#3 is being worked on and wears the milestone of this version, which is published — QA sent it back, or it was put there since", said.Body);
         Assert.Contains(Markers.ReleaseReturned(3), said.Body);
+    }
+
+    // Two releases wait for the same story's carry: each is told, by the same word.
+    [Fact]
+    public async Task AWordOwedToTwoReleasesForTheSameStoryIsSaidOnEach()
+    {
+        var board = new MemoryBoard();
+        var first = board.Add(7, "Shop 1.4", stage: Stages.Ready, labels: ["release", "area:shop"]);
+        var second = board.Add(8, "Shop 2.0", stage: Stages.Ready, labels: ["release", "area:shop"]);
+        var told = new HashSet<string>();
+        IReadOnlyList<(int, string, string)> words = [(7, Markers.ReleaseLacks(3), "It waits for #3."), (8, Markers.ReleaseLacks(3), "It waits for #3.")];
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await ReleasePairs.Tell(board, new PairLocks(), Box("box1"), new Markers("review"), _ => Task.FromResult(board.Actor), words, new HarnessTexts(), told, NullLogger.Instance, CancellationToken.None);
+        }
+
+        Assert.Single(first.Comments, c => c.Body.Contains(Markers.ReleaseLacks(3), StringComparison.Ordinal));
+        Assert.Single(second.Comments, c => c.Body.Contains(Markers.ReleaseLacks(3), StringComparison.Ordinal));
     }
 
     // What a pass tells the armed release issues of no pair, and to which.
