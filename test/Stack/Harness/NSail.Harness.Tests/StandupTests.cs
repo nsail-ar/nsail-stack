@@ -271,7 +271,8 @@ public class StandupTests
         Assert.Equal((0, 1, false), (bare.Closed, bare.Total, bare.Published));
         Assert.Null(bare.Release);
         Assert.Equal([46], bare.Missing.Select(s => s.Number));
-        Assert.Equal(["espera el corte de 1.3.0"], bare.Held);
+        Assert.Empty(bare.Held);
+        Assert.Equal("después de 1.3.0", bare.Course);
         var preview = Assert.Single(read.Products[2].Loose);
         Assert.Equal((9, true), (preview.Release.Number, preview.Preview));
         Assert.Empty(preview.Held);
@@ -334,7 +335,7 @@ public class StandupTests
                     #41 story 41 [In-Progress]
                     #43 story 43 [Merged]
                 1.4.0 · 0 de 1 · sin fecha
-                  sin issue de release · frenada: espera el corte de 1.3.0
+                  sin issue de release · después de 1.3.0
                   Falta: 1
                     #46 story 46 [Backlog]
                 preview #9 Shop <as it is> [Ready] · lista para salir
@@ -370,7 +371,7 @@ public class StandupTests
         Assert.Contains("<a href=\"https://board.example/42\"", section, StringComparison.Ordinal);
         Assert.Contains("a &lt;price&gt; &amp; its tax", section, StringComparison.Ordinal);
         Assert.Contains(">Ready · espera un ruling</span>", section, StringComparison.Ordinal);
-        Assert.Contains("<span style=\"color:#c27c0e\">sin issue de release · frenada: espera el corte de 1.3.0</span>", section, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#5c6470\">sin issue de release · después de 1.3.0</span>", section, StringComparison.Ordinal);
         Assert.Contains("preview <a href=\"https://board.example/9\"", section, StringComparison.Ordinal);
         Assert.Contains("Shop &lt;as it is&gt;", section, StringComparison.Ordinal);
         Assert.Contains("<span style=\"color:#1f9d55\">· lista para salir</span>", section, StringComparison.Ordinal);
@@ -384,8 +385,8 @@ public class StandupTests
 
     // Where a release stands. Its cut waiting only for stories of its own scope is its course, whatever
     // blocks one of them inside it; what stops it is beyond them — a blocker of the release or of a story
-    // from outside the scope, a story still to land that is held, an earlier release — and with nothing to
-    // wait for it is ready, or still to arm.
+    // from outside the scope, a story still to land that is held — and with nothing to wait for it is
+    // ready, or still to arm. Behind an earlier version of its product it is in its turn.
     [Theory]
     [InlineData("building", "release #7 [Ready] · en curso", "#00a5ff")]
     [InlineData("unarmed and building", "release #7 [Backlog] · en curso", "#00a5ff")]
@@ -396,7 +397,9 @@ public class StandupTests
     [InlineData("release blocked outside", "release #7 [Ready] · frenada: espera #99", "#c27c0e")]
     [InlineData("story blocked outside", "release #7 [Ready] · frenada: #42 espera #99", "#c27c0e")]
     [InlineData("three held", "release #7 [Ready] · frenada: #41 espera un ruling; #42 en sus manos; y 1 más", "#c27c0e")]
-    [InlineData("earlier", "release #9 [Ready] · frenada: release #9 waits for #7 (1.3.0) to publish", "#c27c0e")]
+    [InlineData("earlier", "release #9 [Ready] · después de 1.3.0", "#00a5ff")]
+    [InlineData("earlier and building", "release #9 [Ready] · después de 1.3.0", "#00a5ff")]
+    [InlineData("earlier and held", "release #9 [Ready] · frenada: #46 espera un ruling", "#c27c0e")]
     public void AReleaseIsOnCourseWhileItWaitsOnlyForItsOwnStoriesAndHeldByWhatIsBeyondThem(string state, string said, string color)
     {
         var board = new Fixture().Story(7, state.StartsWith("unarmed", StringComparison.Ordinal) ? "Backlog" : "Ready", "release,area:shop", title: "Release shop/v1.3",
@@ -411,7 +414,7 @@ public class StandupTests
             "three held" => board.Story(41, "Ready", "area:shop,ruling").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,hand").Wears(42, "shop/v1.3")
                 .Story(43, "Ready", "area:shop,stalled").Wears(43, "shop/v1.3"),
             _ => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3").Story(9, "Ready", "release,area:shop", title: "Release shop/v1.4").Wears(9, "shop/v1.4")
-                .Story(46, "Merged", "area:shop").Wears(46, "shop/v1.4"),
+                .Story(46, state == "earlier" ? "Merged" : "Ready", state == "earlier and held" ? "area:shop,ruling" : "area:shop").Wears(46, "shop/v1.4"),
         };
 
         var mail = StandupJob.Render(Facts() with { Milestones = Milestones(Planned(board)) }, Art, "dev1", logo: false);

@@ -182,6 +182,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return null;
         }
 
+        string After(string version)
+        {
+            return $"después de {version}";
+        }
+
         string Course(Issue release, bool waits)
         {
             return waits ? OnCourse : release.Stage is Stages.Backlog or Stages.Analyze ? Unarmed : Ready;
@@ -228,8 +233,14 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 course = Course(release, building);
             }
 
-            // No builder takes a story of a line while an earlier one has not cut its branch.
-            if (building && read.Ahead(m) is { } ahead) held.Add($"espera el corte de {ahead}");
+            // Behind an earlier version of its product it is in its turn, not held: no builder takes its
+            // stories until that one cuts its branch, and its own cut waits for that one to publish.
+            if (held.Select(n => Turn().Match(n)).FirstOrDefault(t => t.Success) is { } turn)
+            {
+                held.RemoveAll(n => Turn().IsMatch(n));
+                course = After(turn.Groups["version"].Value);
+            }
+            else if (building && read.Ahead(m) is { } ahead) course = After(ahead);
             var stopped = unlanded.Select(i => Stopped(i, scope)).OfType<string>().ToList();
             held.AddRange(stopped.Take(StoppedMax));
             if (stopped.Count > StoppedMax) held.Add($"y {stopped.Count - StoppedMax} más");
@@ -290,7 +301,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     // What a version says in place of a release issue it has none of.
     static string Bare(StandupMilestone v)
     {
-        return v.Published ? "versión ya publicada" : v.Held.Count == 0 ? "sin issue de release" : $"sin issue de release · {Brake(v.Held, "")}";
+        return v.Published ? "versión ya publicada" : v.Held.Count == 0 && v.Course.Length == 0 ? "sin issue de release" : $"sin issue de release · {Brake(v.Held, v.Course)}";
     }
 
     // The held stories by who can free them: the people they are assigned to (by name where People
@@ -357,6 +368,10 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     {
         return CommitType().Replace(Reference().Replace(title, ""), "");
     }
+
+    // The plan's note of a release whose turn has not come (ReleaseIssues).
+    [GeneratedRegex(@"^release #\d+ waits for #\d+ \((?<version>[^)]+)\) to publish$")]
+    private static partial Regex Turn();
 
     [GeneratedRegex(@"^\S+#\d+:\s*")]
     private static partial Regex Reference();
