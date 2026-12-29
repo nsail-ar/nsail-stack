@@ -190,7 +190,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     {
         if (release.Milestone is not { } worn || ProductOf(release.Labels, products) is not { } product) return null;
         // A closed milestone is the stamp of a cut already made: a person who closed one before its cut is asked.
-        if (!worn.Open) return $"its milestone {Quoted(worn.Title)} is closed, as the milestone of a version already cut is: nothing is cut for it until it is open again, or the issue wears another";
+        // One closed while the issue's cut runs stops nothing: that cut is the one it stamps.
+        if (!worn.Open && release.Stage != Stages.InProgress) return $"its milestone {Quoted(worn.Title)} is closed, as the milestone of a version already cut is: nothing is cut for it until it is open again, or the issue wears another";
         if (VersionOf(release) is null)
         {
             return VersionOf(worn) is { } other

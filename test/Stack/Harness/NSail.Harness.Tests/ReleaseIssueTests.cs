@@ -600,6 +600,21 @@ public partial class ReleaseIssueTests
         Assert.Empty(rig.Suites);
     }
 
+    // A milestone closed while its release's cut runs is the stamp of that cut: nothing is refused for it.
+    [FactOn("linux")]
+    public async Task AMilestoneClosedWhileItsReleaseIsCutRefusesNothing()
+    {
+        using var rig = await Rig();
+        var head = await Lands(rig, 41);
+        var issue = Issue(rig, M13, stage: Stages.InProgress, scope: 41);
+        await rig.Board.CloseMilestone(issue.Milestone!.Value);
+
+        await rig.Run(Asked());
+
+        Assert.DoesNotContain(Labels.Hand, issue.Labels);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+    }
+
     [FactOn("linux")]
     public async Task AnExplicitBlockerMakesAVersionWithNoStoryOfItsOwnARelease()
     {

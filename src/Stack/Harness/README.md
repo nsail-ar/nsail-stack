@@ -1131,7 +1131,7 @@ the files it leaves.
     release issue is filed for it`). A pair no job can cut — two open release
     issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title
     reads as no version of the issue's product, a milestone a person closed before its cut (a closed one is the
-    stamp of a cut already made), however its title names the version — is said in the plan's notes (`release #N (title): ... — no
+    stamp of a cut already made; one closed while its issue stands In-Progress, in its cut, refuses nothing), however its title names the version — is said in the plan's notes (`release #N (title): ... — no
     release job takes it until a person fixes it`) and planned by no pass; once its issue is armed the pass
     says it once on the issue (`HarnessTexts.ReleaseRefused`) and puts `hand` on it — a person fixes the
     pair and lifts the label. A milestone that reads as a version of a product `Harness:Products` names
