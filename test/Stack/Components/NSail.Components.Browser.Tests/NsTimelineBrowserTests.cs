@@ -486,6 +486,24 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         Assert.Equal(Lines.Length, past.Count);
     }
 
+    // The reading above, over a name put back under the lines: it finds that kind and no other.
+    [Theory]
+    [InlineData(".ns-timeline-group > span", true)]
+    [InlineData(".ns-timeline-label", false)]
+    public async Task ANameUnderTheLines_IsFound(string name, bool group)
+    {
+        await OpenNamed(1280, 720, rightToLeft: false);
+        await _page.AddStyleTagAsync(new() { Content = name + " { z-index: auto !important; }" });
+        await Bring(line: 0, beyond: false, down: 0);
+
+        var names = await _page.EvaluateAsync<Name[]>(Names, Lines);
+        var changed = await Changed(names.Select(n => new[] { n.Left, n.Top, n.Right, n.Bottom }).ToArray());
+        var crossed = names.Zip(changed).Where(pair => pair.Second > 0).Select(pair => pair.First.Group).ToArray();
+
+        Assert.NotEmpty(crossed);
+        Assert.All(crossed, kind => Assert.Equal(group, kind));
+    }
+
     [Theory]
     [InlineData(1280, 720)]
     [InlineData(390, 844)]
