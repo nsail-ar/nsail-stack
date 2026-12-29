@@ -126,6 +126,14 @@ the `tfoot` included, which drops the end padding so figures and header share th
 quantity to compare at a glance, so `Format.Date` stays left, with everything else that is read as
 a word.
 
+**A cell's words stay whole while the row has room for them**, and a screen asks nothing for it: a
+text of several words wraps between them, and a word breaks inside itself only where the columns
+drawn cannot seat every one. Then the widest breaks first — a pasted link before the ordinary words
+beside it — inside its own cell, and the table does not scroll sideways for it. `ns.js` (`fitWords`)
+settles it after the columns are: **no column hides to keep an ordinary word whole**. A stacked card
+and the compact line have no column to share room with, so any word wraps there. What still needs
+`Whole` is a value that must not wrap at all, not even at its hyphens or between its words.
+
 **`Whole` on `NsTh`** keeps a column's values on one line — no break at a hyphen or a space, for a
 code such as `ARM-TEST-01` — also when an aside narrows the list, until the list stacks into cards (a card has no column to shed from, so its value wraps). Declared once, on the header; the
 cells follow through the column's key (`ns-col-whole`); the heading itself still wraps (a pressable
@@ -139,11 +147,11 @@ it does. A `Whole` column that also declares a `Breakpoint` hides too, but only 
 candidate, so a table that fits without hiding it keeps it: the `Breakpoint` is the column's
 priority to shed, and `Whole` only keeps its value on one line. A `Whole` column with no
 `Breakpoint`, any column with no `Breakpoint` and the action column never hide this way, and a
-table with no `Whole` column, one drawn stacked, or with a row open for editing is laid out by the
-rungs alone (`ns-mud.css`, `data-ns-shed`). A hidden column comes back once the container grows
+table with no `Whole` column, one drawn stacked, or with a row open for editing shows the
+columns its rungs say (`ns-mud.css`, `data-ns-shed`). A hidden column comes back once the container grows
 enough for the row to fit with it. A table is measured again only when its own rows, a cell's
-content or its editing state change, its container's width changes or the window resizes, never
-for a press inside it (a control's ripple, a row's menu opening) nor a node added elsewhere on the
+content or its editing state change, its container's width changes, the window resizes or a typeface
+arrives, never for a press inside it (a control's ripple, a row's menu opening) nor a node added elsewhere on the
 page (a popover), and it reads every width before it hides a batch: measuring costs a layout, and a
 list page must not pay one per column on every click. A new width is fitted before the frame that
 shows it paints, from an observer on a box of no height beside the container, never on the
@@ -154,8 +162,8 @@ table's height, and with it an ancestor's scrollbar and the width of everything 
 a table is held before a column of it moves: its outer box keeps the height it had
 (`data-ns-held`, `ns-mud.css`), nothing outside it moves, and the next frame lets go before its
 layout, where the move is reported as any other. **No box is exempted by name and no error is
-filtered.** The width letting go leaves is not fitted anew: the table hides more columns if its row
-no longer fits and brings none back, so a column the dropped scrollbar's few pixels would free stays
+filtered.** The width letting go leaves is not fitted anew: the table hides more columns, or breaks
+another word, if its row no longer fits and brings none back, so a column the dropped scrollbar's few pixels would free stays
 hidden until the next width or content change, and a scrollbar that comes and goes cannot swing the
 table.
 

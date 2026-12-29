@@ -61,7 +61,8 @@
     public NsCompact Compact { get; set; } = NsCompact.Shown;
 
     /// <summary>Keeps each value of the column on one line, never broken at a hyphen or a space —
-    /// for a code such as <c>ARM-TEST-01</c>, also when an aside narrows the list. Declared here
+    /// for a code such as <c>ARM-TEST-01</c>, also when an aside narrows the list. An ordinary word
+    /// needs none of it: every column keeps those whole while the row has room. Declared here
     /// like Breakpoint, and the cells below follow. The heading itself still wraps, also as a stacked
     /// card's label. A column that names no field has no key for its cells to follow: they say
     /// Whole themselves. With a Breakpoint too, the column is shed only once no other column is

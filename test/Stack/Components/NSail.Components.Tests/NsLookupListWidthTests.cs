@@ -91,13 +91,17 @@ public sealed class NsLookupListWidthTests : BunitContext, IAsyncLifetime
             """,
             css);
 
-        // One demanded selector under the grid and no other: a floor under every field in the
+        // One demanded selector under the grid, beside the width ns.js measured the row to have for
+        // a column whose widest word breaks (breakWords), and no other: a floor under every field in the
         // row spends width on columns that never needed it, and a minimum the row cannot pay for
         // is added to the table rather than redistributed inside it — which is what demanding the
         // basis in the comprobante's eight-column row costs at a 712px container, 92px more of
         // the overflow that already cuts its confirm.
         Assert.Equal(
-            [".ns-table .mud-table-cell:has(.mud-autocomplete .mud-input-control.flex-1)"],
+            [
+                ".ns-table .mud-table-cell:has(.mud-autocomplete .mud-input-control.flex-1)",
+                ".ns-table[data-ns-words] > .mud-table-container > .mud-table-root > * > tr > td.mud-table-cell[data-ns-wide=\"room\"]",
+            ],
             Sized(css, ".ns-table", "min-width"));
 
         // And BELOW md no cell in a grid asks for a width at all. nsail#1242 handed a narrow row
