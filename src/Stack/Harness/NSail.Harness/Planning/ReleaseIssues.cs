@@ -349,6 +349,18 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Placed(story).Release;
     }
 
+    // The milestone that places the story (Placed): what each milestone still holds is read here.
+    public Milestone? PlacedIn(Issue story)
+    {
+        return Placed(story).Milestone;
+    }
+
+    // The version whose branch what this milestone places waits for (Earlier), or null.
+    public string? Ahead(Milestone worn)
+    {
+        return Earlier(worn)?.Version;
+    }
+
     // The milestone that places the story — its own, else the nearest ancestor's, open or closed — and the
     // open release issue of that milestone, where there is one. A release issue passes its milestone to
     // nothing that hangs from it but its reds and their fix, which are that release's own work.
