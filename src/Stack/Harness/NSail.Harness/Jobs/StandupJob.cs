@@ -250,7 +250,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             held.AddRange(stopped.Take(StoppedMax));
             if (stopped.Count > StoppedMax) held.Add($"y {stopped.Count - StoppedMax} más");
             versions.Add((named.Product, named.Version, new StandupMilestone(named.Version, closed, closed + missing.Count, m.Due, release is null ? null : Story(release, release.Stage),
-                release is null && published.Contains(m.Number), held, course, missing)));
+                release is null && published.Contains(m.Number), held, course, missing) { Progress = MilestoneProgress.Of(m, open, placed[m.Number]) }));
         }
 
         var loose = releases.Where(i => !shown.Contains(i.Number)).Select(i => (Product: ReleaseIssues.ProductOf(i.Labels, products) ?? Unowned, Said: Loose(i))).ToList();
@@ -291,6 +291,22 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             _ => $"atrasado {-days} días",
         };
         return ($"{day.ToString("dd/MM", CultureInfo.InvariantCulture)}, {far}", days);
+    }
+
+    // How far a version is against its time, both as the planner orders by (MilestoneProgress): null with no
+    // date, with no story, or once its product published it. Within `Apart` points it is on time.
+    internal const int Apart = 10;
+
+    // `Well`: false behind, true ahead or complete.
+    internal static (string Said, bool? Well)? Pace(StandupMilestone v, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        if (v.Published || v.Progress is not { Stories: > 0 } progress || progress.Spent(now, zone) is not { } spent) return null;
+        var behind = spent - progress.Done;
+        (string How, bool? Well) said = progress.Landed == progress.Stories ? ("completo", true)
+            : spent == 100 || behind >= Apart ? ("atrasado", false)
+            : behind <= -Apart ? ("adelantado", true)
+            : ("al día", null);
+        return ($"{spent}% del tiempo, {progress.Done}% mergeado: {said.How}", said.Well);
     }
 
     // A release issue and where it stands, in one line.
@@ -407,7 +423,12 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return Due(due, f.Now, zone);
         }
 
-        return new StandupMail(subject, Text(f, span, andon, machine, Stamp, Dated), Html(f, span, andon, machine, logo, Stamp, Day(day), Dated));
+        (string Said, bool? Well)? Run(StandupMilestone v)
+        {
+            return Pace(v, f.Now, zone);
+        }
+
+        return new StandupMail(subject, Text(f, span, andon, machine, Stamp, Dated, Run), Html(f, span, andon, machine, logo, Stamp, Day(day), Dated, Run));
     }
 
     static readonly string[] Days = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -428,7 +449,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return (product, version, Holding(f.Andon, product) is { } a ? $"no salió: frenada por #{a.Story}" : "no salió", false);
     }
 
-    static string Text(StandupFacts f, string span, string andon, string machine, Func<DateTimeOffset, string> stamp, Func<DateTimeOffset?, (string Said, int? Days)> due)
+    static string Text(StandupFacts f, string span, string andon, string machine, Func<DateTimeOffset, string> stamp, Func<DateTimeOffset?, (string Said, int? Days)> due, Func<StandupMilestone, (string Said, bool? Well)?> pace)
     {
         var b = new StringBuilder();
         b.Append(CultureInfo.InvariantCulture, $"{span}\n");
@@ -444,6 +465,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 foreach (var v in p.Versions)
                 {
                     b.Append(CultureInfo.InvariantCulture, $"    {v.Name} · {v.Closed} de {v.Total} · {due(v.Due).Said}\n");
+                    if (pace(v) is { } run) b.Append(CultureInfo.InvariantCulture, $"      {run.Said}\n");
                     b.Append(CultureInfo.InvariantCulture, $"      {(v.Release is { } release ? Said(release, "release", v.Held, v.Course, titled: false) : Bare(v))}\n");
                     if (v.Missing.Count == 0) continue;
                     b.Append(CultureInfo.InvariantCulture, $"      Falta: {v.Missing.Count}\n");
@@ -505,7 +527,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
 
     const string Ink = "#1d2430", Soft = "#5c6470", Line = "#e6e9ee", Brand = "#00a5ff", Ok = "#1f9d55", Bad = "#d64545", Warn = "#c27c0e";
 
-    static string Html(StandupFacts f, string span, string andon, string machine, bool logo, Func<DateTimeOffset, string> stamp, string day, Func<DateTimeOffset?, (string Said, int? Days)> due)
+    static string Html(StandupFacts f, string span, string andon, string machine, bool logo, Func<DateTimeOffset, string> stamp, string day, Func<DateTimeOffset?, (string Said, int? Days)> due, Func<StandupMilestone, (string Said, bool? Well)?> pace)
     {
         static string E(string s)
         {
@@ -572,6 +594,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return Chip(said, days switch { < 0 => Bad, 0 => Warn, _ => Soft });
         }
 
+        string Ran(StandupMilestone v)
+        {
+            return pace(v) is not { } run ? "" : $"<div style=\"font-size:12px;color:{(run.Well switch { false => Bad, true => Ok, _ => Soft })}\">{E(run.Said)}</div>";
+        }
+
         string Block(StandupMilestone v)
         {
             var done = v.Total == 0 ? 0 : v.Closed * 100 / v.Total;
@@ -579,7 +606,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 ? Issued(release, "release", v.Held, v.Course, titled: false)
                 : $"<span style=\"color:{(v.Published || v.Held.Count == 0 ? Soft : Warn)}\">{E(Bare(v))}</span>";
             return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:10px\"><tr><td style=\"font-size:14px;color:{Ink}\"><b style=\"font-family:Consolas,monospace\">{E(v.Name)}</b> <span style=\"color:{Soft}\">· {v.Closed} de {v.Total}</span>{Dated(v.Due)}"
-                + $"<div style=\"height:6px;border-radius:3px;background:{Line};margin:6px 0 4px\"><div style=\"height:6px;border-radius:3px;background:{Ok};width:{done}%\"></div></div></td></tr>"
+                + $"<div style=\"height:6px;border-radius:3px;background:{Line};margin:6px 0 4px\"><div style=\"height:6px;border-radius:3px;background:{Ok};width:{done}%\"></div></div>{Ran(v)}</td></tr>"
                 + $"<tr><td style=\"padding:2px 0 6px;font-size:13px;line-height:1.4;color:{Ink}\">{line}</td></tr>{string.Concat(v.Missing.Take(ListMax).Select(s => Row(s, Soft)))}{More(v.Missing.Count, ListMax)}</table>";
         }
 
@@ -650,7 +677,11 @@ internal sealed record StandupProduct(string Name, IReadOnlyList<StandupMileston
 // as the note. Published: it has no issue and the product already published that version. Held: what
 // stops it beyond its own stories still being built. Course: where its release stands with nothing held.
 // Missing: the open stories it places, each with its stage and its hold.
-internal sealed record StandupMilestone(string Name, int Closed, int Total, DateTimeOffset? Due, StandupStory? Release, bool Published, IReadOnlyList<string> Held, string Course, IReadOnlyList<StandupStory> Missing);
+internal sealed record StandupMilestone(string Name, int Closed, int Total, DateTimeOffset? Due, StandupStory? Release, bool Published, IReadOnlyList<string> Held, string Course, IReadOnlyList<StandupStory> Missing)
+{
+    // How far it is against its time; null for a milestone that is no version.
+    public MilestoneProgress? Progress { get; init; }
+}
 
 // An open release issue that is no version's: a preview, which wears no milestone, or one whose milestone
 // reads as no version.

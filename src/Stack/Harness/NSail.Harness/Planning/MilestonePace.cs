@@ -9,11 +9,12 @@ using NSail.Harness.Jobs;
 namespace NSail.Harness.Planning;
 
 // The order new work is taken in while versions' milestones are open: the stories of the milestone
-// furthest from arriving at its date go first (WorkerPlanner.Ordered). The pace a milestone needs is its
-// stories not yet landed over the days left to its date, today and the due day both counted; the day is
-// the board's and today the schedules' zone's, as the standup counts them (StandupJob.Due). One past its
-// date with stories left goes before every other, the furthest past first; one with no date after the dated
-// ones; and a story no such milestone places after them all, however near done its epic is.
+// furthest from arriving at its date go first (WorkerPlanner.Ordered). A milestone is as far behind as the
+// share of its time that went by is over the share of its stories that landed (MilestoneProgress), so a big
+// one weighs no more than a small one; between two as far behind, the one with more stories left a day.
+// One past its date with stories left goes before every other, the furthest past first; one with no date
+// after the dated ones; and a story no such milestone places after them all, however near done its epic is.
+// The days are counted as the standup counts them (StandupJob.Due).
 // A milestone counts while it is open and reads as a version not yet published, with the stories
 // ReleaseIssues places in it: never a release issue or a suite's red, and of an issue with stories of
 // its own, those stories.
@@ -30,13 +31,16 @@ public sealed class MilestonePace
         var placed = issues.Where(i => !red(i)).Select(i => (Issue: i, In: released.PlacedIn(i)))
             .Where(p => p.In is { Open: true } m && released.VersionOf(m) is not null && !published.Contains(m.Number) && !(released.ReleaseOf(p.Issue) is { } release && released.Published.Contains(release.Number)))
             .ToLookup(p => p.In!.Number);
+        // The board's own list says when a milestone was opened and how many issues wear it; the one a story wears may not.
         var order = placed
-            .Select(g => (Milestone: g.First().In!, Left: g.Count(p => p.Issue.SubIssues == 0 && !Stages.Landed.Contains(p.Issue.Stage))))
-            .Where(m => m.Left > 0)
-            .Select(m => (m.Milestone, m.Left, StandupJob.Due(m.Milestone.Due, now, zone).Days))
+            .Select(g => (Milestone: released.Milestones.FirstOrDefault(m => m.Number == g.Key) ?? g.First().In!, Stories: g.Select(p => p.Issue)))
+            .Select(m => (m.Milestone, Progress: MilestoneProgress.Of(m.Milestone, issues, m.Stories), StandupJob.Due(m.Milestone.Due, now, zone).Days))
+            .Where(m => m.Progress.Landed < m.Progress.Stories)
+            .Select(m => (m.Milestone, m.Progress, m.Days, Spent: m.Progress.Spent(now, zone)))
             .OrderBy(m => m.Days is null ? 2 : m.Days < 0 ? 0 : 1)
             .ThenBy(m => m.Days < 0 ? m.Days : 0)
-            .ThenByDescending(m => m.Days >= 0 ? (double)m.Left / (m.Days.Value + 1) : 0)
+            .ThenByDescending(m => (m.Spent ?? 0) - m.Progress.Done)
+            .ThenByDescending(m => m.Days >= 0 ? (double)(m.Progress.Stories - m.Progress.Landed) / (m.Days.Value + 1) : 0)
             .ThenBy(m => m.Days ?? 0)
             .ThenBy(m => m.Milestone.Number)
             .ToList();
@@ -44,7 +48,7 @@ public sealed class MilestonePace
         {
             foreach (var p in placed[order[at].Milestone.Number]) _rank[p.Issue.Number] = at;
         }
-        if (order.Count > 1) Note = "milestones by the pace they need: " + string.Join(", ", order.Select(m => $"{m.Milestone.Title} ({m.Left} left, {Days(m.Days)})"));
+        if (order.Count > 1) Note = "milestones, the furthest behind first: " + string.Join(", ", order.Select(m => $"{m.Milestone.Title} ({Time(m.Days, m.Spent)}, {m.Progress.Landed} of {m.Progress.Stories} landed)"));
     }
 
     // The zone the fleet's schedules are read in, for today's date: the standup's, which counts the same
@@ -63,13 +67,14 @@ public sealed class MilestonePace
         return _rank.GetValueOrDefault(story.Number, int.MaxValue);
     }
 
-    static string Days(int? left)
+    static string Time(int? days, int? spent)
     {
-        return left switch
+        return days switch
         {
             null => "no date",
-            < 0 => string.Create(CultureInfo.InvariantCulture, $"{-left} {(left == -1 ? "day" : "days")} late"),
-            _ => string.Create(CultureInfo.InvariantCulture, $"{left + 1} {(left == 0 ? "day" : "days")}"),
+            < 0 => string.Create(CultureInfo.InvariantCulture, $"{-days} {(days == -1 ? "day" : "days")} late"),
+            _ when spent is { } share => string.Create(CultureInfo.InvariantCulture, $"{share}% of its time"),
+            _ => string.Create(CultureInfo.InvariantCulture, $"{days + 1} {(days == 0 ? "day" : "days")} left"),
         };
     }
 }
