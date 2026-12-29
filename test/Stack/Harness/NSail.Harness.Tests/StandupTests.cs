@@ -222,8 +222,9 @@ public class StandupTests
     const string Sprint = "Sprint <12> & co";
 
     // Three products: Admin with a release issue whose milestone is no version; Clinic with a late version
-    // whose release a hand holds; Shop with a version that waits for its stories — an epic of it holds one
-    // story of its own and one of the next version —, the next version with no issue yet, and a preview.
+    // whose release a hand holds; Shop with a version that waits for its stories, one of them held — an
+    // epic of it holds one story of its own and one of the next version —, the next version with no issue
+    // yet, and a preview.
     // Two milestones are no version.
     static StandupPlan Board()
     {
@@ -262,16 +263,19 @@ public class StandupTests
         Assert.Equal(["1.3.0", "1.4.0"], read.Products[2].Versions.Select(v => v.Name));
         var waits = read.Products[2].Versions[0];
         Assert.Equal((7, 11, 7, "Ready"), (waits.Closed, waits.Total, waits.Release!.Number, waits.Release.Note));
-        Assert.Equal(["release #7 (Release shop/v1.3) waits for #41, #42, #44"], waits.Held);
+        Assert.Equal(["#42 espera un ruling"], waits.Held);
+        Assert.Equal(StandupJob.OnCourse, waits.Course);
         Assert.Equal([(42, "Ready · espera un ruling"), (45, "Ready"), (41, "In-Progress"), (43, "Merged")], waits.Missing.Select(s => (s.Number, s.Note)));
         Assert.Equal(Link(45), waits.Missing[1].Link);
         var bare = read.Products[2].Versions[1];
         Assert.Equal((0, 1, false), (bare.Closed, bare.Total, bare.Published));
         Assert.Null(bare.Release);
         Assert.Equal([46], bare.Missing.Select(s => s.Number));
+        Assert.Equal(["espera el corte de 1.3.0"], bare.Held);
         var preview = Assert.Single(read.Products[2].Loose);
         Assert.Equal((9, true), (preview.Release.Number, preview.Preview));
         Assert.Empty(preview.Held);
+        Assert.Equal(StandupJob.Ready, preview.Course);
         Assert.Equal([(Sprint, 8, 9), ("1.0", 3, 4)], read.Others.Select(o => (o.Name, o.Closed, o.Total)));
         Assert.Equal(5, read.Count);
     }
@@ -323,17 +327,17 @@ public class StandupTests
                   release #8 [In-Progress] · frenada: en sus manos — Sin dueño
               Shop
                 1.3.0 · 7 de 11 · 07/12, faltan 3 días
-                  release #7 [Ready] · frenada: release #7 (Release shop/v1.3) waits for #41, #42, #44
+                  release #7 [Ready] · frenada: #42 espera un ruling
                   Falta: 4
                     #42 a <price> & its tax [Ready · espera un ruling]
                     #45 story 45 [Ready]
                     #41 story 41 [In-Progress]
                     #43 story 43 [Merged]
                 1.4.0 · 0 de 1 · sin fecha
-                  sin issue de release
+                  sin issue de release · frenada: espera el corte de 1.3.0
                   Falta: 1
                     #46 story 46 [Backlog]
-                preview #9 Shop <as it is> [Ready] · nada la frena
+                preview #9 Shop <as it is> [Ready] · lista para salir
               Otros
                 Sprint <12> & co · 8 de 9 · sin fecha
                 1.0 · 3 de 4 · 04/12, hoy
@@ -361,21 +365,59 @@ public class StandupTests
         Assert.Contains("color:#d64545;font-size:11px;margin-left:6px;white-space:nowrap\">02/12, atrasado 2 días</span>", section, StringComparison.Ordinal);
         Assert.Contains("color:#c27c0e;font-size:11px;margin-left:6px;white-space:nowrap\">04/12, hoy</span>", section, StringComparison.Ordinal);
         Assert.Contains("release <a href=\"https://board.example/7\"", section, StringComparison.Ordinal);
-        Assert.Contains("· frenada: release #7 (Release shop/v1.3) waits for #41, #42, #44</span>", section, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#c27c0e\">· frenada: #42 espera un ruling</span>", section, StringComparison.Ordinal);
         Assert.Contains("· frenada: en sus manos — Sin dueño</span>", section, StringComparison.Ordinal);
         Assert.Contains("<a href=\"https://board.example/42\"", section, StringComparison.Ordinal);
         Assert.Contains("a &lt;price&gt; &amp; its tax", section, StringComparison.Ordinal);
         Assert.Contains(">Ready · espera un ruling</span>", section, StringComparison.Ordinal);
-        Assert.Contains(">sin issue de release</span>", section, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#c27c0e\">sin issue de release · frenada: espera el corte de 1.3.0</span>", section, StringComparison.Ordinal);
         Assert.Contains("preview <a href=\"https://board.example/9\"", section, StringComparison.Ordinal);
         Assert.Contains("Shop &lt;as it is&gt;", section, StringComparison.Ordinal);
-        Assert.Contains("· nada la frena</span>", section, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#1f9d55\">· lista para salir</span>", section, StringComparison.Ordinal);
         Assert.Contains("its milestone `Sprint &lt;12&gt; &amp; co` reads as no version of Admin", section, StringComparison.Ordinal);
         Assert.Contains(">Otros</div>", section, StringComparison.Ordinal);
         Assert.Contains("Sprint &lt;12&gt; &amp; co <span", section, StringComparison.Ordinal);
         Assert.DoesNotContain("<12>", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<price>", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<as it is>", html, StringComparison.Ordinal);
+    }
+
+    // Where a release stands. Its cut waiting only for stories of its own scope is its course, whatever
+    // blocks one of them inside it; what stops it is beyond them — a blocker of the release or of a story
+    // from outside the scope, a story still to land that is held, an earlier release — and with nothing to
+    // wait for it is ready, or still to arm.
+    [Theory]
+    [InlineData("building", "release #7 [Ready] · en curso", "#00a5ff")]
+    [InlineData("unarmed and building", "release #7 [Backlog] · en curso", "#00a5ff")]
+    [InlineData("blocked inside", "release #7 [Ready] · en curso", "#00a5ff")]
+    [InlineData("landed", "release #7 [Ready] · lista para salir", "#1f9d55")]
+    [InlineData("landed and held", "release #7 [Ready] · lista para salir", "#1f9d55")]
+    [InlineData("unarmed", "release #7 [Backlog] · falta armarla", "#c27c0e")]
+    [InlineData("release blocked outside", "release #7 [Ready] · frenada: espera #99", "#c27c0e")]
+    [InlineData("story blocked outside", "release #7 [Ready] · frenada: #42 espera #99", "#c27c0e")]
+    [InlineData("three held", "release #7 [Ready] · frenada: #41 espera un ruling; #42 en sus manos; y 1 más", "#c27c0e")]
+    [InlineData("earlier", "release #9 [Ready] · frenada: release #9 waits for #7 (1.3.0) to publish", "#c27c0e")]
+    public void AReleaseIsOnCourseWhileItWaitsOnlyForItsOwnStoriesAndHeldByWhatIsBeyondThem(string state, string said, string color)
+    {
+        var board = new Fixture().Story(7, state.StartsWith("unarmed", StringComparison.Ordinal) ? "Backlog" : "Ready", "release,area:shop", title: "Release shop/v1.3",
+            blockers: state == "release blocked outside" ? [99] : null).Wears(7, "shop/v1.3");
+        _ = state switch
+        {
+            "building" or "unarmed and building" or "release blocked outside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3"),
+            "blocked inside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,blocked", blockers: [41]).Wears(42, "shop/v1.3"),
+            "landed" or "unarmed" => board.Story(41, "Merged", "area:shop").Wears(41, "shop/v1.3"),
+            "landed and held" => board.Story(41, "QA", "area:shop,unwalkable").Wears(41, "shop/v1.3"),
+            "story blocked outside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,blocked", blockers: [41, 99]).Wears(42, "shop/v1.3"),
+            "three held" => board.Story(41, "Ready", "area:shop,ruling").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,hand").Wears(42, "shop/v1.3")
+                .Story(43, "Ready", "area:shop,stalled").Wears(43, "shop/v1.3"),
+            _ => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3").Story(9, "Ready", "release,area:shop", title: "Release shop/v1.4").Wears(9, "shop/v1.4")
+                .Story(46, "Merged", "area:shop").Wears(46, "shop/v1.4"),
+        };
+
+        var mail = StandupJob.Render(Facts() with { Milestones = Milestones(Planned(board)) }, Art, "dev1", logo: false);
+
+        Assert.Contains($"      {said}\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains($"<span style=\"color:{color}\">· {said[(said.IndexOf('·') + 2)..]}</span>", mail.Html, StringComparison.Ordinal);
     }
 
     // A version names the first stories it still holds and counts the rest, as every list of the mail.
@@ -387,7 +429,7 @@ public class StandupTests
 
         var mail = StandupJob.Render(Facts() with { Milestones = Milestones(Planned(board, ("shop/v1.3", null, 11))) }, Art, "dev1", logo: false);
 
-        Assert.Contains("    1.3.0 · 0 de 10 · sin fecha\n      release #7 [Backlog] · nada la frena\n      Falta: 10\n        #60 story 60 [Ready]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("    1.3.0 · 0 de 10 · sin fecha\n      release #7 [Backlog] · en curso\n      Falta: 10\n        #60 story 60 [Ready]\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains("        #67 story 67 [Ready]\n        … y 2 más\n\nQuién debe qué", mail.Text, StringComparison.Ordinal);
         var section = mail.Html[mail.Html.IndexOf(">Milestones <", StringComparison.Ordinal)..mail.Html.IndexOf(">Quién debe qué <", StringComparison.Ordinal)];
         Assert.Contains("https://board.example/67", section, StringComparison.Ordinal);

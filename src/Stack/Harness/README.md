@@ -518,8 +518,12 @@ the files it leaves.
     where `Board:ReleaseLabel` is set, the open milestones as that plan read them — per product, lowest
     version first, each version with how many of its issues are closed of those and the open stories it
     still places (a story's own milestone, else its nearest ancestor's), its date and the days to it or
-    past it, its release issue and stage, what holds that release (its hold and who can lift it, and the
-    plan's own notes about it) and the stories still open, each with its stage and its hold; a version
+    past it, its release issue and stage, where that release stands — on course while its cut waits only
+    for stories of its own scope, ready with nothing to wait for, still to arm in Backlog, or held, by its
+    own hold and who can lift it, by what its cut waits for beyond its scope, by an earlier line whose
+    branch is not cut, by the plan's other notes about it, or by a story still to land that is itself held
+    (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
+    hold; a version
     already published that places nothing open is left out; an open release issue that is no version's (a
     preview, or one whose milestone reads as none) has one line under its product, and a milestone whose
     title is no version one line with its count and its date — and a release issue is counted in neither

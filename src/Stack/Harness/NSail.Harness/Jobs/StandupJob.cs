@@ -31,6 +31,10 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     internal const string Crew = "Otra historia (la tripulación)";
     internal const string Nobody = "Sin dueño";
     internal const string Unowned = "Sin producto";
+    internal const string OnCourse = "en curso";
+    internal const string Ready = "lista para salir";
+    internal const string Unarmed = "falta armarla";
+    const int StoppedMax = 2;
     internal const string LogoId = "logo";
 
     static readonly Dictionary<string, string> Why = new()
@@ -121,8 +125,12 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     // The open milestones as the mail says them, from the plan's own reading. A product's version: how
     // many of its issues are closed, of those and the open stories it still places (ReleaseIssues.PlacedIn:
     // a story's own milestone, else its nearest ancestor's; one with open stories under it is told by
-    // them), its release issue and what holds it. A version the product already published that places
-    // nothing open is the stamp of a cut made, and is not said. An open release issue that is no version's
+    // them), its release issue and where it stands. Held: a hold on the release issue, what its cut waits
+    // for beyond its own scope (ReleaseIssues.Waits), an earlier line whose branch is not cut
+    // (ReleaseIssues.Ahead), the plan's other notes about it, and the stories still to land that are
+    // themselves held — a blocker of its own scope is no hold. With nothing of those it is on course
+    // while its cut waits for stories of its scope, and then ready, or still to arm. A version the product
+    // already published that places nothing open is the stamp of a cut made, and is not said. An open release issue that is no version's
     // — a preview, or one whose milestone reads as none — has its own line under its product. A milestone
     // whose title is no version holds and cuts nothing: its name, its count and its date.
     internal static StandupMilestones MilestonesOf(StandupPlan plan, string label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlyDictionary<string, string> people, Func<int, Uri?> link)
@@ -131,15 +139,21 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         var open = plan.Issues.Where(i => i.Stage != Stages.Closed).OrderBy(i => i.Number).ToList();
         var releases = open.Where(i => ReleaseIssues.Is(i, label)).ToList();
         var over = open.Select(i => i.Parent).ToHashSet();
-        var placed = open.Where(i => !ReleaseIssues.Is(i, label) && !over.Contains(i.Number)).Select(i => (Issue: i, In: read.PlacedIn(i))).Where(p => p.In is not null)
-            .ToLookup(p => p.In!.Number, p => p.Issue);
+        var placed = open.Where(i => !ReleaseIssues.Is(i, label)).Select(i => (Issue: i, In: read.PlacedIn(i))).Where(p => p.In is not null).ToLookup(p => p.In!.Number, p => p.Issue);
         var published = read.Unfiled().Where(u => u.Published).Select(u => u.Milestone.Number).ToHashSet();
         int Closed(Milestone m)
         {
             return Math.Max(0, m.Issues - open.Count(i => i.Milestone?.Number == m.Number));
         }
 
-        IReadOnlyList<string> Held(Issue release)
+        HashSet<string> Scope(Milestone? m)
+        {
+            return m is null ? [] : [.. placed[m.Number].Select(i => $"#{i.Number}")];
+        }
+
+        // `Waits`: what the release's cut waits for, as the planner reads it. The note that says so names
+        // the stories of its scope too, so what is beyond the scope is said from the reading.
+        (List<string> Why, IReadOnlyList<string> Waits) Held(Issue release, HashSet<string> scope)
         {
             var why = new List<string>();
             if (Labels.Held.Any(release.Has))
@@ -148,8 +162,29 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 why.Add($"{holder.Stories[0].Note} — {holder.Owner}");
             }
 
-            why.AddRange(plan.Notes.Where(n => n.StartsWith($"release #{release.Number} ", StringComparison.Ordinal) || n.StartsWith($"#{release.Number}: ", StringComparison.Ordinal)));
-            return why;
+            var waits = read.Waits(release);
+            if (waits.Where(w => !scope.Contains(w)).ToList() is { Count: > 0 } beyond) why.Add($"espera {string.Join(", ", beyond)}");
+            var waiting = $" waits for {string.Join(", ", waits)}";
+            why.AddRange(plan.Notes.Where(n => (n.StartsWith($"release #{release.Number} ", StringComparison.Ordinal) || n.StartsWith($"#{release.Number}: ", StringComparison.Ordinal))
+                && !(waits.Count > 0 && n.EndsWith(waiting, StringComparison.Ordinal))));
+            return (why, waits);
+        }
+
+        // Why a story still to land is itself held, or null: one blocked only by its own scope is not.
+        string? Stopped(Issue story, HashSet<string> scope)
+        {
+            foreach (var hold in Labels.Held.Where(story.Has))
+            {
+                if (hold != Labels.Blocked || story.OpenBlockers.Count == 0) return $"#{story.Number} {Why[hold]}";
+                if (story.OpenBlockers.Select(b => $"#{b}").Where(b => !scope.Contains(b)).ToList() is { Count: > 0 } beyond) return $"#{story.Number} espera {string.Join(", ", beyond)}";
+            }
+
+            return null;
+        }
+
+        string Course(Issue release, bool waits)
+        {
+            return waits ? OnCourse : release.Stage is Stages.Backlog or Stages.Analyze ? Unarmed : Ready;
         }
 
         StandupStory Story(Issue i, string note)
@@ -164,23 +199,52 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         {
             if (read.VersionOf(m) is not { } named)
             {
-                others.Add(new StandupMilestone(m.Title, Closed(m), m.Issues, m.Due, null, false, [], []));
+                others.Add(new StandupMilestone(m.Title, Closed(m), m.Issues, m.Due, null, false, [], "", []));
                 continue;
             }
 
-            var missing = placed[m.Number].OrderBy(i => Array.IndexOf(Stages.Open, i.Stage)).ThenBy(i => i.Number)
+            var missing = placed[m.Number].Where(i => !over.Contains(i.Number)).OrderBy(i => Array.IndexOf(Stages.Open, i.Stage)).ThenBy(i => i.Number)
                 .Select(i => Story(i, Labels.Held.FirstOrDefault(i.Has) is { } hold ? $"{i.Stage} · {(hold == Labels.Blocked && i.OpenBlockers.Count > 0 ? "espera " + string.Join(", ", i.OpenBlockers.Select(b => $"#{b}")) : Why[hold])}" : i.Stage)).ToList();
             // The oldest, where a person left two: the one the planner pairs with the milestone.
             var release = releases.FirstOrDefault(i => i.Milestone?.Number == m.Number);
             if (release is null && published.Contains(m.Number) && missing.Count == 0) continue;
             if (release is not null) shown.Add(release.Number);
             var closed = Closed(m);
-            var held = release is not null ? Held(release) : [.. plan.Notes.Where(n => n.StartsWith($"milestone `{m.Title}` ", StringComparison.Ordinal))];
+            var scope = Scope(m);
+            var unlanded = placed[m.Number].Where(i => !Stages.Landed.Contains(i.Stage)).ToList();
+            var held = new List<string>();
+            var course = "";
+            // With no release issue the planner reads no cut: what has not landed is what one would wait for.
+            var building = unlanded.Count > 0;
+            if (release is null)
+            {
+                held.AddRange(plan.Notes.Where(n => n.StartsWith($"milestone `{m.Title}` ", StringComparison.Ordinal)));
+            }
+            else
+            {
+                var (why, waits) = Held(release, scope);
+                held.AddRange(why);
+                building = waits.Any(scope.Contains);
+                course = Course(release, building);
+            }
+
+            // No builder takes a story of a line while an earlier one has not cut its branch.
+            if (building && read.Ahead(m) is { } ahead) held.Add($"espera el corte de {ahead}");
+            var stopped = unlanded.Select(i => Stopped(i, scope)).OfType<string>().ToList();
+            held.AddRange(stopped.Take(StoppedMax));
+            if (stopped.Count > StoppedMax) held.Add($"y {stopped.Count - StoppedMax} más");
             versions.Add((named.Product, named.Version, new StandupMilestone(named.Version, closed, closed + missing.Count, m.Due, release is null ? null : Story(release, release.Stage),
-                release is null && published.Contains(m.Number), held, missing)));
+                release is null && published.Contains(m.Number), held, course, missing)));
         }
 
-        var loose = releases.Where(i => !shown.Contains(i.Number)).Select(i => (Product: ReleaseIssues.ProductOf(i.Labels, products) ?? Unowned, Said: new StandupLoose(Story(i, i.Stage), i.Milestone is null, Held(i)))).ToList();
+        var loose = releases.Where(i => !shown.Contains(i.Number)).Select(i => (Product: ReleaseIssues.ProductOf(i.Labels, products) ?? Unowned, Said: Loose(i))).ToList();
+        StandupLoose Loose(Issue release)
+        {
+            var scope = Scope(release.Milestone);
+            var (held, waits) = Held(release, scope);
+            return new StandupLoose(Story(release, release.Stage), release.Milestone is null, held, Course(release, waits.Any(scope.Contains)));
+        }
+
         string Order(string product)
         {
             return product == Unowned ? "\uffff" : read.Prefixes.GetValueOrDefault(product) ?? product.ToLowerInvariant();
@@ -212,21 +276,21 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return ($"{day.ToString("dd/MM", CultureInfo.InvariantCulture)}, {far}", days);
     }
 
-    // A release issue and what holds it, in one line.
-    static string Said(StandupStory release, string kind, IReadOnlyList<string> held, bool titled)
+    // A release issue and where it stands, in one line.
+    static string Said(StandupStory release, string kind, IReadOnlyList<string> held, string course, bool titled)
     {
-        return $"{kind} #{release.Number}{(titled ? $" {Plain(release.Title)}" : "")} [{release.Note}] · {Brake(held)}";
+        return $"{kind} #{release.Number}{(titled ? $" {Plain(release.Title)}" : "")} [{release.Note}] · {Brake(held, course)}";
     }
 
-    static string Brake(IReadOnlyList<string> held)
+    static string Brake(IReadOnlyList<string> held, string course)
     {
-        return held.Count == 0 ? "nada la frena" : $"frenada: {string.Join("; ", held)}";
+        return held.Count == 0 ? course : $"frenada: {string.Join("; ", held)}";
     }
 
     // What a version says in place of a release issue it has none of.
     static string Bare(StandupMilestone v)
     {
-        return v.Published ? "versión ya publicada" : v.Held.Count == 0 ? "sin issue de release" : $"sin issue de release: {string.Join("; ", v.Held)}";
+        return v.Published ? "versión ya publicada" : v.Held.Count == 0 ? "sin issue de release" : $"sin issue de release · {Brake(v.Held, "")}";
     }
 
     // The held stories by who can free them: the people they are assigned to (by name where People
@@ -359,7 +423,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 foreach (var v in p.Versions)
                 {
                     b.Append(CultureInfo.InvariantCulture, $"    {v.Name} · {v.Closed} de {v.Total} · {due(v.Due).Said}\n");
-                    b.Append(CultureInfo.InvariantCulture, $"      {(v.Release is { } release ? Said(release, "release", v.Held, titled: false) : Bare(v))}\n");
+                    b.Append(CultureInfo.InvariantCulture, $"      {(v.Release is { } release ? Said(release, "release", v.Held, v.Course, titled: false) : Bare(v))}\n");
                     if (v.Missing.Count == 0) continue;
                     b.Append(CultureInfo.InvariantCulture, $"      Falta: {v.Missing.Count}\n");
                     foreach (var s in v.Missing.Take(ListMax))
@@ -372,7 +436,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
 
                 foreach (var l in p.Loose)
                 {
-                    b.Append(CultureInfo.InvariantCulture, $"    {Said(l.Release, l.Preview ? "preview" : "release", l.Held, titled: true)}\n");
+                    b.Append(CultureInfo.InvariantCulture, $"    {Said(l.Release, l.Preview ? "preview" : "release", l.Held, l.Course, titled: true)}\n");
                 }
             }
 
@@ -475,9 +539,10 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         }
 
         // A release issue, its stage and what holds it.
-        static string Issued(StandupStory release, string kind, IReadOnlyList<string> held, bool titled)
+        static string Issued(StandupStory release, string kind, IReadOnlyList<string> held, string course, bool titled)
         {
-            return $"{E(kind)} {Numbered(release)}{(titled ? $"&nbsp; {E(Plain(release.Title))}" : "")}{Chip(release.Note)} <span style=\"color:{(held.Count == 0 ? Ok : Warn)}\">· {E(Brake(held))}</span>";
+            var color = held.Count > 0 || course == Unarmed ? Warn : course == Ready ? Ok : Brand;
+            return $"{E(kind)} {Numbered(release)}{(titled ? $"&nbsp; {E(Plain(release.Title))}" : "")}{Chip(release.Note)} <span style=\"color:{color}\">· {E(Brake(held, course))}</span>";
         }
 
         string Dated(DateTimeOffset? at)
@@ -490,7 +555,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         {
             var done = v.Total == 0 ? 0 : v.Closed * 100 / v.Total;
             var line = v.Release is { } release
-                ? Issued(release, "release", v.Held, titled: false)
+                ? Issued(release, "release", v.Held, v.Course, titled: false)
                 : $"<span style=\"color:{(v.Published || v.Held.Count == 0 ? Soft : Warn)}\">{E(Bare(v))}</span>";
             return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:10px\"><tr><td style=\"font-size:14px;color:{Ink}\"><b style=\"font-family:Consolas,monospace\">{E(v.Name)}</b> <span style=\"color:{Soft}\">· {v.Closed} de {v.Total}</span>{Dated(v.Due)}"
                 + $"<div style=\"height:6px;border-radius:3px;background:{Line};margin:6px 0 4px\"><div style=\"height:6px;border-radius:3px;background:{Ok};width:{done}%\"></div></div></td></tr>"
@@ -499,7 +564,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
 
         var milestones = f.Milestones is not { } listed ? "" : $"<tr><td style=\"padding:22px 28px 0\">{Heading("Milestones", listed.Count, Brand)}"
             + string.Concat(listed.Products.Select(p => $"<div style=\"font-size:14px;font-weight:700;color:{Ink};margin-top:14px\">{E(p.Name)}</div>{string.Concat(p.Versions.Select(Block))}"
-                + string.Concat(p.Loose.Select(l => $"<div style=\"padding:8px 0 0;font-size:13px;line-height:1.4;color:{Ink}\">{Issued(l.Release, l.Preview ? "preview" : "release", l.Held, titled: true)}</div>"))))
+                + string.Concat(p.Loose.Select(l => $"<div style=\"padding:8px 0 0;font-size:13px;line-height:1.4;color:{Ink}\">{Issued(l.Release, l.Preview ? "preview" : "release", l.Held, l.Course, titled: true)}</div>"))))
             + (listed.Others.Count == 0 ? "" : $"<div style=\"font-size:14px;font-weight:700;color:{Soft};margin-top:14px\">Otros</div>"
                 + string.Concat(listed.Others.Select(o => $"<div style=\"padding:6px 0 0;font-size:13px;color:{Ink}\">{E(o.Name)} <span style=\"color:{Soft}\">· {o.Closed} de {o.Total}</span>{Dated(o.Due)}</div>")))
             + "</td></tr>";
@@ -561,13 +626,14 @@ internal sealed record StandupMilestones(IReadOnlyList<StandupProduct> Products,
 internal sealed record StandupProduct(string Name, IReadOnlyList<StandupMilestone> Versions, IReadOnlyList<StandupLoose> Loose);
 
 // Name: the version, or the title of a milestone that is none. Release: its release issue, with its stage
-// as the note. Published: it has no issue and the product already published that version. Held: what the
-// plan says holds it. Missing: the open stories it places, each with its stage and its hold.
-internal sealed record StandupMilestone(string Name, int Closed, int Total, DateTimeOffset? Due, StandupStory? Release, bool Published, IReadOnlyList<string> Held, IReadOnlyList<StandupStory> Missing);
+// as the note. Published: it has no issue and the product already published that version. Held: what
+// stops it beyond its own stories still being built. Course: where its release stands with nothing held.
+// Missing: the open stories it places, each with its stage and its hold.
+internal sealed record StandupMilestone(string Name, int Closed, int Total, DateTimeOffset? Due, StandupStory? Release, bool Published, IReadOnlyList<string> Held, string Course, IReadOnlyList<StandupStory> Missing);
 
 // An open release issue that is no version's: a preview, which wears no milestone, or one whose milestone
 // reads as no version.
-internal sealed record StandupLoose(StandupStory Release, bool Preview, IReadOnlyList<string> Held);
+internal sealed record StandupLoose(StandupStory Release, bool Preview, IReadOnlyList<string> Held, string Course);
 
 // Columns: each open stage's stories, in the board's order; Closed: the stories closed in the period;
 // HoldCounts: each hold's open stories (a story wearing two counts in both).
