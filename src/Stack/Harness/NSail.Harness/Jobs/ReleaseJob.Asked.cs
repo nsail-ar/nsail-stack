@@ -542,7 +542,7 @@ public sealed partial class ReleaseJob
         var news = await Shell.Run("git", ["log", "-1", "--format=%h", $"{tag}..{head}", "--", .. await Paths(dir, step, ct)], dir, ct: ct, stdoutOnly: true);
         if (cut == head || step.Worker.Needs is not { } needs || news.ExitCode != 0 || news.Output.Trim().Length == 0)
         {
-            var why = $"`{at}` was already published as `{tag}`, and `{Repo.DefaultBranch}` holds nothing new for {p} since: this release would publish that same build under another number";
+            var why = $"`{at}` was already published as `{tag}`, and `{(Fix ? _line : Repo.DefaultBranch)}` holds nothing new for {p} since: this release would publish that same build under another number";
             return await Refused(release, why, await ctx.Board.Comments(n, ct), await Repo.Login(ct));
         }
         var check = needs.ToLowerInvariant();

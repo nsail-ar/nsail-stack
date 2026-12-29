@@ -619,6 +619,27 @@ public partial class ReleaseIssueTests
         Assert.Single(issue.Comments, c => c.Body.Contains(Markers.ReleaseOvertaken(41), StringComparison.Ordinal));
     }
 
+    // A fix whose line's tip still carries the line's earlier version has nothing to publish: said at once, `hand`.
+    [FactOn("linux")]
+    public async Task AFixWhoseLinesTipStillCarriesTheEarlierVersionIsSaidAtOnce()
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var tip = (await rig.Head(Line))!;
+        await Tag(rig, tip, "shop/v1.0.0");
+        rig.Board.Add(41, "ended with no change", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: ["area:shop"]);
+        rig.Board.Cards[41].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([tip])}", "harness"));
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.True(outcome.Failed, outcome.Summary);
+        Assert.Contains($"`{tip[..8]}` was already published as `shop/v1.0.0`, and `{Line}` holds nothing new for shop since", Said(issue));
+        Assert.Contains(Labels.Hand, issue.Labels);
+        Assert.Empty(rig.Repo.Dispatched);
+        Assert.Empty(rig.Suites);
+    }
+
     // A story of a fix worked again on main since its merge into the line: the line's tip holds the earlier merge and
     // not that work, so the fix is not cut over it.
     [FactOn("linux")]

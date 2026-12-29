@@ -221,6 +221,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             (_line, head, _lineThere) = line;
             if (_lineThere) ctx.Repos.Lines();
             if (await Astray(_asked, head, dir, ct) is { } astray) return await Refused(_asked, astray, await ctx.Board.Comments(_asked.Issue.Number, ct), await Repo.Login(ct));
+            // A line's tip that still carries its earlier version holds nothing to publish: said now, not once its press brought nothing out.
+            if (await AlreadyOut(_asked, p, step, head, head, dir, ct) is { } already) return already;
         }
         var marks = await Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds

@@ -1068,7 +1068,8 @@ the files it leaves.
     carries another tag of the product, or is behind the product's newest, and main's head holds nothing new
     for the product since that tag — the workflow publishes nothing there, and the release would be that same
     build under another number (with something new on main's head, the check the cut needs is asked for there
-    and the release waits for it); an older open issue of the
+    and the release waits for it; a fix is measured the same way at its line's tip, where one that still
+    carries the line's earlier version has nothing to publish); an older open issue of the
     product asks for the same version; it names a version and no issue wears its milestone nor blocks it — a
     milestone whose other issues are all closed is a scope resolved, and is cut —; an open story of its scope, or
     a blocker, stands merged with no merged PR and no commit named for it — no cut can be read as holding it, and
