@@ -1159,7 +1159,7 @@ the files it leaves.
     with both sets, and whether it holds the release is the analyst's to say, as a blocker. It may write
     `blockers.txt` (issues to link as blockers) and `scope.txt` (stories to give the release's milestone, each
     keeping what it hangs from), one issue a
-    line, `#123`; a line that names no open issue, in `scope.txt` a story that wears another milestone — or any
+    line, `#123`; a line that names no open issue, in `scope.txt` a story that wears another milestone or is another product's — or any
     line of a preview's, which has no milestone to give —, or in
     `blockers.txt` one that is the release's own already (it holds it as its scope), is left out and said in
     the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,

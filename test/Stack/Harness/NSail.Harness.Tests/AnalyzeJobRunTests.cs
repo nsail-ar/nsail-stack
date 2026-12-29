@@ -39,6 +39,7 @@ public class AnalyzeJobRunTests : IDisposable
 
     // The label that makes an issue a release, when a test sets one: Shop is then a product a workflow cuts.
     string? _releaseLabel;
+    bool _clinic;
 
     public void Dispose()
     {
@@ -188,6 +189,7 @@ public class AnalyzeJobRunTests : IDisposable
         {
             options.Board.ReleaseLabel = _releaseLabel;
             options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+            if (_clinic) options.Products["clinic"] = new ProductOptions { Name = "Clinic", Labels = ["area:clinic"] };
             options.Workers["release-shop"].Workflow = "release-shop.yml";
             _repo ??= new Unreleased(Remote);
         }
@@ -2111,6 +2113,30 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: `nope`, `#7`, `#99`.", said);
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they are in its milestone and hold it as its scope already: `#8`, `#5`.", said);
         Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#1`, `#10`, `#7`.", said);
+    }
+
+    // Another product's story never takes this release's milestone; one of both products does, and so does
+    // one of none.
+    [Fact]
+    public async Task AReleasesScopeTakesNoStoryOfAnotherProduct()
+    {
+        _releaseLabel = "release";
+        _clinic = true;
+        var seat = new Analyst(null) { Reading = Leaves(("scope.txt", "#20\n#21\n#22\n")) };
+
+        var (board, outcome) = await Run(seat, "Shop, the next one", b =>
+        {
+            AsRelease(b);
+            b.Add(20, "the clinic's", stage: Stages.Backlog, labels: ["area:clinic"]);
+            b.Add(21, "of both", stage: Stages.Backlog, labels: ["area:clinic", "area:shop"]);
+            b.Add(22, "of a kit", stage: Stages.Backlog, labels: ["area:kits"]);
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Null(board.Cards[20].Milestone);
+        Assert.Equal(board.Cards[1].Milestone, board.Cards[21].Milestone);
+        Assert.Equal(board.Cards[1].Milestone, board.Cards[22].Milestone);
+        Assert.Contains("each line is one open story that wears no other: `#20`.", Assert.Single(board.Cards[1].Comments).Body);
     }
 
     // The cut is of the default branch whole: the seat reads each epic of the product it would ship half

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
+using NSail.Harness.Planning;
 
 namespace NSail.Harness.Jobs;
 
@@ -187,15 +188,19 @@ public sealed partial class AnalyzeJob
     }
 
     // `scope.txt`: each open story that wears no milestone takes the release's, and keeps what it hangs
-    // from. One that wears another is that milestone's: the release waits for it only as a blocker. A
-    // preview wears no milestone, and has none to give.
+    // from. One that wears another is that milestone's: the release waits for it only as a blocker. One
+    // that wears only other products' labels ships with theirs (ShipJob leaves it to that product's tag);
+    // one of no product goes with whoever takes it. A preview wears no milestone, and has none to give.
     async Task<string?> GiveScope(int n, string written, CancellationToken ct)
     {
         var (numbers, unread) = Numbered(written, ctx.Names.Key);
         if (numbers.Count == 0 && unread.Count == 0) return null;
         var refused = unread.ToList();
         var stories = await ctx.Board.Stories(ct);
-        var milestone = stories.FirstOrDefault(s => s.Number == n)?.Milestone;
+        var release = stories.FirstOrDefault(s => s.Number == n);
+        var milestone = release?.Milestone;
+        var products = ReleaseIssues.Products(ctx.Options);
+        var product = release is null ? null : ReleaseIssues.ProductOf(release.Labels, products);
         foreach (var number in numbers)
         {
             try
@@ -206,6 +211,8 @@ public sealed partial class AnalyzeJob
                     if (worn.Number != milestone.Number) throw new ProviderException("it wears another", 422);
                     continue;
                 }
+                var its = products.Where(p => p.Value.Any(story.Has)).Select(p => p.Key).ToList();
+                if (its.Count > 0 && (product is null || !its.Contains(product, StringComparer.OrdinalIgnoreCase))) throw new ProviderException("it is another product's", 422);
                 await ctx.Board.SetMilestone(number, milestone.Number, ct);
             }
             catch (ProviderException)
