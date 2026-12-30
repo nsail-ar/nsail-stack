@@ -1230,7 +1230,8 @@ is a place nobody opens (core doc's rule and its exception; cases). Contract:
   its own field. `StoreSelect` and `TenderMethodSelect` carry it today; any picker with a create
   route adopts it in three lines. A screen writes nothing.
 - **`CreateRoute` is the raw app route** and nothing else: the same shape
-  `NsAutocomplete.CreateRoute` takes (there is no box here, so no typed text to carry), gated by the destination page's own attributes through the
+  `NsAutocomplete.CreateRoute` takes (there is no box here, so no typed text to carry),
+  gated by the destination page's own attributes through the
   same single gate, resolved at the anchor against the surface the field stands on.
 - **Both sentences are derived.** The concept is `Metadata.KeyFor(typeof(TItem))` — the same key
   the search prompt and the create entry read — and the act is `Common.CreateNew`; the fact is
