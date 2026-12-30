@@ -4051,8 +4051,8 @@ div.mud-input-slot.mud-input-root::placeholder {
    scroll of its own; ns.js (openTimeline) writes the surface's over it. Every row is the same
    height, which is what lets the links' SVG count rows in its own viewBox.
 
-   What is pinned wins over what scrolls under it: links 1, bars, marks and the today line 2,
-   names 3, dates 4, the corner 5. */
+   What is pinned wins over what scrolls under it: a shaded day's wash 0, links 1, bars,
+   marks and the today line 2, names 3, dates 4, the corner 5. */
 .ns-timeline-seat {
     /* As a flex item it gives up width, never the timeline's height. */
     min-inline-size: 0;
@@ -4278,6 +4278,15 @@ div.mud-input-slot.mud-input-root::placeholder {
     cursor: grabbing;
 }
 
+/* A shaded day's wash, from under the scale to the last row: under everything drawn on the day, and
+   blind to the pointer, so a drop lands on the row beneath. */
+.ns-timeline-tint {
+    grid-row: calc(var(--ns-timeline-scales) + 1) / -1;
+    background-color: color-mix(in srgb, var(--ns-timeline-tint, transparent) 10%, transparent);
+    pointer-events: none;
+    z-index: 0;
+}
+
 /* Under the bars, and blind to the pointer, so a drop lands on the row beneath. */
 .ns-timeline-links {
     inline-size: 100%;
@@ -4451,7 +4460,8 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* A day's full name and count, for a screen reader alone. */
-.ns-month-spoken {
+.ns-month-spoken,
+.ns-timeline-spoken {
     position: absolute;
     width: 1px;
     height: 1px;

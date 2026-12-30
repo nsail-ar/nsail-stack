@@ -678,8 +678,17 @@ waits for the measure of its grab, a
 round trip away on a slow circuit, so a quick drag is not lost. The drag takes no tab stop and no
 key reports a day, so a listener offers its own keyboard path to the same move.
 
-**An item's `Color` reaches a `style` only through `NsColorText`**, as a block's does; an item
-without one wears the house's primary.
+**A day that qualifies as a whole is `Tints`**, `DateOnly` → `NsTimeTint(Color, Label)` as
+`NsTimeGrid`'s: a wash of its color from under the dates to the last row, across the groups' rows
+and under every line, bar and mark. It answers no pointer, so a bar is dragged over it and dropped
+on it as on any other day, and **the name is on the date**: after the full date on hover, and in
+text a screen reader reads. Where the scale draws no date for the day, the nearest one says it: a
+week's date its own day and then each named day of the week, and in `Months` a month's name each
+named day of the month. A day outside the range draws nothing, and which days are shaded is the
+caller's.
+
+**An item's `Color` and a tint's reach a `style` only through `NsColorText`**, as a block's does; an
+item without one wears the house's primary, and a tint without one draws no wash and keeps its name.
 
 ---
 

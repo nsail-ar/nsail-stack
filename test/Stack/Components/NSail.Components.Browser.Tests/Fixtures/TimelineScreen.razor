@@ -96,6 +96,12 @@
     [Parameter]
     public int? Days { get; set; }
 
+    /// <summary>Every day shaded, and the last of 2026 named.</summary>
+    [Parameter]
+    public bool Shaded { get; set; }
+
+    Dictionary<DateOnly, NsTimeTint>? _tints;
+
     // Plain boxes stand between the timeline and its surface, as on the products' screens.
     RenderFragment Surface => @<text>
         <div style="min-height: 40px">Status</div>
@@ -114,10 +120,10 @@
 
     RenderFragment Timeline => Scale == "" ? Plain : Scaled;
 
-    RenderFragment Scaled => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)" Scale="_scale"
+    RenderFragment Scaled => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)" Scale="_scale" Tints="_tints"
                                           Groups="ScaledGroups()" Links="_links" OnMove="Move" OnClick="@(item => _clicked += item.Label + ";")" />;
 
-    RenderFragment Plain => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)"
+    RenderFragment Plain => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)" Tints="_tints"
                                          Groups="@(Named ? NamedGroups() : Groups())" Links="@(Named ? _namedLinks : _links)" OnMove="Move" />;
 
     readonly NsTimelineLink[] _links = [new("0", "1")];
@@ -138,6 +144,13 @@
         {
             _scale = Enum.Parse<NsTimelineScale>(Scale);
             _to = _from.AddDays((Days ?? 850) - 1);
+        }
+
+        if (Shaded)
+        {
+            _tints = Enumerable.Range(0, _to.DayNumber - _from.DayNumber + 1)
+                .Select(i => _from.AddDays(i))
+                .ToDictionary(day => day, day => new NsTimeTint("#1565c0", day == new DateOnly(2026, 12, 31) ? "Closed" : null));
         }
     }
 

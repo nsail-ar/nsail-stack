@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using NSail.Components.Browser.Tests.Fixtures;
 
@@ -876,11 +877,14 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
     }
 
     [Theory]
-    [InlineData("Days")]
-    [InlineData("Weeks")]
-    public async Task AMovableBar_MovesAlone_InDaysAndInWeeks(string scale)
+    [InlineData("Days", false)]
+    [InlineData("Weeks", false)]
+    [InlineData("Days", true)]
+    [InlineData("Weeks", true)]
+    public async Task AMovableBar_MovesAlone_InDaysAndInWeeks_OverShadedDaysToo(string scale, bool shaded)
     {
-        await OpenScaled(scale);
+        await OpenScaled(scale, $"&shaded={shaded}");
+        await Assertions.Expect(_page.Locator(".ns-timeline-tint")).ToHaveCountAsync(shaded ? 850 : 0);
         var start = await Scale();
         var bar = await Box(".ns-timeline-movable");
         var y = bar.Y + bar.Height / 2;
@@ -894,6 +898,95 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         await Assertions.Expect(_page.Locator("output")).ToHaveTextAsync("2026-12-31");
         await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("");
         Assert.Equal(start, await Scale());
+    }
+
+    // Read from the picture, as the lines are: what changes when the washes are taken away is what
+    // they paint.
+    [Theory]
+    [InlineData("Days", false)]
+    [InlineData("Weeks", false)]
+    [InlineData("Months", false)]
+    [InlineData("Days", true)]
+    public async Task AShadedDay_IsUnderWhatIsDrawnOnIt_AndUnderTheNamesAndTheDates(string scale, bool rightToLeft)
+    {
+        await OpenScaled(scale, "&shaded=true");
+
+        if (rightToLeft)
+        {
+            await _page.EvaluateAsync("() => document.documentElement.dir = 'rtl'");
+            await Press("Earlier");
+            await Until(r => r.NowInView);
+            await Settled();
+        }
+
+        var ends = await _page.EvaluateAsync<double[]>("""
+            () => {
+                const rect = s => document.querySelector(s).getBoundingClientRect();
+                const wash = rect('.ns-timeline-tint');
+                return [wash.top - rect('.ns-timeline-corner').bottom, wash.bottom - rect('.ns-timeline-grid').bottom];
+            }
+            """);
+        Assert.All(ends, gap => Assert.InRange(gap, -1, 1));
+
+        // Rows scrolled under the dates, the first ones still in view.
+        await _page.EvaluateAsync("() => document.querySelector('.ns-timeline').scrollTop = 10");
+        await Settled();
+
+        // Pixels inside each edge, clear of what an edge shares with the ground beside it.
+        var areas = await _page.EvaluateAsync<double[][]>("""
+            () => {
+                const box = document.querySelector('.ns-timeline');
+                const rect = s => box.querySelector(s).getBoundingClientRect();
+                const inside = (r, by) => [r.left + by, r.top + by, r.right - by, r.bottom - by];
+                const middle = r => [(r.left + r.right) / 2 - 2, (r.top + r.bottom) / 2 - 2, (r.left + r.right) / 2 + 2, (r.top + r.bottom) / 2 + 2];
+                const view = box.getBoundingClientRect(), corner = rect('.ns-timeline-corner');
+                const track = box.querySelectorAll('.ns-timeline-track')[1].getBoundingClientRect(), group = rect('.ns-timeline-group');
+                const floor = view.top + box.clientHeight;
+                const bar = rect('.ns-timeline-bar[aria-label=Fixed]'), now = rect('.ns-timeline-now');
+                const rtl = getComputedStyle(box).direction === 'rtl';
+                const free = rtl ? [view.right - box.clientWidth + 1, corner.left - 1] : [corner.right + 1, view.left + box.clientWidth - 1];
+                return [
+                    [view.left + 1, view.top + 1, view.left + box.clientWidth - 1, corner.bottom - 1],
+                    [corner.left + 1, corner.bottom + 1, corner.right - 1, floor - 1],
+                    inside(bar, 5),
+                    middle(rect('.ns-timeline-mark')),
+                    [Math.ceil(now.left), corner.bottom + 1, Math.floor(now.right), floor - 1],
+                    [free[0], track.top + 1, free[1], track.top + 3],
+                    [free[0], Math.max(group.top, corner.bottom) + 1, free[1], group.bottom - 2],
+                ];
+            }
+            """);
+        Assert.All(areas, area => Assert.True(area[2] > area[0] && area[3] > area[1], string.Join(" ", area)));
+
+        var painted = await Changed(areas, ".ns-timeline-tint { visibility: hidden !important; }");
+        var where = string.Join(" ", painted);
+        Assert.True(painted[..5].All(count => count == 0), $"dates, names, bar, mark, today line, free row, group's row: {where}");
+
+        // The free pixels of a row and of a group's, but for the lines that cross them.
+        foreach (var free in new[] { 5, 6 })
+        {
+            var area = areas[free];
+            Assert.True(painted[free] > 0.7 * (area[2] - area[0]) * (area[3] - area[1]), where);
+        }
+    }
+
+    [Theory]
+    [InlineData("Days", ".ns-timeline-day", "31.* · Closed$")]
+    [InlineData("Weeks", ".ns-timeline-week", "28[^·]*31[^·]* · Closed$")]
+    public async Task AShadedDaysName_IsReadWithItsDate_AndDrawnNowhere(string scale, string date, string read)
+    {
+        await OpenScaled(scale, "&shaded=true");
+        var named = _page.Locator(date, new() { Has = _page.Locator(".ns-timeline-spoken") });
+
+        await Assertions.Expect(named).ToHaveCountAsync(1);
+        await Assertions.Expect(named.Locator(".ns-timeline-spoken")).ToHaveTextAsync(new Regex(read));
+
+        // The picture is the same without it, and so is the width of what scrolls.
+        var width = await _page.EvaluateAsync<int>("() => document.querySelector('.ns-timeline').scrollWidth");
+        var painted = await Changed([[0, 0, 1280, 720]], ".ns-timeline-spoken { display: none !important; }");
+        Assert.Equal(0, painted[0]);
+        await _page.AddStyleTagAsync(new() { Content = ".ns-timeline-spoken { display: none !important; }" });
+        Assert.Equal(width, await _page.EvaluateAsync<int>("() => document.querySelector('.ns-timeline').scrollWidth"));
     }
 
     async Task OpenNamed(int width, int height, bool rightToLeft)
@@ -943,11 +1036,11 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         return names;
     }
 
-    // How many pixels of each area the lines paint.
-    async Task<int[]> Changed(double[][] areas)
+    // How many pixels of each area the lines paint, or whatever else the style hides.
+    async Task<int[]> Changed(double[][] areas, string hidden = Hidden)
     {
         var with = await Picture();
-        var style = await _page.AddStyleTagAsync(new() { Content = Hidden });
+        var style = await _page.AddStyleTagAsync(new() { Content = hidden });
         await Settled();
         var without = await Picture();
         await style.EvaluateAsync("e => e.remove()");
