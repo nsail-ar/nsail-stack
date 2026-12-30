@@ -371,7 +371,7 @@ correct only because a rooted main-surface resolution happens to be the identity
 The cascade crosses with the fragment instead. `NsAutocomplete` holds the hosting surface as a
 cascading parameter of its own, and a `CascadingValue` provides where it RENDERS, not where it
 was written — so the create entry opens with one, and the `NsLink` inside it sees the surface
-the lookup stands on. The lookup hands down the raw route (`CreateRoute`) and the target
+the lookup stands on. The lookup hands down the raw route (`CreateRoute`, and `CreateRouteFor` where it carries the typed text) and the target
 (`CreateTarget`); the leaf resolves them; the keyboard's Enter on the entry resolves through the same surface and `Follow`; a browser
 target never reaches `Follow` (it opens no surface), so Enter opens that tab itself, as the anchor's
 click does. A field with no cascade provides null and
