@@ -192,7 +192,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             }
             if (known.Last is not { } pressed) continue;
             string? tag = null;
-            if (ReleaseIssues.ProductOf(i.Labels, products) is { } product && prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is { } prefix)
+            var cuts = ReleaseIssues.ProductOf(i.Labels, products);
+            if (ReleaseDispatch.WaitOf(options, cuts) is { } wait) pressed = pressed with { Wait = wait };
+            if (cuts is { } product && prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is { } prefix)
             {
                 foreach (var candidate in pressed.Candidates(prefix, releases))
                 {

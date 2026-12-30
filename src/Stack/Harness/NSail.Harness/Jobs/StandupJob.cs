@@ -35,6 +35,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     internal const string Ready = "lista para salir";
     internal const string Unarmed = "falta armarla";
     internal const string Leaving = "saliendo";
+    internal const string Yielded = "cedió el turno";
     internal const string InTest = "en test";
     const int StoppedMax = 2;
     internal const string LogoId = "logo";
@@ -202,9 +203,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return new StandupStory(i.Number, i.Title, note, link(i.Number));
         }
 
-        // With nothing to wait for but the fleet's turn a release is ready, not held, and says whose turn it is.
+        // With nothing to wait for but the fleet's turn a release is ready, not held, and says whose turn it
+        // is; one that gave the turn up in its cut is not on its way out.
         string Queued(List<string> held, string course)
         {
+            if (held.RemoveAll(n => GaveUp().IsMatch(n)) > 0 && course == Leaving) course = Yielded;
             if (held.Select(n => FleetTurn().Match(n)).FirstOrDefault(t => t.Success) is not { } fleet) return course;
             held.RemoveAll(n => FleetTurn().IsMatch(n));
             return $"{Ready}, espera su turno detrás de #{fleet.Groups["release"].Value}";
@@ -412,6 +415,10 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     [GeneratedRegex(@"^release #\d+ waits for #\d+ \((?<version>[^)]+)\) to publish$")]
     private static partial Regex Turn();
 
+    // The plan's note of a release in its cut that gave the turn up (ReleaseIssues.Plan).
+    [GeneratedRegex(@"^release #\d+ \(.*\) gives the turn up")]
+    private static partial Regex GaveUp();
+
     // The plan's note of a release that waits for the fleet's turn (ReleaseIssues.AwaitsTurn).
     [GeneratedRegex(@"^release #\d+ \(.*\) waits its turn behind release #(?<release>\d+) \(")]
     private static partial Regex FleetTurn();
@@ -605,7 +612,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         // A release issue, its stage and what holds it.
         static string Issued(StandupStory release, string kind, IReadOnlyList<string> held, string course, bool titled)
         {
-            var color = held.Count > 0 || course == Unarmed ? Warn : course == Ready ? Ok : Brand;
+            var color = held.Count > 0 || course is Unarmed or Yielded ? Warn : course == Ready ? Ok : Brand;
             return $"{E(kind)} {Numbered(release)}{(titled ? $"&nbsp; {E(Plain(release.Title))}" : "")}{Chip(release.Note)} <span style=\"color:{color}\">· {E(Brake(held, course))}</span>";
         }
 

@@ -18,6 +18,9 @@ public partial class ReleaseIssueTests
     {
         readonly Dictionary<string, LockHolder> _named = [];
 
+        // The stories' locks a job of the fleet holds.
+        public Dictionary<int, LockHolder> Stories { get; } = [];
+
         public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
         {
             throw new NotSupportedException();
@@ -40,7 +43,7 @@ public partial class ReleaseIssueTests
 
         public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            return Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(Stories);
         }
 
         public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
@@ -863,6 +866,8 @@ public partial class ReleaseIssueTests
         Card(12, Stages.Qa, null, Pressed(null), new(at, $"Published.\n{Markers.ReleasePublished}", "harness"));
         var asked = new List<string>();
         var options = Scheduleless(label: true, check: true);
+        options.Workers["release-shop"].PublishMinutes = 20;
+        var wait = TimeSpan.FromMinutes(20);
         var repos = new RepositorySet([(Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
         {
             ["Branches"] = _ => Task.FromResult<IReadOnlyList<string>>([]),
@@ -885,9 +890,9 @@ public partial class ReleaseIssueTests
         var touched = await reader.ReadDispatched(await board.Stories(), releases);
 
         Assert.Equal([7, 8, 9], read.Keys.Order());
-        Assert.Equal(new ReleaseDispatch(sha, "1.3.0", "shop/v1.0.0", at, false, "shop/v1.3.0"), read[7]);
-        Assert.Equal(new ReleaseDispatch(sha, "1.4.0", "shop/v1.0.0", at), read[8]);
-        Assert.Equal(new ReleaseDispatch(sha, null, "shop/v1.0.0", at, false, "shop/v1.3.1"), read[9]);
+        Assert.Equal(new ReleaseDispatch(sha, "1.3.0", "shop/v1.0.0", at, false, "shop/v1.3.0") { Wait = wait }, read[7]);
+        Assert.Equal(new ReleaseDispatch(sha, "1.4.0", "shop/v1.0.0", at) { Wait = wait }, read[8]);
+        Assert.Equal(new ReleaseDispatch(sha, null, "shop/v1.0.0", at, false, "shop/v1.3.1") { Wait = wait }, read[9]);
         Assert.Equal(read, again);
         Assert.Equal(threads, board.ThreadReads.Count - 1);
         Assert.Equal([8], board.ThreadReads.Skip(threads));

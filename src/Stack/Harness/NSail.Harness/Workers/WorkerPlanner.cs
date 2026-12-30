@@ -136,7 +136,7 @@ public static class WorkerPlanner
         notes.AddRange(board.RehearsalNotes);
         notes.AddRange(board.ReleaseNotes);
         notes.AddRange(board.Unread);
-        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds);
+        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds, may);
         notes.AddRange(askedNotes);
         items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
             .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked))
@@ -402,6 +402,7 @@ public static class WorkerPlanner
             Dispatched = board.Dispatched,
             Analyzed = board.AnalyzedScopes,
             Unsettled = board.UnsettledReleases,
+            Live = board.LockHolders.Where(h => board.ReadAt - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
             Now = board.ReadAt,
         };
     }

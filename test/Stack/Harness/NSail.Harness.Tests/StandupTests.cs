@@ -398,7 +398,8 @@ public class StandupTests
     // Where a release stands. Its cut waiting only for stories of its own scope is its course, whatever
     // blocks one of them inside it; what stops it is beyond them — a blocker of the release or of a story
     // from outside the scope, a story still to land that is held — and with nothing to wait for it is
-    // ready, or still to arm. Behind an earlier version of its product it is in its turn.
+    // ready, or still to arm. Behind an earlier version of its product it is in its turn. In its cut and
+    // waiting for a story, it gave the fleet's turn up.
     [Theory]
     [InlineData("building", "release #7 [Ready] · en curso", "#00a5ff")]
     [InlineData("unarmed and building", "release #7 [Backlog] · en curso", "#00a5ff")]
@@ -413,20 +414,21 @@ public class StandupTests
     [InlineData("earlier and building", "release #9 [Ready] · después de 1.3.0", "#00a5ff")]
     [InlineData("earlier and held", "release #9 [Ready] · frenada: #46 espera un ruling", "#c27c0e")]
     [InlineData("cutting", "release #7 [In-Progress] · saliendo", "#00a5ff")]
+    [InlineData("gave the turn up", "release #7 [In-Progress] · cedió el turno", "#c27c0e")]
     [InlineData("another cuts", "release #7 [Ready] · lista para salir, espera su turno detrás de #8", "#00a5ff")]
     [InlineData("published", "release #7 [QA] · en test", "#00a5ff")]
     [InlineData("published and returned", "release #7 [QA] · en test", "#00a5ff")]
     public void AReleaseIsOnCourseWhileItWaitsOnlyForItsOwnStoriesAndHeldByWhatIsBeyondThem(string state, string said, string color)
     {
-        var stage = state.StartsWith("unarmed", StringComparison.Ordinal) ? "Backlog" : state == "cutting" ? "In-Progress" : state.StartsWith("published", StringComparison.Ordinal) ? "QA" : "Ready";
+        var stage = state.StartsWith("unarmed", StringComparison.Ordinal) ? "Backlog" : state is "cutting" or "gave the turn up" ? "In-Progress" : state.StartsWith("published", StringComparison.Ordinal) ? "QA" : "Ready";
         var board = new Fixture().Story(7, stage, "release,area:shop", title: "Release shop/v1.3",
             blockers: state == "release blocked outside" ? [99] : null).Wears(7, "shop/v1.3");
         _ = state switch
         {
-            "building" or "unarmed and building" or "release blocked outside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3"),
+            "building" or "unarmed and building" or "release blocked outside" or "gave the turn up" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3"),
             "blocked inside" => board.Story(41, "In-Progress", "area:shop").Wears(41, "shop/v1.3").Story(42, "Ready", "area:shop,blocked", blockers: [41]).Wears(42, "shop/v1.3"),
             "landed" or "unarmed" or "cutting" => board.Story(41, "Merged", "area:shop").Wears(41, "shop/v1.3"),
-            "another cuts" => board.Story(41, "Merged", "area:shop").Wears(41, "shop/v1.3").Story(8, "In-Progress", "release,area:clinic", title: "Release clinic/v2.0").Wears(8, "clinic/v2.0"),
+            "another cuts" => board.Story(41, "Merged", "area:shop").Wears(41, "shop/v1.3").Story(8, "In-Progress", "release,area:clinic", title: "Release clinic/v2.0", quiet: TimeSpan.FromMinutes(5)).Wears(8, "clinic/v2.0"),
             "published" => board.Story(41, "QA", "area:shop").Wears(41, "shop/v1.3").ReleasePublished(7),
             "published and returned" => board.Story(41, "Ready", "area:shop").Wears(41, "shop/v1.3").ReleasePublished(7),
             "landed and held" => board.Story(41, "QA", "area:shop,unwalkable").Wears(41, "shop/v1.3"),
