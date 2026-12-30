@@ -33,6 +33,7 @@ sealed class Fixture
     readonly HashSet<int> _publishedReleases = [];
     readonly Dictionary<int, ReleaseDispatch> _dispatched = [];
     readonly HashSet<int> _unsettled = [];
+    readonly Dictionary<int, IReadOnlySet<int>> _analyzed = [];
     readonly List<Repositories.Release> _published = [];
     readonly Dictionary<int, string> _owesMain = [];
     readonly HashSet<int> _waived = [];
@@ -206,6 +207,13 @@ sealed class Fixture
         return this;
     }
 
+    // The scope a release issue's last analysis recorded.
+    public Fixture Analyzed(int release, params int[] scope)
+    {
+        _analyzed[release] = scope.ToHashSet();
+        return this;
+    }
+
     // A release issue In-Progress that says it published.
     public Fixture Unsettled(int release)
     {
@@ -307,6 +315,7 @@ sealed class Fixture
             PublishedReleases = _publishedReleases,
             Dispatched = _dispatched,
             UnsettledReleases = _unsettled,
+            AnalyzedScopes = _analyzed,
             StampedReleases = _stamped,
             StampedTags = _stampedTags,
             WornAbove = _wornAbove,

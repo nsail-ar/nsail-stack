@@ -488,7 +488,7 @@ public partial class ReleaseIssueTests
     [InlineData("shop/v1.2.1", "shop/v1.4.0", true)]
     [InlineData("shop/v1.2.0", "shop/v1.4.0", true)]
     [InlineData("shop/v1.4.1", "shop/v1.4.0", false)]
-    public async Task AFixsMilestoneIsOwedItsReleaseIssueUntilItsOwnLinePublishesIt(string milestone, string tags, bool published)
+    public async Task AFixsMilestoneIsStillToPublishUntilItsOwnLinePublishesIt(string milestone, string tags, bool published)
     {
         var board = new MemoryBoard();
         board.Plan(milestone);
@@ -549,13 +549,16 @@ public partial class ReleaseIssueTests
         await rig.Run(Asked());
 
         Assert.Equal("release #7 waits for #46: main does not hold yet the pin that carries its merge", waiting.Summary);
+        Assert.True(waiting.Idle);
         Assert.Single(rig.Repo.Dispatched);
     }
 
     // A story of the fix that ended with no PR is not skipped: its work is the commit its analysis named, which the
     // line's tip must hold; with none named, or one the branch lacks, the fix is not cut and the story is named.
+    // So is one that wears no milestone and was left under a closed red of the release's.
     [TheoryOn("linux")]
     [InlineData("none", "#41 (no PR of it merged, and its analysis named no commit)")]
+    [InlineData("left", "#41 (no PR of it merged, and its analysis named no commit)")]
     [InlineData("main", "#41 (no PR of it merged, and the branch lacks the commit its analysis named)")]
     [InlineData("line", null)]
     public async Task AStoryOfAFixThatEndedWithNoPrIsHeldByTheLineOrTheFixIsNotCut(string named, string? astray)
@@ -564,8 +567,14 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         var tip = await FixedOnTheLine(rig, 42);
         var done = rig.Board.Add(41, "done with no PR", stage: Stages.Closed, labels: ["area:shop"], closedAt: DateTimeOffset.UtcNow);
-        if (named != "none") done.Comments.Add(new(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([named == "line" ? tip : (await rig.Head("main"))!])}", rig.Board.Actor));
-        var issue = Issue(rig, "shop/v1.0.1", scope: [41, 42]);
+        if (named is "main" or "line") done.Comments.Add(new(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([named == "line" ? tip : (await rig.Head("main"))!])}", rig.Board.Actor));
+        var issue = Issue(rig, "shop/v1.0.1", scope: named == "left" ? [42] : [41, 42]);
+        if (named == "left")
+        {
+            var red = rig.Board.Add(30, RedRig.ShopRed, stage: Stages.Closed, labels: ["p1"], closedAt: DateTimeOffset.UtcNow);
+            red.Milestone = issue.Milestone;
+            red.Children.Add(41);
+        }
 
         var outcome = await rig.Run(Asked());
 
@@ -822,7 +831,7 @@ public partial class ReleaseIssueTests
 
         var plan = Plan(line is null ? board : board.Line("shop/1.2", line));
 
-        var note = $"milestone `{milestone}` reads as Shop {milestone["shop/v".Length..]}, under Shop's newest version 1.4.0, and Shop never had the line 1.2 (no `release/shop/1.2`, no version of it): it is not cut — no release issue is filed for it";
+        var note = $"milestone `{milestone}` reads as Shop {milestone["shop/v".Length..]}, under Shop's newest version 1.4.0, and Shop never had the line 1.2 (no `release/shop/1.2`, no version of it): it is not cut";
         Assert.Equal(said, plan.Notes.Contains(note));
     }
 
@@ -860,31 +869,5 @@ public partial class ReleaseIssueTests
         Assert.Equal(line is null ? [] : [new KeyValuePair<string, string>("Shop/1.3", line)], lines);
         Assert.Equal(lines, again);
         Assert.Equal(tag is not null ? ["shop/v1.3."] : ["shop/v1.3.", "release/shop/1.3"], asked);
-    }
-
-    // Under the milestone's lock the code host is asked again, and a fix is measured there as the plan measures it:
-    // within its line, where the line has a version or its branch.
-    [Theory]
-    [InlineData("shop/v1.3.1", false, true)]
-    [InlineData("shop/v1.3.2", false, false)]
-    [InlineData(null, true, true)]
-    [InlineData(null, false, false)]
-    public async Task UnderTheLockAFixOfAnEarlierLineIsFiledUnlessItsOwnLinePublishedIt(string? ofLine, bool branch, bool filed)
-    {
-        var board = new MemoryBoard();
-        board.Plan("shop/v1.3.2");
-        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
-        {
-            ["LatestRelease"] = _ => Task.FromResult<Release?>(new Release("shop/v1.4.0", DateTimeOffset.UtcNow)),
-            ["NewestTag"] = a => Task.FromResult((string)a[0]! == "shop/v1.3." ? ofLine : null),
-            ["Head"] = a => branch && (string)a[0]! == "release/shop/1.3" ? Task.FromResult("abc") : throw new ProviderException("no such branch", 404),
-        });
-        var prefixes = new Dictionary<string, string> { ["Shop"] = "shop/" };
-        var owed = await Unfiled(board, null, "shop/v1.3.1");
-
-        await Keep(board, new PairLocks(), "box1", owed, asked: (m, p, ct) => ReleasePairs.Published(repo, prefixes, m, p, ct));
-
-        Assert.False(Assert.Single(owed).Published);
-        Assert.Equal(filed ? 1 : 0, board.Cards.Count);
     }
 }

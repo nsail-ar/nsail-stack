@@ -36,7 +36,7 @@ namespace NSail.Harness.Planning;
 // another release issue, which holds the building of its milestone's stories too until that release has
 // cut its branch. And a story standing in a version's milestone waits for every open milestone of the
 // same product that opens an earlier line (`X.Y.0`) and whose release has not started its cut nor
-// published, the one with no issue yet included. The `blocked` label says nothing here: only the links
+// published, the one nobody created a release issue for included. The `blocked` label says nothing here: only the links
 // do. What is held is a story's start: a round on its open PR goes on, and so does a red's fix, whatever
 // it hangs from.
 public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IReadOnlyDictionary<string, IReadOnlyCollection<string>> products, IReadOnlySet<int> awaitingRelease, Func<Issue, bool> red)
@@ -70,6 +70,9 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // (SnapshotReader.ReadPublished): each counts as published wherever a closed one did.
     public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
 
+    // The scope each armed release issue in Ready counts as read (SnapshotReader.ReadAnalyzed, Counted).
+    public IReadOnlyDictionary<int, IReadOnlySet<int>> Analyzed { get; init; } = new Dictionary<int, IReadOnlySet<int>>();
+
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched), read at `Now`.
     public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
 
@@ -79,10 +82,30 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
 
+    // The stories a job of the fleet runs now: the ones whose lock a harness renewed within the lapse
+    // (Markers.ClaimLapse). A lock left longer is no job's, whether or not a sweep took it off yet.
+    public IReadOnlySet<int> Live { get; init; } = new HashSet<int>();
+
     // Whether the release job said on the issue that its cut published.
     public static async Task<bool> SaysPublished(IBoard board, int issue, Markers markers, string login, CancellationToken ct)
     {
         return (await board.Comments(issue, ct)).Any(c => markers.Says(c, Markers.ReleasePublished, login));
+    }
+
+    // The scope the issue's last analysis recorded (Markers.ReleaseScope); null where that analysis
+    // recorded none, as one by a harness that keeps no such record: an earlier one's is not read past it.
+    public static IReadOnlySet<int>? Analysis(IReadOnlyList<StoryComment> comments, Markers markers, string login)
+    {
+        return comments.LastOrDefault(c => markers.Wrote(c, login) && Markers.ReleaseAnalyzedOf(c.Body) is not null) is { } last ? Markers.ReleaseScopeOf(last.Body) : null;
+    }
+
+    // What holds no cut and sends no release back: that scope, with every story the issue was sent back
+    // for (Markers.ReleaseJoined) — that word is said as the issue leaves Ready, so whoever armed it again
+    // had it before them, and no release goes back twice for the same stories, whatever its analysis
+    // records. Null where Analysis is.
+    public static IReadOnlySet<int>? Counted(IReadOnlyList<StoryComment> comments, Markers markers, string login)
+    {
+        return Analysis(comments, markers, login) is { } scope ? scope.Concat(comments.Where(c => markers.Wrote(c, login)).SelectMany(c => Markers.ReleaseJoinedOf(c.Body))).ToHashSet() : null;
     }
 
     // The products a Release worker of the fleet cuts from the default repository, on this machine or
@@ -198,9 +221,16 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 ? $"its milestone {Quoted(worn.Title)} is {other.Product}'s, and the issue wears {product}'s label"
                 : $"its milestone {Quoted(worn.Title)} reads as no version of {product} ({Grammar(Prefixes.GetValueOrDefault(product) ?? $"{product.ToLowerInvariant()}/")})";
         }
+        // The one parked in Backlog is the likely spare: the refusal names it as the one to close.
         return Wearing[worn.Number].Where(i => i.Number != release.Number && IsRelease(i)).MinBy(i => i.Number) is { } twin
-            ? $"#{twin.Number} is a release of the milestone {Quoted(worn.Title)} too, and a milestone has one release issue"
+            ? $"#{twin.Number} is a release of the milestone {Quoted(worn.Title)} too, and a milestone has one release issue{Spare(release, twin)}"
             : null;
+    }
+
+    static string Spare(Issue release, Issue twin)
+    {
+        var parked = twin.Stage == Stages.Backlog ? twin : release.Stage == Stages.Backlog ? release : null;
+        return parked is null || release.Stage == twin.Stage ? "" : $": #{parked.Number} stands in {Stages.Backlog}, and is the one to close if it is a spare";
     }
 
     // Whether the release is in its cut: a press it still waits on or whose version is out, or its word
@@ -235,16 +265,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Passed(product, version) && !NewestOfLine.ContainsKey($"{product}/{ReleaseVersion.LineOf(version)}");
     }
 
-    // Whether Harness:Products names the product with a label: the one a release issue filed for it wears.
+    // Whether Harness:Products names the product with a label: the one a release issue of it wears.
     bool Labelled(string product)
     {
         return products.TryGetValue(product, out var labels) && labels.Count > 0;
     }
 
     // The open milestones that read as a version of a product a Release worker cuts and that no open
-    // release issue wears, nor recorded at its cut: each is owed its release issue, unless a closed one wears it (ReleasePairs).
-    // `Published`: the product has published that version or one past it, and no issue is filed for it.
-    // One of a product Harness:Products names with no label is owed none: the plan says it (Plan).
+    // release issue wears, nor recorded at its cut: each is still being filled, until a person creates its
+    // release issue — the harness files none.
+    // `Published`: the product has published that version or one past it, and no issue asks for it.
+    // One of a product Harness:Products names with no label is none of them: the plan says it (Plan).
     public IReadOnlyList<(Milestone Milestone, string Product, bool Published)> Unfiled()
     {
         var unfiled = new List<(Milestone, string, bool)>();
@@ -267,11 +298,23 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             .Select(i => (i.Number, Why: Mispaired(i))).Where(r => r.Why is not null).Select(r => (r.Number, r.Why!))];
     }
 
-    // The open release issues of a version's milestone that stand in no column: one a pass filed whose
-    // column write failed is put in the board's first stage by the next (ReleasePairs).
+    // The open release issues that stand in no column, of a version's milestone or a preview of one
+    // product: creating one sends it, so the pass puts it where its analysis takes it (ReleasePairs).
     public IReadOnlyList<int> Columnless()
     {
-        return label is null ? [] : [.. issues.Where(i => IsRelease(i) && Stages.None(i.Stage) && VersionOf(i.Milestone) is not null).Select(i => i.Number).Order()];
+        return label is null ? [] : [.. issues.Where(i => IsRelease(i) && Stages.None(i.Stage) && (i.Milestone is null ? ProductOf(i.Labels, products) is not null : VersionOf(i.Milestone) is not null))
+            .Select(i => i.Number).Order()];
+    }
+
+    // The open release issues that wear a version's milestone and no product's label, each with the first
+    // label of the product its milestone names: the pass adds it (ReleasePairs). One that wears another
+    // product's label, or those of several, is a person's to fix (Mispaired).
+    public IReadOnlyList<(int Release, string Label)> Unlabelled()
+    {
+        if (label is null) return [];
+        return [.. issues.Where(i => IsRelease(i) && !products.Values.Any(named => named.Any(i.Has))).OrderBy(i => i.Number)
+            .Select(i => (i.Number, Label: VersionOf(i.Milestone) is { } named && products.TryGetValue(named.Product, out var labels) ? labels.FirstOrDefault() : null))
+            .Where(u => u.Label is not null).Select(u => (u.Number, u.Label!))];
     }
 
     // The open milestone of each of these release issues — the one its walk stamped, else the one its cut
@@ -363,6 +406,14 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return Placed(story).Milestone;
     }
 
+    // Whether the story is a release's: of a milestone an open release issue wears, or of an open one that
+    // reads as a version still to publish, whether anybody created its release issue yet or not.
+    public bool OfARelease(Issue story)
+    {
+        var (worn, release) = Placed(story);
+        return release is not null || worn is { Open: true } && VersionOf(worn) is { } named && !Passed(named.Product, named.Version);
+    }
+
     // The version whose branch what this milestone places waits for (Earlier), or null.
     public string? Ahead(Milestone worn)
     {
@@ -414,7 +465,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // The fix the story belongs to: the version of the open milestone that places it (Placed), where that is
     // past its line's first (third number above 0) and still to be published, with the open release issue of
-    // that milestone when one is filed. Its stories are built on that line's branch. Null for any other story:
+    // that milestone when there is one. Its stories are built on that line's branch. Null for any other story:
     // a closed milestone, and an open one of a version already out, is the stamp of a cut made — an automatic
     // cut's number is a patch too —, and a story that wears it is built on the default branch.
     public PatchRelease? PatchOf(Issue story)
@@ -515,6 +566,41 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return issues.Where(i => i.Number != release.Number && !IsRelease(i) && !red(i) && (Versioned(i.Milestone) ?? Through(i))?.Number == worn.Number).OrderBy(i => i.Number);
     }
 
+    // The release's scope by number, as its analysis records it (Markers.ReleaseScope).
+    public IReadOnlyList<int> InScope(Issue release)
+    {
+        return [.. Scope(release).Select(i => i.Number)];
+    }
+
+    // The stories that joined the release's scope after its analysis read it (`read`, null where it recorded
+    // none: nothing joined). Not one that already shipped — the walk's stamp placed it —, nor one a story
+    // the analysis read leaves under it, a split's part: neither is new to the release.
+    public IReadOnlyList<int> Joined(Issue release, IReadOnlySet<int>? read)
+    {
+        if (read is null) return [];
+        return [.. Scope(release).Where(s => !read.Contains(s.Number) && s.Stage is not (Stages.Released or Stages.Qa) && !(Versioned(s.Milestone) is null && Hangs(s, read))).Select(s => s.Number)];
+    }
+
+    // Whether the story hangs, however deep and through closed issues too, from one of these.
+    bool Hangs(Issue story, IReadOnlySet<int> from)
+    {
+        var seen = new HashSet<int> { story.Number };
+        for (var at = story.Parent; at != 0 && seen.Add(at); at = _byNumber.TryGetValue(at, out var open) ? open.Parent : Above.GetValueOrDefault(at))
+        {
+            if (from.Contains(at)) return true;
+        }
+        return false;
+    }
+
+    // The armed release issues in Ready whose scope took stories their analysis did not read, each with
+    // those: it goes back to Analyze once the set stands still (ReleasePairs.Return), and is not cut meanwhile.
+    public IReadOnlyList<(int Release, IReadOnlyList<int> Joined)> Regrown()
+    {
+        if (label is null) return [];
+        return [.. issues.Where(i => IsRelease(i) && i.Stage == Stages.Ready && Armed(i)).OrderBy(i => i.Number)
+            .Select(i => (i.Number, Joined: Joined(i, Analyzed.GetValueOrDefault(i.Number)))).Where(r => r.Joined.Count > 0)];
+    }
+
     // What the release's cut still waits for: the stories of its scope not yet resolved.
     public IReadOnlyList<string> Waits(Issue release)
     {
@@ -548,7 +634,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             var its = release is null ? $"milestone {Quoted(worn.Title)}" : $"release #{release.Number}";
             var other = earlier.Issue is null ? $"the milestone {Quoted(earlier.Milestone.Title)}" : $"#{earlier.Issue.Number}";
-            return $"#{story.Number} waits: its {its} is blocked by {other} ({earlier.Version} has not cut its branch)";
+            var unsent = earlier.Issue is null ? ": nobody has created its release issue" : "";
+            return $"#{story.Number} waits: its {its} is blocked by {other} ({earlier.Version} has not cut its branch{unsent})";
         }
         return null;
     }
@@ -573,7 +660,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 
     // The open milestone of the same product that opens the earliest line before this one's and whose
-    // release issue has neither started its cut nor published — or is not filed yet. A version the product
+    // release issue has neither started its cut nor published — or that nobody created one for. A version the product
     // has published or passed is a cut already made: it holds nothing, and nothing holds what wears it.
     (Milestone Milestone, Issue? Issue, string Version)? Earlier(Milestone worn)
     {
@@ -592,10 +679,126 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return first;
     }
 
-    // Per release key, the armed issue its worker cuts now, and what the plan says of the armed ones
-    // that wait. `holds`: the keys whose cut waits for the check it needs, and why.
-    public (IReadOnlyDictionary<string, Issue> Due, IReadOnlyList<string> Notes) Plan(IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds)
+    // One release cuts at a time, across products, as a courtesy and no guarantee: two that cut at once are
+    // only slower. A release in its cut (InItsCut) holds the turn while a job runs it or the board moved
+    // it within the lapse (Holds), and gives it up past that, whatever it waits for. Of those that hold
+    // it, else of those that would start now (`startable`), the first: a fix of a line before a version
+    // that opens one and before a preview, then the milestone due first (the furthest past, then the
+    // nearest; one with no date last), then the lowest number. Null with none.
+    public Issue? Turn(IEnumerable<Issue> startable)
     {
+        return First(issues.Where(i => InItsCut(i) && Holds(i))) ?? First(startable);
+    }
+
+    // Whether the release is in its cut: from its start (In-Progress) to its published word. One a person
+    // holds is out of it until the hold is lifted, and one that is no one product's is nobody's to cut.
+    bool InItsCut(Issue release)
+    {
+        return IsRelease(release) && release.Stage == Stages.InProgress && !Unsettled.Contains(release.Number) && !Published.Contains(release.Number)
+            && !Labels.Held.Any(release.Has) && ProductOf(release.Labels, products) is not null;
+    }
+
+    // Whether a release in its cut holds the turn: a live job's lock is on it (`Live`), or the board moved
+    // it within the lapse (Markers.ClaimLapse). A red of its cut reserves nothing, by its lock or by its
+    // moves: one that builders take and leave without end would hold the turn for good.
+    bool Holds(Issue release)
+    {
+        return Live.Contains(release.Number) || Recent(release.TouchedAt);
+    }
+
+    bool Recent(DateTimeOffset? touched)
+    {
+        return touched is { } at && Now - at < Markers.ClaimLapse;
+    }
+
+    Issue? First(IEnumerable<Issue> releases)
+    {
+        return releases.OrderBy(i => VersionOf(i) is { } version && !ReleaseVersion.OpensLine(version) ? 0 : 1)
+            .ThenBy(i => i.Milestone?.Due ?? DateTimeOffset.MaxValue).ThenBy(i => i.Number).FirstOrDefault();
+    }
+
+    // The worker of these that cuts the product, where it names what it cuts by.
+    static Worker? Cutter(IReadOnlyList<Worker> workers, string product)
+    {
+        return workers.FirstOrDefault(w => Cuts(w, product)) is { Options.ReleaseKey: not null } worker ? worker : null;
+    }
+
+    // Whether the release's cut is out, or said so, and only its last steps are owed: its job finishes it
+    // whatever else it would wait for, and whoever has the turn. A press whose wait ran out is the job's to
+    // say.
+    bool Finishes(Issue release, Worker worker)
+    {
+        return Unsettled.Contains(release.Number)
+            || Dispatched.TryGetValue(release.Number, out var pressed) && (pressed.Tag is not null || !pressed.Said && Now - pressed.At >= worker.Options.PublishWait);
+    }
+
+    // Why the plan does not cut this armed release now, and what it says of it; null when nothing stops it
+    // but the turn. Every reason is read the same whichever machine cuts the product, but the check its own
+    // worker needs. Not asked of one whose cut is out or said (Finishes).
+    public (ReleaseWait Why, string Note)? Stops(Issue issue, IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds)
+    {
+        var name = $"release #{issue.Number} ({Titled(issue.Title)})";
+        if (ProductOf(issue.Labels, products) is not { } product) return (ReleaseWait.NoProduct, $"{name} wears the label of no product, or of several — no release job takes it");
+        var worker = Cutter(workers, product);
+        // A worker another machine runs cuts it there: only a product no worker of the fleet cuts is said.
+        if (worker is null && !Cut.Contains(product, StringComparer.OrdinalIgnoreCase))
+        {
+            return (ReleaseWait.NoWorker, $"{name} is {product}'s, which no Release worker cuts from the default repository (a worker's Product is the product's name in Harness:Products) — no release job takes it");
+        }
+        if (worker?.Options.Repository is { } elsewhere)
+        {
+            return (ReleaseWait.Elsewhere, $"{name} is {product}'s, released from {elsewhere}: a release issue cuts only a product of the default repository — no release job takes it");
+        }
+        // A workflow it pressed cuts it: its job publishes it once the version is out, whatever holds
+        // the issue since, and says it once when none came out in the worker's PublishMinutes —
+        // whatever else the release would wait for. Between the two no job takes it; after that word,
+        // with `hand` off, it is cut again as any armed release.
+        if (Dispatched.TryGetValue(issue.Number, out var pressed) && (pressed.Tag is not null || !pressed.Said))
+        {
+            var said = worker is null ? "" : $", said after {worker.Options.PublishWait.TotalMinutes:0}";
+            return (ReleaseWait.Pressed, $"{name} waits for {worker?.Options.Workflow ?? "its workflow"} to bring its version out: pressed {(Now - pressed.At).TotalMinutes:0} min ago{said}");
+        }
+        if (issue.Stage == Stages.Ready && Joined(issue, Analyzed.GetValueOrDefault(issue.Number)) is { Count: > 0 } joined)
+        {
+            return (ReleaseWait.Joined, $"{name} waits: {string.Join(", ", joined.Select(j => $"#{j}"))} joined its scope after its analysis — it goes back to {Stages.Analyze} once its scope stands still, and nothing is cut meanwhile");
+        }
+        // The red its cut found is the red's job's, which takes the release to its cut with it: beside
+        // an open one, whoever holds it, the suite is not run again at every new head.
+        if (Children[issue.Number].FirstOrDefault(red) is { } lit) return (ReleaseWait.Red, $"{name} waits for its red #{lit.Number}");
+        if (Waits(issue) is { Count: > 0 } waits) return (ReleaseWait.Scope, $"{name} waits for {string.Join(", ", waits)}");
+        if (OwesUnread && VersionOf(issue) is { } opens && ReleaseVersion.OpensLine(opens))
+        {
+            return (ReleaseWait.Unread, $"release #{issue.Number} waits: what the default branch is owed of the earlier lines' fixes could not be read");
+        }
+        if (Lacks(issue, product) is { } lacks) return (ReleaseWait.Lacks, $"release #{issue.Number} waits for #{lacks.Story}: main lacks the fix of {lacks.Line}");
+        var others = issues.Where(i => i.Number != issue.Number && IsRelease(i) && !Published.Contains(i.Number) && string.Equals(ProductOf(i.Labels, products), product, StringComparison.OrdinalIgnoreCase)).OrderBy(i => i.Number);
+        if (VersionOf(issue) is { } version && Before(others, version, product) is { } earlier)
+        {
+            return (ReleaseWait.Earlier, $"release #{issue.Number} waits for #{earlier.Issue.Number} ({earlier.Version}) to publish");
+        }
+        // A fix is cut from its line's branch, where the check runs inside its job: its word on main holds no fix.
+        if (worker?.Options.ReleaseKey is { } key && !(VersionOf(issue) is { } asked && !ReleaseVersion.OpensLine(asked)) && holds.TryGetValue(key, out var why))
+        {
+            return (ReleaseWait.Check, $"{name} waits for its {worker.Options.Needs} check: {why}");
+        }
+        return null;
+    }
+
+    // What a release that waits for the fleet's turn says, in the plan and in its job.
+    public static string AwaitsTurn(Issue turn)
+    {
+        return $"waits its turn behind release #{turn.Number} ({Titled(turn.Title)}): one release cuts at a time";
+    }
+
+    // Per release key, the armed issue its worker cuts now, and what the plan says of the armed ones
+    // that wait. `holds`: the keys whose cut waits for the check it needs, and why. `may`: whether a worker
+    // may start the release's job on this machine now — a job that ended with nothing to do rests here a
+    // while, and its release is not one to start meanwhile. Of those with nothing to wait for that this
+    // machine could start, only the one whose turn it is starts (Turn): what two machines choose apart is
+    // settled by the job, under the fleet's lock (ReleaseJob.OutOfTurn).
+    public (IReadOnlyDictionary<string, Issue> Due, IReadOnlyList<string> Notes) Plan(IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds, Func<Worker, Issue, bool>? may = null)
+    {
+        may ??= (_, _) => true;
         var due = new Dictionary<string, Issue>();
         var notes = new List<string>();
         if (label is null) return (due, notes);
@@ -617,11 +820,11 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             if (VersionOf(milestone) is { } named && !Labelled(named.Product) && !Wearing[milestone.Number].Any(IsRelease) && !Passed(named.Product, named.Version))
             {
-                notes.Add($"milestone {Quoted(milestone.Title)} reads as {named.Product} {named.Version}, and Harness:Products names no label of {named.Product} — no release issue is filed for it");
+                notes.Add($"milestone {Quoted(milestone.Title)} reads as {named.Product} {named.Version}, and Harness:Products names no label of {named.Product} — a release issue of it would be no product's");
             }
             if (VersionOf(milestone) is { } past && Lineless(past.Product, past.Version) && !Wearing[milestone.Number].Any(IsRelease))
             {
-                notes.Add($"milestone {Quoted(milestone.Title)} reads as {past.Product} {past.Version}, under {past.Product}'s newest version {Newest.GetValueOrDefault(past.Product)}, and {past.Product} never had the line {ReleaseVersion.LineOf(past.Version)} (no `{ReleaseJob.LineBranch(past.Product.ToLowerInvariant(), past.Version)}`, no version of it): it is not cut — no release issue is filed for it");
+                notes.Add($"milestone {Quoted(milestone.Title)} reads as {past.Product} {past.Version}, under {past.Product}'s newest version {Newest.GetValueOrDefault(past.Product)}, and {past.Product} never had the line {ReleaseVersion.LineOf(past.Version)} (no `{ReleaseJob.LineBranch(past.Product.ToLowerInvariant(), past.Version)}`, no version of it): it is not cut");
             }
         }
         var releases = issues.Where(i => IsRelease(i) && !Published.Contains(i.Number)).OrderBy(i => i.Number).Select(i => (Issue: i, Product: ProductOf(i.Labels, products))).ToList();
@@ -638,87 +841,39 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                     : $"release #{issue.Number} ({Titled(issue.Title)}): {string.Join(", ", strays)} hang{one} from it and wear{one} another milestone or none — no scope of the release, which is the issues that wear its milestone");
             }
         }
+        var startable = new List<(string Key, Issue Issue, string Name)>();
+        var passed = new List<(Issue Issue, string Name)>();
         foreach (var (issue, product) in releases)
         {
             // A cut that is out, or said so with steps still to do, is finished whatever holds the issue since.
             var owed = Unsettled.Contains(issue.Number) || Dispatched.GetValueOrDefault(issue.Number) is { Tag: not null };
             if (!owed && (!Armed(issue) || !Cutting(issue) && Mispaired(issue) is not null)) continue;
             var name = $"release #{issue.Number} ({Titled(issue.Title)})";
-            if (product is null)
+            var here = product is null ? null : Cutter(workers, product) is { Options.Repository: null } worker ? worker : null;
+            if (here is not null && Finishes(issue, here))
             {
-                notes.Add($"{name} wears the label of no product, or of several — no release job takes it");
+                due.TryAdd(here.Options.ReleaseKey!, issue);
                 continue;
             }
-            if (workers.FirstOrDefault(w => Cuts(w, product)) is not { Options.ReleaseKey: { } key } worker)
+            if (Stops(issue, workers, holds) is { } stop)
             {
-                // A worker another machine runs cuts it there: only a product no worker of the fleet cuts is said.
-                if (!Cut.Contains(product, StringComparer.OrdinalIgnoreCase))
-                {
-                    notes.Add($"{name} is {product}'s, which no Release worker cuts from the default repository (a worker's Product is the product's name in Harness:Products) — no release job takes it");
-                }
+                // What stops a release another machine cuts is said there.
+                if (here is not null || stop.Why is ReleaseWait.NoProduct or ReleaseWait.NoWorker or ReleaseWait.Elsewhere) notes.Add(stop.Note);
+                passed.Add((issue, name));
                 continue;
             }
-            if (worker.Options.Repository is { } elsewhere)
-            {
-                notes.Add($"{name} is {product}'s, released from {elsewhere}: a release issue cuts only a product of the default repository — no release job takes it");
-                continue;
-            }
-            // A workflow it pressed cuts it: its job publishes it once the version is out, whatever holds
-            // the issue since, and says it once when none came out in the worker's PublishMinutes —
-            // whatever else the release would wait for. Between the two no job takes it; after that word,
-            // with `hand` off, it is cut again as any armed release.
-            if (Unsettled.Contains(issue.Number))
-            {
-                due.TryAdd(key, issue);
-                continue;
-            }
-            if (Dispatched.TryGetValue(issue.Number, out var pressed) && (pressed.Tag is not null || !pressed.Said))
-            {
-                if (pressed.Tag is null && Now - pressed.At < worker.Options.PublishWait)
-                {
-                    notes.Add($"{name} waits for {worker.Options.Workflow} to bring its version out: pressed {(Now - pressed.At).TotalMinutes:0} min ago, said after {worker.Options.PublishWait.TotalMinutes:0}");
-                }
-                else
-                {
-                    due.TryAdd(key, issue);
-                }
-                continue;
-            }
-            // The red its cut found is the red's job's, which takes the release to its cut with it: beside
-            // an open one, whoever holds it, the suite is not run again at every new head.
-            if (Children[issue.Number].FirstOrDefault(red) is { } lit)
-            {
-                notes.Add($"{name} waits for its red #{lit.Number}");
-                continue;
-            }
-            if (Waits(issue) is { Count: > 0 } waits)
-            {
-                notes.Add($"{name} waits for {string.Join(", ", waits)}");
-                continue;
-            }
-            if (OwesUnread && VersionOf(issue) is { } opens && ReleaseVersion.OpensLine(opens))
-            {
-                notes.Add($"release #{issue.Number} waits: what the default branch is owed of the earlier lines' fixes could not be read");
-                continue;
-            }
-            if (Lacks(issue, product) is { } lacks)
-            {
-                notes.Add($"release #{issue.Number} waits for #{lacks.Story}: main lacks the fix of {lacks.Line}");
-                continue;
-            }
-            var others = releases.Where(r => r.Issue.Number != issue.Number && string.Equals(r.Product, product, StringComparison.OrdinalIgnoreCase)).Select(r => r.Issue);
-            if (VersionOf(issue) is { } version && Before(others, version, product) is { } earlier)
-            {
-                notes.Add($"release #{issue.Number} waits for #{earlier.Issue.Number} ({earlier.Version}) to publish");
-                continue;
-            }
-            // A fix is cut from its line's branch, where the check runs inside its job: its word on main holds no fix.
-            if (!(VersionOf(issue) is { } asked && !ReleaseVersion.OpensLine(asked)) && holds.TryGetValue(key, out var why))
-            {
-                notes.Add($"{name} waits for its {worker.Options.Needs} check: {why}");
-                continue;
-            }
-            due.TryAdd(key, issue);
+            if (here is not null && may(here, issue)) startable.Add((here.Options.ReleaseKey!, issue, name));
+            else passed.Add((issue, name));
+        }
+        var turn = Turn(startable.Select(r => r.Issue));
+        foreach (var (key, issue, name) in startable)
+        {
+            if (turn is null || turn.Number == issue.Number) due.TryAdd(key, issue);
+            else notes.Add($"{name} {AwaitsTurn(turn)}");
+        }
+        foreach (var (_, name) in passed.Where(p => InItsCut(p.Issue) && !Holds(p.Issue)))
+        {
+            notes.Add($"{name} gives the turn up: no job runs it, and the board did not move it in {Markers.ClaimLapse.TotalMinutes:0} min");
         }
         return (due, notes);
     }
@@ -756,7 +911,15 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 }
 
-// A fix release as its stories read it: its issue where one is filed and open, its product by name and its
+// Why the plan does not cut an armed release now (ReleaseIssues.Stops): it is no one product's; no worker
+// of the fleet cuts its product; its product is released from another repository; the workflow it pressed
+// is awaited; stories joined its scope after its analysis; a red of its cut is open; its scope or a
+// blocker is still to land; what the default branch is owed could not be read; the default branch lacks
+// an earlier line's fix; a lower version of its product is still to publish; the check its worker needs
+// has no green.
+public enum ReleaseWait { NoProduct, NoWorker, Elsewhere, Pressed, Joined, Red, Scope, Unread, Lacks, Earlier, Check }
+
+// A fix release as its stories read it: its issue where there is an open one, its product by name and its
 // version (`X.Y.Z`).
 public sealed record PatchRelease(int? Release, string Product, string Version)
 {

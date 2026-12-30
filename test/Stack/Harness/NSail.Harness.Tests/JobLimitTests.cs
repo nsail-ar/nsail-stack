@@ -1214,6 +1214,32 @@ public sealed class JobLimitTests : IDisposable
         Assert.True(_loop.WalksLater(walk));
     }
 
+    // A release's job that ended with nothing to do rests on this machine, and the plan is asked with its
+    // item: the release, first in line and in its cut, is not planned again while its job rests, and the
+    // next one starts instead of waiting behind it pass after pass.
+    [Fact]
+    public async Task AReleaseWhoseJobEndedWithNothingToDoIsNotPlannedAgainWhileItRests()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var board = new Fixture().At(now).Planned("shop/v1.3", now.AddDays(-3)).Planned("clinic/v2.0", now.AddDays(3))
+            .Story(3, "Merged", "area:shop").Wears(3, "shop/v1.3").Story(7, "In-Progress", "release,area:shop", title: "Shop 1.3", quiet: TimeSpan.FromHours(1)).Wears(7, "shop/v1.3")
+            .Story(4, "Merged", "area:clinic").Wears(4, "clinic/v2.0").Story(9, "Ready", "release,area:clinic", title: "Clinic 2.0").Wears(9, "clinic/v2.0").Build();
+        var options = new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(SampleWorkers.Options) };
+        _board.Add(7, stage: Stages.InProgress);
+
+        List<WorkItem> Cuts()
+        {
+            return [.. WorkerPlanner.Make(board, SampleWorkers.Workers, options, (w, item) => _loop.May(w, item, SampleWorkers.Options, [])).Items.Where(i => i.Kind == WorkKind.Release)];
+        }
+
+        var first = Assert.Single(Cuts());
+        await Sail(new Answers(first, new JobOutcome("the suite is already red at 0123abcd — waits for a new head", Idle: true)));
+        var next = Assert.Single(Cuts());
+
+        Assert.Equal((7, 9), (first.Story, next.Story));
+        Assert.True(_loop.BackedOff(first));
+    }
+
     // A walk the quota wall stopped, or one that found its story moved, walked nothing: the story is not held
     // as walked until the next cut, and takes no recheck clock either. A verdict still holds it.
     [Fact]

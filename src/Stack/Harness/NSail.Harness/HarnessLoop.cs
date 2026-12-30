@@ -798,7 +798,7 @@ public sealed class HarnessLoop(
         }
         foreach (var (name, h) in named)
         {
-            var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name);
+            var owned = _cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release);
             var why = h.Machine == options.Value.Machine && !owned ? "its cut died with an earlier job of this machine"
                 : Lapsed(h, DateTimeOffset.UtcNow);
             try
@@ -1432,7 +1432,7 @@ public sealed class HarnessLoop(
 
     readonly HashSet<(int Story, string Sha)> _stuckSaid = [];
 
-    // The open milestones found to be the stamp of a cut already made, with no release issue: not asked again (ReleasePairs).
+    // The open milestones no open release issue wears, asked about with nothing to close: not asked again (ReleasePairs).
     readonly HashSet<int> _stamps = [];
 
     // What this harness already asked of the pinned repositories for their pins' PRs (PinOffers.Keep).
@@ -1440,6 +1440,10 @@ public sealed class HarnessLoop(
 
     // The words a pass owed a release issue and found said (ReleasePairs.Tell).
     readonly HashSet<string> _told = [];
+
+    // Per release issue in Ready, the stories its scope took since its analysis as this harness last read
+    // them, and since when (ReleasePairs.Return).
+    readonly Dictionary<int, (string Joined, DateTimeOffset Since)> _joined = [];
 
     // A stuck story is said once in the log for each head it sticks at; every pass's plan notes it.
     List<StuckStory> NoteStuck(Plan plan)
@@ -1711,7 +1715,7 @@ public sealed class HarnessLoop(
             var conditions = workers.SelectMany(w => w.Options.When.Use.Select(u => o.Conditions[u]).Append(w.Options.When));
             var down = await Down(conditions.SelectMany(c => c.Reachable).Distinct(), stop);
             if (down.Count > 0) log.LogWarning("{Down} not answering: the workers that need it wait", string.Join(", ", down));
-            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), reading, o.Pressure);
+            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, workers, PlannerOptionsOf(o), (w, item) => May(w, item, o, down)), reading, o.Pressure);
             if (limits.Builds < o.Builds) plan = plan with { Notes = [.. plan.Notes, $"memory holds {limits.Builds} of {o.Builds} build turns here"] };
             plan = await Live(plan, snapshot, stop);
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
@@ -1768,9 +1772,10 @@ public sealed class HarnessLoop(
                     var pairs = WorkerPlanner.Released(snapshot, snapshot.Issues, workers, asking);
                     await ReleasePairs.Refuse(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Refusals(), o.Texts, log, stop);
                     await ReleasePairs.Tell(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Words(o.Texts), o.Texts, _told, log, stop);
+                    await ReleasePairs.Return(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Regrown(), o.Texts, _joined, DateTimeOffset.UtcNow, log, stop);
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
-                        pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, asking.Products, o.Texts, _stamps, log, stop,
-                        columnless: pairs.Columnless(), asked: (milestone, product, ct) => ReleasePairs.Published(jobs.Repo, asking.ReleasePrefixes, milestone, product, ct));
+                        pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, _stamps, log, stop,
+                        columnless: pairs.Columnless(), unlabelled: pairs.Unlabelled(), published: async (release, ct) => await ReleaseIssues.SaysPublished(board, release, jobs.Markers, await jobs.Repo.Login(ct), ct));
                 }
                 call = PassCall.Start;
                 if (open)
@@ -1839,7 +1844,7 @@ public sealed class HarnessLoop(
         var named = await locks.Named(ct);
         if (!named.TryGetValue(name, out var h)) return $"no lock is named `{name}`";
         if (h.Machine != options.Value.Machine) return $"`{name}` is held by {h.Machine}, whose own sweep releases it";
-        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name)) return $"`{name}`'s job still runs";
+        if (_cutting.ContainsKey(name) || _running.Values.Any(r => CutOf(r.Item) == name || name == ReleaseJob.TurnLock && r.Item.Kind == WorkKind.Release)) return $"`{name}`'s job still runs";
         if (!await locks.Release(name, h, ct)) return $"`{name}` changed hands while it was read";
         log.LogWarning("{Lock}: lock released — the analyst's unlock", name);
         return null;
@@ -2194,6 +2199,13 @@ public sealed class HarnessLoop(
             log.LogError("setup of {Workers} failed, they take no job until the next start — {Command}: {Failure}", names, command, failure);
         }
         return [.. _unready.Keys];
+    }
+
+    // Whether the plan may start a worker's job this pass: its When holds and, asked with an item, that
+    // item does not rest on this machine (BackedOff).
+    internal bool May(Worker w, WorkItem? item, HarnessOptions o, IReadOnlyCollection<string> down)
+    {
+        return WhenHolds(w, o, down) && (item is null || !BackedOff(item));
     }
 
     // Whether a worker may start this pass: every condition of its When, and of each named one it uses.

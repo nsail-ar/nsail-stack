@@ -2083,14 +2083,57 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("Product: Shop\nVersion: `shop/v1.3.0` — its tag is free.\nMilestone: `shop/v1.3`, worn by 3 issue(s), this one among them, due 2027-01-15.\nLast published: none\n", laid);
         Assert.Contains("The milestone's issues, the release's scope:\n- app#3 (Merged, merged)\n- app#4 (Backlog, not merged)\n  - app#5 (Ready, not merged)\n\n"
             + "What hangs from it (the reds of its cut; its scope is its milestone's issues):\n- app#8 (Backlog, not merged) — it does not wear the release's milestone: no scope\n\nBlockers:\n- app#6 (Review, not merged)\n", laid);
+        Assert.DoesNotContain("Earlier analysis", laid);
         Assert.Contains(Untrusted.Line, laid);
         Assert.Contains("app#5 — a story `under` the epic", laid);
         // A story's outputs mean nothing on a release: its body stands, no screen holds it, and the log says so.
         Assert.StartsWith("Claim, Done, Readers.", Assert.Single(board.Cards[1].Comments).Body);
         Assert.Equal("1.3.0", Markers.ReleaseAnalyzedOf(board.Cards[1].Comments[0].Body));
+        Assert.Equal([3, 4], Markers.ReleaseScopeOf(board.Cards[1].Comments[0].Body)!.Order());
         Assert.Equal("", board.Cards[1].Body);
         Assert.DoesNotContain(Labels.Screened, board.Cards[1].Labels);
         Assert.Contains("app#1: protected.txt, body.md are a story's outputs, a release has none — ignored", await File.ReadAllTextAsync(Path.Combine(_root, "job.log")));
+    }
+
+    // A release that came back to its analysis: its seat is told an earlier one stands on the issue, and
+    // what the scope took and lost since that one read it — or that it recorded none.
+    [Theory]
+    [InlineData(true, "Joined the scope since it read it: app#4. Left it: app#7.")]
+    [InlineData(false, "It recorded no scope: what joined since is not known.")]
+    public async Task TheSeatOfAReleaseThatCameBackIsToldOfItsEarlierAnalysisAndWhatJoinedSince(bool recorded, string told)
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (_, outcome) = await Run(seat, "Shop, the next one", b =>
+        {
+            AsRelease(b);
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}{(recorded ? $"\n{Markers.ReleaseScope([3, 7])}" : "")}", b.Actor));
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains($"Last published: none\nEarlier analysis: this release was analyzed before and came back — its last analysis is a comment on the issue; read it, and say what changes. {told}\n", laid);
+    }
+
+    // A release issue closed with nothing published gave its version back: the one created next reads its
+    // milestone's stories, and the closed one is none of them.
+    [Fact]
+    public async Task AReleaseIssueClosedWithNothingPublishedIsNoStoryOfTheNextOnesScope()
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (_, outcome) = await Run(seat, "Shop, sent again", b =>
+        {
+            AsRelease(b);
+            b.Add(11, "Shop, sent once and closed", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: ["release", "area:shop"]).Milestone = b.Cards[1].Milestone;
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("The milestone's issues, the release's scope:\n- app#3 (Merged, merged)\n- app#4 (Backlog, not merged)\n  - app#5 (Ready, not merged)\n\nWhat hangs from it", laid);
+        Assert.DoesNotContain("app#11", laid);
     }
 
     [Fact]
@@ -2113,6 +2156,69 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: `nope`, `#7`, `#99`.", said);
         Assert.Contains("Not linked as blockers of this release (`blockers.txt`), they are in its milestone and hold it as its scope already: `#8`, `#5`.", said);
         Assert.Contains("Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: `#1`, `#10`, `#7`.", said);
+
+        // Its word records the scope it read with what it added itself: the release it armed is not sent
+        // back by its own analysis, and is by the story that joins after.
+        var read = ReleaseIssues.Analysis(board.Cards[1].Comments, new Markers("review"), board.Actor);
+        Assert.Equal([3, 4, 5, 8], read!.Order());
+        board.Cards[1].Stage = Stages.Ready;
+        async Task<IReadOnlyList<(int Release, IReadOnlyList<int> Joined)>> Regrown()
+        {
+            var snapshot = new BoardSnapshot(await board.Stories(), [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
+            {
+                Milestones = await board.Milestones(),
+                AnalyzedScopes = new Dictionary<int, IReadOnlySet<int>> { [1] = read },
+            };
+            return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(SampleWorkers.Options) }).Regrown();
+        }
+        Assert.Empty(await Regrown());
+        board.Cards[9].Milestone = milestone;
+        Assert.Equal([9], Assert.Single(await Regrown()).Joined);
+    }
+
+    // A release issue closed with nothing published, or a closed red of an earlier cut, wears the milestone
+    // and left a story open under it that wears none: the milestone of the closed issue places it, for the
+    // analysis as for the pass. The seat is shown it, the analysis records it, and the pass that reads the
+    // board after it finds nothing that joined.
+    [Theory]
+    [InlineData("release")]
+    [InlineData("red")]
+    public async Task AStoryLeftOpenUnderAClosedReleaseIssueOrRedOfTheMilestoneIsScopeForTheAnalysisAsForThePass(string under)
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (board, outcome) = await Run(seat, "Shop, sent again", b =>
+        {
+            AsRelease(b);
+            var closed = b.Add(30, under == "red" ? "Regression red on main (Shop)" : "Shop, sent once and closed", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: under == "red" ? ["p1"] : ["release", "area:shop"]);
+            closed.Milestone = b.Cards[1].Milestone;
+            closed.Children.Add(31);
+            b.Add(31, "left open under it", stage: Stages.Ready);
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("  - app#5 (Ready, not merged)\n- app#31 (Ready, not merged) — left open under a closed issue of this milestone\n\nWhat hangs from it", laid);
+        Assert.Single(laid.Split('\n'), line => line.Contains("left open under a closed issue of this milestone", StringComparison.Ordinal));
+        var read = ReleaseIssues.Analysis(board.Cards[1].Comments, new Markers("review"), board.Actor);
+        Assert.Equal([3, 4, 31], read!.Order());
+        board.Cards[1].Stage = Stages.Ready;
+        var issues = await board.Stories();
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = "release";
+        var reader = new SnapshotReader(board, null!, null!, options);
+        var above = await reader.ReadAbove(issues);
+        var snapshot = new BoardSnapshot(issues, [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
+        {
+            Milestones = await board.Milestones(),
+            Above = above,
+            WornAbove = reader.ReadWorn(issues, above),
+            AnalyzedScopes = new Dictionary<int, IReadOnlySet<int>> { [1] = read },
+        };
+        var released = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(SampleWorkers.Options) });
+        Assert.Equal([3, 4, 31], released.InScope(snapshot.Issues.First(i => i.Number == 1)));
+        Assert.Empty(released.Regrown());
     }
 
     // Another product's story never takes this release's milestone; one of both products does, and so does

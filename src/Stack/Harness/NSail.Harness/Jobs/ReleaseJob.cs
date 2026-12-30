@@ -260,6 +260,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
                 return _asked is { } unnumbered ? await Refused(unnumbered, numberless, await ctx.Board.Comments(unnumbered.Issue.Number, ct), await Repo.Login(ct)) : new JobOutcome(numberless, Idle: true);
             }
         }
+        if (_asked is { } mine && await OutOfTurn(mine, ct) is { } behind) return new JobOutcome(behind, Idle: true);
         await Started(head, dir, ct);
 
         var judged = false;
@@ -453,8 +454,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     // The lowest version an open milestone of the product asks for past its newest tag — one whose release
-    // issue published aside, and this job's own — with who asks: its release issue, or the milestone while
-    // none is filed.
+    // issue published aside, and this job's own — with who asks: its release issue, or the milestone that
+    // has none.
     async Task<(string By, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || step.Worker.Repository is not null) return null;

@@ -35,6 +35,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     internal const string Ready = "lista para salir";
     internal const string Unarmed = "falta armarla";
     internal const string Leaving = "saliendo";
+    internal const string Yielded = "cedió el turno";
     internal const string InTest = "en test";
     const int StoppedMax = 2;
     internal const string LogoId = "logo";
@@ -202,6 +203,16 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return new StandupStory(i.Number, i.Title, note, link(i.Number));
         }
 
+        // With nothing to wait for but the fleet's turn a release is ready, not held, and says whose turn it
+        // is; one that gave the turn up in its cut is not on its way out.
+        string Queued(List<string> held, string course)
+        {
+            if (held.RemoveAll(n => GaveUp().IsMatch(n)) > 0 && course == Leaving) course = Yielded;
+            if (held.Select(n => FleetTurn().Match(n)).FirstOrDefault(t => t.Success) is not { } fleet) return course;
+            held.RemoveAll(n => FleetTurn().IsMatch(n));
+            return $"{Ready}, espera su turno detrás de #{fleet.Groups["release"].Value}";
+        }
+
         var versions = new List<(string Product, string Version, StandupMilestone Said)>();
         var others = new List<StandupMilestone>();
         var shown = new HashSet<int>();
@@ -246,6 +257,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 course = After(turn.Groups["version"].Value);
             }
             else if (building && read.Ahead(m) is { } ahead) course = After(ahead);
+            course = Queued(held, course);
             var stopped = unlanded.Select(i => Stopped(i, scope)).OfType<string>().ToList();
             held.AddRange(stopped.Take(StoppedMax));
             if (stopped.Count > StoppedMax) held.Add($"y {stopped.Count - StoppedMax} más");
@@ -258,7 +270,8 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         {
             var scope = Scope(release.Milestone);
             var (held, waits) = Held(release, scope);
-            return new StandupLoose(Story(release, release.Stage), release.Milestone is null, held, Course(release, waits.Any(scope.Contains)));
+            var course = Queued(held, Course(release, waits.Any(scope.Contains)));
+            return new StandupLoose(Story(release, release.Stage), release.Milestone is null, held, course);
         }
 
         string Order(string product)
@@ -320,10 +333,17 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return held.Count == 0 ? course : $"frenada: {string.Join("; ", held)}";
     }
 
-    // What a version says in place of a release issue it has none of.
+    // What a version says in place of a release issue it has none of: nobody sent it yet, so it is open
+    // and still being filled — what is done and what is left, its turn among its product's versions, and
+    // what holds its stories, which is no brake on a release nobody asked for.
     static string Bare(StandupMilestone v)
     {
-        return v.Published ? "versión ya publicada" : v.Held.Count == 0 && v.Course.Length == 0 ? "sin issue de release" : $"sin issue de release · {Brake(v.Held, v.Course)}";
+        if (v.Published) return "versión ya publicada";
+        var left = v.Total - v.Closed;
+        var said = new List<string> { "abierta, se sigue llenando", $"{v.Closed} {(v.Closed == 1 ? "hecha" : "hechas")}, {(left == 1 ? "falta" : "faltan")} {left}" };
+        if (v.Course.Length > 0) said.Add(v.Course);
+        said.AddRange(v.Held);
+        return string.Join(" · ", said);
     }
 
     // The held stories by who can free them: the people they are assigned to (by name where People
@@ -394,6 +414,14 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     // The plan's note of a release whose turn has not come (ReleaseIssues).
     [GeneratedRegex(@"^release #\d+ waits for #\d+ \((?<version>[^)]+)\) to publish$")]
     private static partial Regex Turn();
+
+    // The plan's note of a release in its cut that gave the turn up (ReleaseIssues.Plan).
+    [GeneratedRegex(@"^release #\d+ \(.*\) gives the turn up")]
+    private static partial Regex GaveUp();
+
+    // The plan's note of a release that waits for the fleet's turn (ReleaseIssues.AwaitsTurn).
+    [GeneratedRegex(@"^release #\d+ \(.*\) waits its turn behind release #(?<release>\d+) \(")]
+    private static partial Regex FleetTurn();
 
     [GeneratedRegex(@"^\S+#\d+:\s*")]
     private static partial Regex Reference();
@@ -584,7 +612,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         // A release issue, its stage and what holds it.
         static string Issued(StandupStory release, string kind, IReadOnlyList<string> held, string course, bool titled)
         {
-            var color = held.Count > 0 || course == Unarmed ? Warn : course == Ready ? Ok : Brand;
+            var color = held.Count > 0 || course is Unarmed or Yielded ? Warn : course == Ready ? Ok : Brand;
             return $"{E(kind)} {Numbered(release)}{(titled ? $"&nbsp; {E(Plain(release.Title))}" : "")}{Chip(release.Note)} <span style=\"color:{color}\">· {E(Brake(held, course))}</span>";
         }
 

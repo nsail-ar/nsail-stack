@@ -18,9 +18,9 @@ public partial class ReleaseIssueTests
 
     static readonly (string, string?)[] Fixed = [($"tests/{Price}", "green, now 2\n")];
 
-    static async Task<RedRig> Rig()
+    static async Task<RedRig> Rig(IStoryLock? locks = null)
     {
-        var rig = new RedRig();
+        var rig = new RedRig { Locks = locks };
         rig.Options.Board.ReleaseLabel = "release";
         rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
         rig.Options.Products["clinic"] = new ProductOptions { Name = "Clinic", Labels = ["area:clinic"] };
@@ -882,10 +882,53 @@ public partial class ReleaseIssueTests
         Assert.Equal(Stages.Qa, issue.Stage);
     }
 
-    // The release the red is of cannot be cut — it asks for something else than was read, or for a version that is
-    // out — so the job that takes its red on mends it and cuts nothing: what main holds is not published under an
-    // automatic number in its place.
+    // Two releases stand in their cut, each with a red: the job that takes one's mended red to its cut
+    // holds the issue's lock, and with it the turn for its release. The other's red reserves nothing for
+    // the other, moved a moment ago or with a builder's lock on it, whoever is first in line; the job
+    // waits only where the other release itself holds the turn and is before it.
     [TheoryOn("linux")]
+    [InlineData(9, "red mended", null)]
+    [InlineData(9, "red touched", null)]
+    [InlineData(6, "red mended", null)]
+    [InlineData(6, "red touched", null)]
+    [InlineData(9, "touched", null)]
+    [InlineData(6, "touched", 6)]
+    public async Task TheJobThatTakesAMendedRedToItsCutWaitsOnlyBehindAReleaseThatHoldsTheTurn(int other, string how, int? behind)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var locks = new PairLocks();
+        using var rig = await Rig(locks);
+        await Lands(rig, 41);
+        var broken = await rig.Break();
+        await rig.Push(broken, "release/shop/20261222");
+        rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged).TouchedAt = now.AddHours(-2);
+        var issue = Issue(rig, M13, stage: Stages.InProgress, scope: 41);
+        issue.Children.Add(5);
+        issue.Comments.Add(new StoryComment(now, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
+        var theirs = rig.Board.Add(other, "Clinic 2.0", stage: Stages.InProgress, labels: ["release", "area:clinic"]);
+        theirs.Children.Add(15);
+        theirs.TouchedAt = how == "touched" ? now.AddMinutes(-5) : now.AddHours(-72);
+        rig.Board.Add(15, ShopRed, stage: Stages.Analyze, labels: ["p1"]).TouchedAt = how == "red touched" ? now.AddMinutes(-5) : now.AddHours(-72);
+        if (how == "red mended") locks.Stories[15] = new LockHolder("box2", "dev-15", "Dev", now.AddMinutes(-2));
+        locks.Stories[7] = new LockHolder("box1", "release-5", "Release", now);
+        await rig.Write($"tests/{Price}", "green, now 2\n");
+        await rig.Land();
+
+        var outcome = await rig.Run(rig.GoesOn(5));
+
+        Assert.Equal(behind is null ? 1 : 0, rig.Repo.Dispatched.Count);
+        if (behind is { } first) Assert.Contains($"release #7 waits its turn behind release #{first} (Clinic 2.0): one release cuts at a time: nothing is cut", outcome.Summary);
+        Assert.Empty(await locks.Named());
+    }
+
+    // The release the red is of cannot be cut — it asks for something else than was read, for a version that is
+    // out, it stands in Ready with a story its analysis did not read, or another release holds the turn,
+    // moved on the board a moment ago — so the
+    // job that takes its red on mends it
+    // and cuts nothing: what main holds is not published under an automatic number in its place.
+    [TheoryOn("linux")]
+    [InlineData("turn", "release #7 waits its turn behind release #6 (Clinic 2.0): one release cuts at a time: nothing is cut")]
+    [InlineData("joined", "release #7 is not cut: #42 joined its scope after its analysis — back to Analyze once its scope stands still")]
     [InlineData("changed", "release #7 asks for something else than its analysis read, and went back to Analyze: nothing is cut")]
     [InlineData("unfit", "release #7 cannot be cut as it asks, and waits for a hand: nothing is cut")]
     public async Task TheJobThatTakesOnTheRedOfAReleaseThatCannotBeCutPublishesNothing(string how, string why)
@@ -895,7 +938,16 @@ public partial class ReleaseIssueTests
         var broken = await rig.Break();
         await rig.Push(broken, "release/shop/20261222");
         rig.Red(broken, TimeSpan.FromMinutes(20), Stages.Merged);
-        var issue = Issue(rig, how == "changed" ? M14 : "shop/v1.0.0", stage: Stages.InProgress, scope: 41);
+        var issue = Issue(rig, how switch { "changed" => M14, "joined" or "turn" => M13, _ => "shop/v1.0.0" }, stage: how == "joined" ? Stages.Ready : Stages.InProgress, scope: 41);
+        if (how == "turn")
+        {
+            rig.Board.Add(6, "Clinic 2.0", stage: Stages.InProgress, labels: ["release", "area:clinic"]).TouchedAt = DateTimeOffset.UtcNow;
+        }
+        if (how == "joined")
+        {
+            rig.Board.Add(42, "added after the analysis", stage: Stages.Merged).Milestone = issue.Milestone;
+            issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([41])}", "harness"));
+        }
         issue.Children.Add(5);
         issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
         if (how == "changed") issue.Comments.Add(new StoryComment(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}", "harness"));
@@ -906,7 +958,7 @@ public partial class ReleaseIssueTests
 
         Assert.Empty(rig.Repo.Dispatched);
         Assert.Contains(why, outcome.Summary);
-        Assert.Equal(how == "changed" ? Stages.Analyze : Stages.InProgress, issue.Stage);
+        Assert.Equal(how switch { "changed" => Stages.Analyze, "joined" => Stages.Ready, _ => Stages.InProgress }, issue.Stage);
         Assert.Equal(how == "unfit", issue.Labels.Contains(Labels.Hand));
         Assert.DoesNotContain(Markers.ReleasePublished, Said(issue));
     }
@@ -970,6 +1022,97 @@ public partial class ReleaseIssueTests
         Assert.StartsWith($"release #7 was analyzed as {read} and asks for ", outcome.Summary);
         Assert.Single(issue.Comments, c => c.Body.StartsWith(said, StringComparison.Ordinal));
         Assert.Empty(rig.Suites);
+    }
+
+    // The analysis recorded the scope it read; a story joins it before the cut: nothing is cut around the
+    // analysis, and the issue stays in Ready for the pass to send it back. An analysis that read the story,
+    // or that recorded no scope, is cut as ever.
+    [TheoryOn("linux")]
+    [InlineData("41", false)]
+    [InlineData("41,42", true)]
+    [InlineData(null, true)]
+    public async Task ACutWhoseScopeTookAStoryItsAnalysisDidNotReadIsNotMade(string? read, bool cut)
+    {
+        using var rig = await Rig();
+        await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        await Lands(rig, 42);
+        rig.Board.Cards[42].Milestone = issue.Milestone;
+        await rig.Board.Comment(7, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}{(read is null ? "" : $"\n{Markers.ReleaseScope(read.Split(',').Select(int.Parse))}")}");
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(cut ? 1 : 0, rig.Repo.Dispatched.Count);
+        Assert.Equal(cut ? Stages.InProgress : Stages.Ready, issue.Stage);
+        Assert.Equal(!cut, outcome.Idle);
+        if (!cut) Assert.Equal("release #7 is not cut: #42 joined its scope after its analysis — back to Analyze once its scope stands still", outcome.Summary);
+    }
+
+    // The plan this job came from is older than another release's start: before its cut starts the issue
+    // takes the fleet's turn off the board and the locks as they stand, and while another release holds
+    // it — a live job's lock is on it, or the board moved it within the lapse — nothing is cut and the
+    // issue stays in Ready. One that only stands In-Progress holds no turn: its job's lock lapsed,
+    // nothing moved it for longer; its red reserves nothing, moved a moment ago or with a builder's lock
+    // on it; and neither does one a person holds, or that said it published.
+    [TheoryOn("linux")]
+    [InlineData("running", false)]
+    [InlineData("lock lapsed", true)]
+    [InlineData("touched", false)]
+    [InlineData("untouched", true)]
+    [InlineData("red mended", true)]
+    [InlineData("red touched", true)]
+    [InlineData("hand", true)]
+    [InlineData("published", true)]
+    public async Task ACutDoesNotStartWhileAnotherReleaseHoldsTheTurn(string how, bool cut)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var locks = new PairLocks();
+        using var rig = await Rig(locks);
+        await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+        var other = rig.Board.Add(9, "Clinic 2.0", stage: Stages.InProgress, labels: how == "hand" ? ["release", "area:clinic", "hand"] : ["release", "area:clinic"]);
+        other.TouchedAt = how is "touched" or "hand" or "published" ? now.AddMinutes(-10) : now.AddMinutes(-40);
+        if (how == "published") other.Comments.Add(new StoryComment(now, $"Published.\n{Markers.ReleasePublished}", "harness"));
+        if (how is "running" or "lock lapsed") locks.Stories[9] = new LockHolder("box2", "release-9", "Release", now.AddMinutes(how == "running" ? -5 : -40));
+        if (how.StartsWith("red", StringComparison.Ordinal))
+        {
+            rig.Board.Add(15, RedRig.ShopRed, stage: Stages.Analyze, labels: ["p1"]).TouchedAt = how == "red mended" ? now.AddHours(-72) : now.AddMinutes(-5);
+            if (how == "red mended") locks.Stories[15] = new LockHolder("box2", "dev-15", "Dev", now.AddMinutes(-5));
+            other.Children.Add(15);
+        }
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(cut ? 1 : 0, rig.Repo.Dispatched.Count);
+        Assert.Equal(cut ? Stages.InProgress : Stages.Ready, issue.Stage);
+        Assert.Equal(!cut, outcome.Idle);
+        if (!cut) Assert.Equal("release #7 waits its turn behind release #9 (Clinic 2.0): one release cuts at a time", outcome.Summary);
+        Assert.DoesNotContain(issue.Comments, c => c.Body.Contains("turn", StringComparison.Ordinal));
+    }
+
+    // Two machines read the same plan: the turn is taken under one lock, so while another job takes it
+    // this one cuts nothing, and the job that took it lets the lock go once its issue stands In-Progress.
+    [TheoryOn("linux")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheTurnIsTakenUnderOneLockAndLetGoOnceTheIssueIsInItsCut(bool taken)
+    {
+        var locks = new PairLocks();
+        if (taken) await locks.TryAcquire(ReleaseJob.TurnLock, new LockHolder("box2", "turn-9", "Release", DateTimeOffset.UtcNow));
+        var rig = new RedRig { Locks = locks };
+        rig.Options.Board.ReleaseLabel = "release";
+        rig.Options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"] };
+        await rig.Start();
+        using var started = rig;
+        await Lands(rig, 41);
+        var issue = Issue(rig, M13, scope: 41);
+
+        var outcome = await rig.Run(Asked());
+
+        Assert.Equal(taken ? 0 : 1, rig.Repo.Dispatched.Count);
+        Assert.Equal(taken ? Stages.Ready : Stages.InProgress, issue.Stage);
+        Assert.Equal(taken ? [ReleaseJob.TurnLock] : [], (await locks.Named()).Keys);
+        if (taken) Assert.Equal("release #7 waits its turn: another release takes it now", outcome.Summary);
     }
 
     // A rig whose release worker publishes from this machine: its packages go to a feed.
@@ -1327,6 +1470,41 @@ public partial class ReleaseIssueTests
         Assert.Single(rig.Repo.Marks, m => m.Context == Markers.AskedContext("integration"));
         Assert.False(cut.Failed, cut.Summary);
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {head}, version = 1.3.0 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal(head, Pressed(issue));
+    }
+
+    // A story left under a closed release issue of the milestone, or under a closed red of it, is in the
+    // release's scope for its job as for its analysis and the pass: the check's green on a commit older
+    // than that story's merge says nothing of the cut, which is pressed where the scope is whole. Such a
+    // story alone is a scope: the release is no preview.
+    [TheoryOn("linux")]
+    [InlineData("release", true)]
+    [InlineData("red", true)]
+    [InlineData("red", false)]
+    public async Task TheCutHoldsTheMergeOfAStoryLeftUnderAClosedIssueOfTheMilestone(string under, bool beside)
+    {
+        using var rig = await Rig();
+        var before = await Lands(rig, 41);
+        var issue = beside ? Issue(rig, M13, scope: 41) : Issue(rig, M13);
+        var head = await Lands(rig, 21);
+        var closed = rig.Board.Add(30, under == "red" ? RedRig.ShopRed : "Shop, sent once and closed", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: under == "red" ? ["p1"] : ["release", "area:shop"]);
+        closed.Milestone = issue.Milestone;
+        closed.Children.Add(21);
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(before, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+
+        var brief = await ReleaseBrief.Read(rig.Ctx, 7, default);
+        var waits = await rig.Run(Asked());
+        var pressed = rig.Repo.Dispatched.Count;
+        rig.Repo.Marks.Add(new StatusMark(head, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var cut = await rig.Run(Asked());
+
+        Assert.Equal(beside ? [21, 41] : [21], brief!.Tree.InScope(brief.Issue));
+        Assert.Equal(beside ? [21, 41] : [21], brief.Scope().Order());
+        Assert.True(waits.Idle);
+        Assert.Equal($"Integration's suite has no verdict on a commit that holds release #7's scope: asked for at {head[..8]} — shop's cut waits for its green", waits.Summary);
+        Assert.Equal(0, pressed);
+        Assert.False(cut.Failed, cut.Summary);
         Assert.Equal(head, Pressed(issue));
     }
 

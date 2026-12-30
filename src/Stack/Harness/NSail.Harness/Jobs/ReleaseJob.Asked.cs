@@ -3,6 +3,7 @@
 
 using NSail.Harness.Board;
 using NSail.Harness.Lanes;
+using NSail.Harness.Locks;
 using NSail.Harness.Planning;
 using NSail.Harness.Repositories;
 
@@ -100,6 +101,7 @@ public sealed partial class ReleaseJob
         if (word is not null) return await Refused(brief, "it published already, and a release is cut once: what follows it is a new issue's", comments, login);
         if (await Unsaid(brief, comments, login, dir, ct) is { } finished) return finished;
         if (await Changed(brief, comments, login, ct) is { } changed) return changed;
+        if (Joined(brief, comments, login) is { } joined) return new JobOutcome(joined, Idle: true);
         if (await Unfit(brief, dir, ct) is { } why) return await Refused(brief, why, comments, login);
         if (brief.Tree.Waits(brief.Issue) is { Count: > 0 } waits)
         {
@@ -215,10 +217,20 @@ public sealed partial class ReleaseJob
                 _uncut = $"release #{issue.Number} asks for something else than its analysis read, and went back to {Stages.Analyze}: nothing is cut";
                 return null;
             }
+            if (Joined(brief, comments, login) is { } joined)
+            {
+                _uncut = joined;
+                return null;
+            }
             if (await Unfit(brief, dir, ct) is { } why)
             {
                 await Refused(brief, why, comments, login);
                 _uncut = $"release #{issue.Number} cannot be cut as it asks, and waits for a hand: nothing is cut";
+                return null;
+            }
+            if (await OutOfTurn(brief, ct) is { } behind)
+            {
+                _uncut = $"{behind}: nothing is cut";
                 return null;
             }
             _asked = brief;
@@ -284,6 +296,17 @@ public sealed partial class ReleaseJob
         }
         await ctx.Board.SetStage(n, Stages.Analyze, ct);
         return new JobOutcome($"release #{n} was analyzed as {read} and asks for {brief.Asks} now: not cut — back to {Stages.Analyze}");
+    }
+
+    // Stories joined the scope of an issue in Ready after its analysis read it (Markers.ReleaseScope):
+    // nothing is cut, and the pass sends it back to Analyze once its scope stands still
+    // (ReleasePairs.Return). Null with none, for an issue whose analysis recorded no scope, and for one
+    // whose cut began: what joins then is not read again.
+    string? Joined(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login)
+    {
+        if (brief.Issue.Stage != Stages.Ready) return null;
+        if (brief.Tree.Joined(brief.Issue, ReleaseIssues.Counted(comments, ctx.Markers, login)) is not { Count: > 0 } joined) return null;
+        return $"release #{brief.Issue.Number} is not cut: {string.Join(", ", joined.Select(j => $"#{j}"))} joined its scope after its analysis — back to {Stages.Analyze} once its scope stands still";
     }
 
     string AsksFor(string asks, string prefix)
@@ -440,7 +463,7 @@ public sealed partial class ReleaseJob
         {
             return fix ? $"`{brief.Tag}` is under the newest version of its line, `{newest}`" : $"`{brief.Tag}` is under {brief.Product}'s newest version, `{newest}`";
         }
-        if (brief.Members.Count == 0 && brief.Blockers.Count == 0)
+        if (brief.Scope().Count == 0)
         {
             return $"it names a version ({version}) and no issue wears its milestone nor blocks it: a release of whatever the default branch holds is a preview, an issue with no milestone";
         }
@@ -631,6 +654,52 @@ public sealed partial class ReleaseJob
     {
         var login = await Repo.Login(ct);
         return (await ctx.Board.Comments(n, ct)).Any(c => ctx.Markers.Says(c, marker, login));
+    }
+
+    // The lock the fleet's turn is taken under (OutOfTurn): held for that step alone, by no job's beat.
+    // No cut's lock is named so, whatever a product is called (HarnessLoop.CutOf).
+    public const string TurnLock = "releases-turn";
+
+    // One release cuts at a time, across products (ReleaseIssues.Turn): before its cut starts the issue
+    // takes the fleet's turn — under the turn's lock, the board and the locks read again, it moves to
+    // In-Progress unless another release holds the turn, and then says which: nothing is cut. Two
+    // machines may choose two releases, each among those it could start: the first under the lock stands
+    // In-Progress with its job's lock on it, and the second sees it. This job's own lock on the issue
+    // holds the turn for its release as any job's does: of two that hold it the first in line cuts. The
+    // lock a job died holding is let go by its machine's sweep, or by
+    // anyone's once it lapsed (HarnessLoop.SweepCutLocks).
+    async Task<string?> OutOfTurn(ReleaseBrief release, CancellationToken ct)
+    {
+        var n = release.Issue.Number;
+        var holder = new LockHolder(ctx.Options.Machine, $"turn-{n}", "Release", DateTimeOffset.UtcNow);
+        if (ctx.Locks is { } locks && !await locks.TryAcquire(TurnLock, holder, ct)) return $"release #{n} waits its turn: another release takes it now";
+        try
+        {
+            var stories = await ctx.Board.Stories(ct);
+            if (stories.FirstOrDefault(i => i.Number == n) is not { } mine) return $"release #{n} is no open issue";
+            var login = await Repo.Login(ct);
+            var unsettled = new HashSet<int>();
+            foreach (var other in stories.Where(i => i.Number != n && i.Has(release.Label) && i.Stage == Stages.InProgress))
+            {
+                if (await ReleaseIssues.SaysPublished(ctx.Board, other.Number, ctx.Markers, login, ct)) unsettled.Add(other.Number);
+            }
+            var now = DateTimeOffset.UtcNow;
+            var held = ctx.Locks is { } fleet ? await fleet.Holders(ct) : new Dictionary<int, LockHolder>();
+            var turn = new ReleaseIssues(stories, release.Label, ReleaseIssues.Products(ctx.Options), new HashSet<int>(), i => IsSuiteRed(ctx.Options, i.Title))
+            {
+                Unsettled = unsettled,
+                Live = held.Where(h => now - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
+                Now = now,
+                Prefixes = ReleaseIssues.PrefixesOf(ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
+            }.Turn([mine]);
+            if (turn is not null && turn.Number != n) return $"release #{n} {ReleaseIssues.AwaitsTurn(turn)}";
+            if (mine.Stage != Stages.InProgress) await ctx.Board.SetStage(n, Stages.InProgress, ct);
+            return null;
+        }
+        finally
+        {
+            if (ctx.Locks is { } taken) await taken.Release(TurnLock, holder, CancellationToken.None);
+        }
     }
 
     // The cut starts: the issue stands In-Progress while its release runs, and says once per commit what
