@@ -1,0 +1,46 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using NSail.Components
+
+@inherits NsLookupBase<SelectRef, Guid?, SelectSaved>
+
+@* A search-first *Lookup whose create page takes a parameter of its own and, where Asks, the text
+   typed in the box as the name. *@
+<NsAutocomplete TItem="SelectRef" TValue="Guid?" Lazy
+                Value="Value" ValueChanged="ValueChanged" ValueExpression="ValueExpression" For="For"
+                OnSearch="Search" OnLoad="Load"
+                ItemValue="ItemValue" ItemText="item => item.DisplayName"
+                Label="@Label"
+                CreateRoute="@CreateRoute" CreateRouteFor="@(Asks ? GetCreateRoute : null)" CreateTarget="Target" />
+
+@code {
+
+    [Inject]
+    SelectStore Store { get; init; } = default!;
+
+    [Parameter]
+    public bool Asks { get; set; }
+
+    protected override Type CreatePage => typeof(SelectCreatePage);
+
+    protected override object? CreateParameters => new { Kind = "workshop" };
+
+    protected override object? GetCreateParameters(string text)
+    {
+        return new { Kind = "workshop", Name = text };
+    }
+
+    async Task Search(SearchEventArgs<SelectRef> args)
+    {
+        args.Results = await Store.Search(args.Text, args.CancellationToken);
+    }
+
+    async Task Load(LoadEventArgs<SelectRef, Guid?> args)
+    {
+        args.Item = args.Value is { } id ? await Store.Find(id, args.CancellationToken) : null;
+    }
+
+}

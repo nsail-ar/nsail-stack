@@ -250,7 +250,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             var release = releases.FirstOrDefault(i => i.Milestone?.Number == m.Number);
             if (release is null && published.Contains(m.Number) && missing.Count == 0) continue;
             if (release is not null) shown.Add(release.Number);
-            var closed = Closed(m);
+            var progress = MilestoneProgress.Of(m, open, placed[m.Number]);
             var scope = Scope(m);
             var unlanded = placed[m.Number].Where(i => !Stages.Landed.Contains(i.Stage)).ToList();
             var held = new List<string>();
@@ -282,8 +282,8 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             var stopped = owed.Select(i => Stopped(i, scope)).OfType<string>().ToList();
             held.AddRange(stopped.Take(StoppedMax));
             if (stopped.Count > StoppedMax) held.Add($"y {stopped.Count - StoppedMax} más");
-            versions.Add((named.Product, named.Version, new StandupMilestone(named.Version, closed, closed + missing.Count, m.Due, release is null ? null : Story(release, release.Stage),
-                release is null && published.Contains(m.Number), held, course, missing) { Progress = MilestoneProgress.Of(m, open, placed[m.Number]) }));
+            versions.Add((named.Product, named.Version, new StandupMilestone(named.Version, progress.Landed, progress.Stories, m.Due, release is null ? null : Story(release, release.Stage),
+                release is null && published.Contains(m.Number), held, course, missing) { Progress = progress }));
         }
 
         var loose = releases.Where(i => !shown.Contains(i.Number)).Select(i => (Product: ReleaseIssues.ProductOf(i.Labels, products) ?? Unowned, Said: Loose(i))).ToList();
@@ -354,14 +354,21 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
         return held.Count == 0 ? course : $"frenada: {string.Join("; ", held)}";
     }
 
+    // A version counts what landed, as its share of time and stories does; a milestone that is no version,
+    // whose stories the plan does not place, counts what the board closed.
+    static string Count(StandupMilestone m)
+    {
+        return $"{m.Done} de {m.Total} {(m.Progress is null ? "cerradas" : "mergeadas")}";
+    }
+
     // What a version says in place of a release issue it has none of: nobody sent it yet, so it is open
     // and still being filled — what is done and what is left, its turn among its product's versions, and
     // what holds its stories, which is no brake on a release nobody asked for.
     static string Bare(StandupMilestone v)
     {
         if (v.Published) return "versión ya publicada";
-        var left = v.Total - v.Closed;
-        var said = new List<string> { "abierta, se sigue llenando", $"{v.Closed} {(v.Closed == 1 ? "hecha" : "hechas")}, {(left == 1 ? "falta" : "faltan")} {left}" };
+        var left = v.Total - v.Done;
+        var said = new List<string> { "abierta, se sigue llenando", $"{v.Done} {(v.Done == 1 ? "mergeada" : "mergeadas")}, {(left == 1 ? "falta" : "faltan")} {left}" };
         if (v.Course.Length > 0) said.Add(v.Course);
         said.AddRange(v.Held);
         return string.Join(" · ", said);
@@ -513,11 +520,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 b.Append(CultureInfo.InvariantCulture, $"  {p.Name}\n");
                 foreach (var v in p.Versions)
                 {
-                    b.Append(CultureInfo.InvariantCulture, $"    {v.Name} · {v.Closed} de {v.Total} · {due(v.Due).Said}\n");
+                    b.Append(CultureInfo.InvariantCulture, $"    {v.Name} · {Count(v)} · {due(v.Due).Said}\n");
                     if (pace(v) is { } run) b.Append(CultureInfo.InvariantCulture, $"      {run.Said}\n");
                     b.Append(CultureInfo.InvariantCulture, $"      {(v.Release is { } release ? Said(release, "release", v.Held, v.Course, titled: false) : Bare(v))}\n");
                     if (v.Missing.Count == 0) continue;
-                    b.Append(CultureInfo.InvariantCulture, $"      Falta: {v.Missing.Count}\n");
+                    b.Append(CultureInfo.InvariantCulture, $"      Abiertas: {v.Missing.Count}\n");
                     foreach (var s in v.Missing.Take(ListMax))
                     {
                         b.Append(CultureInfo.InvariantCulture, $"        #{s.Number} {Plain(s.Title)} [{s.Note}]\n");
@@ -535,7 +542,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             if (listed.Others.Count > 0) b.Append("  Otros\n");
             foreach (var o in listed.Others)
             {
-                b.Append(CultureInfo.InvariantCulture, $"    {o.Name} · {o.Closed} de {o.Total} · {due(o.Due).Said}\n");
+                b.Append(CultureInfo.InvariantCulture, $"    {o.Name} · {Count(o)} · {due(o.Due).Said}\n");
             }
         }
 
@@ -650,11 +657,11 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
 
         string Block(StandupMilestone v)
         {
-            var done = v.Total == 0 ? 0 : v.Closed * 100 / v.Total;
+            var done = v.Total == 0 ? 0 : v.Done * 100 / v.Total;
             var line = v.Release is { } release
                 ? Issued(release, "release", v.Held, v.Course, titled: false)
                 : $"<span style=\"color:{(v.Published || v.Held.Count == 0 ? Soft : Warn)}\">{E(Bare(v))}</span>";
-            return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:10px\"><tr><td style=\"font-size:14px;color:{Ink}\"><b style=\"font-family:Consolas,monospace\">{E(v.Name)}</b> <span style=\"color:{Soft}\">· {v.Closed} de {v.Total}</span>{Dated(v.Due)}"
+            return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-top:10px\"><tr><td style=\"font-size:14px;color:{Ink}\"><b style=\"font-family:Consolas,monospace\">{E(v.Name)}</b> <span style=\"color:{Soft}\">· {Count(v)}</span>{Dated(v.Due)}"
                 + $"<div style=\"height:6px;border-radius:3px;background:{Line};margin:6px 0 4px\"><div style=\"height:6px;border-radius:3px;background:{Ok};width:{done}%\"></div></div>{Ran(v)}</td></tr>"
                 + $"<tr><td style=\"padding:2px 0 6px;font-size:13px;line-height:1.4;color:{Ink}\">{line}</td></tr>{string.Concat(v.Missing.Take(ListMax).Select(s => Row(s, Soft)))}{More(v.Missing.Count, ListMax)}</table>";
         }
@@ -663,7 +670,7 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             + string.Concat(listed.Products.Select(p => $"<div style=\"font-size:14px;font-weight:700;color:{Ink};margin-top:14px\">{E(p.Name)}</div>{string.Concat(p.Versions.Select(Block))}"
                 + string.Concat(p.Loose.Select(l => $"<div style=\"padding:8px 0 0;font-size:13px;line-height:1.4;color:{Ink}\">{Issued(l.Release, l.Preview ? "preview" : "release", l.Held, l.Course, titled: true)}</div>"))))
             + (listed.Others.Count == 0 ? "" : $"<div style=\"font-size:14px;font-weight:700;color:{Soft};margin-top:14px\">Otros</div>"
-                + string.Concat(listed.Others.Select(o => $"<div style=\"padding:6px 0 0;font-size:13px;color:{Ink}\">{E(o.Name)} <span style=\"color:{Soft}\">· {o.Closed} de {o.Total}</span>{Dated(o.Due)}</div>")))
+                + string.Concat(listed.Others.Select(o => $"<div style=\"padding:6px 0 0;font-size:13px;color:{Ink}\">{E(o.Name)} <span style=\"color:{Soft}\">· {Count(o)}</span>{Dated(o.Due)}</div>")))
             + "</td></tr>";
         var held = f.Holders.Sum(h => h.Stories.Count);
         var columns = Kpis("Board", f.Columns.Select(c => Kpi(c.Count, c.Stage, Stages.Building(c.Stage) ? Brand : Ink)).Append(Kpi(f.Closed, Stages.Closed, Ok)));
@@ -725,8 +732,9 @@ internal sealed record StandupProduct(string Name, IReadOnlyList<StandupMileston
 // Name: the version, or the title of a milestone that is none. Release: its release issue, with its stage
 // as the note. Published: it has no issue and the product already published that version. Held: what
 // stops it beyond its own stories still being built. Course: where its release stands with nothing held.
-// Missing: the open stories it places, each with its stage and its hold.
-internal sealed record StandupMilestone(string Name, int Closed, int Total, DateTimeOffset? Due, StandupStory? Release, bool Published, IReadOnlyList<string> Held, string Course, IReadOnlyList<StandupStory> Missing)
+// Done: of Total, its stories that landed, or a milestone's closed ones when it is no version.
+// Missing: the open stories it places, landed ones among them until they close, each with its stage and its hold.
+internal sealed record StandupMilestone(string Name, int Done, int Total, DateTimeOffset? Due, StandupStory? Release, bool Published, IReadOnlyList<string> Held, string Course, IReadOnlyList<StandupStory> Missing)
 {
     // How far it is against its time; null for a milestone that is no version.
     public MilestoneProgress? Progress { get; init; }

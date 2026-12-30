@@ -66,15 +66,15 @@ public sealed class NsPanelScrollShadowTests : BunitContext, IAsyncLifetime
         var rule = css[css.IndexOf(".ns-scroll-shadow {", StringComparison.Ordinal)..];
         rule = rule[..rule.IndexOf("}", StringComparison.Ordinal)];
 
-        Assert.Contains("rgba(0, 0, 0,", rule, StringComparison.Ordinal);
+        Assert.Contains("var(--ns-scroll-shadow, rgba(0, 0, 0,", rule, StringComparison.Ordinal);
         Assert.DoesNotContain("--mud-palette-text-primary-rgb", rule, StringComparison.Ordinal);
     }
 
-    /// <summary>nsail#5472 AC4, K2: the shadow is a faint band — the scheme's --ns-scroll-shadow,
-    /// light's black .09 when no theme emits one, over 12px — and its covers are the shadows' own
-    /// size, so a panel at rest shows no stripe.</summary>
+    /// <summary>nsail#7018 AC1, K1: both edges are one ramp from the scheme's --ns-scroll-shadow,
+    /// light's when no theme emits one, and each cover is solid for the shadow's whole height
+    /// before it thins, so a panel at rest shows no stripe.</summary>
     [Fact]
-    public void TheShadowIsAFaintBandItsCoversHideAtRest()
+    public void TheShadowIsOneRampItsCoversHideAtRest()
     {
         var css = File.ReadAllText(Path.Combine(
             RepoRoot(),
@@ -83,9 +83,12 @@ public sealed class NsPanelScrollShadowTests : BunitContext, IAsyncLifetime
         var rule = css[css.IndexOf(".ns-scroll-shadow {", StringComparison.Ordinal)..];
         rule = rule[..rule.IndexOf("}", StringComparison.Ordinal)];
 
-        Assert.Equal(2, rule.Split("var(--ns-scroll-shadow, rgba(0, 0, 0, .09))").Length - 1);
-        Assert.DoesNotContain("rgba(0, 0, 0, .2", rule, StringComparison.Ordinal);
-        Assert.Contains("background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;", rule, StringComparison.Ordinal);
+        Assert.Contains("--ns-scroll-shadow-edge: var(--ns-scroll-shadow, rgba(0, 0, 0, .042));", rule, StringComparison.Ordinal);
+        Assert.Contains("--ns-scroll-shadow-height: 40px;", rule, StringComparison.Ordinal);
+        Assert.Contains("linear-gradient(var(--ns-scroll-shadow-ramp))", rule, StringComparison.Ordinal);
+        Assert.Contains("linear-gradient(to top, var(--ns-scroll-shadow-ramp))", rule, StringComparison.Ordinal);
+        Assert.Contains("linear-gradient(var(--ns-panel-surface) var(--ns-scroll-shadow-height), transparent)", rule, StringComparison.Ordinal);
+        Assert.Contains("linear-gradient(to top, var(--ns-panel-surface) var(--ns-scroll-shadow-height), transparent)", rule, StringComparison.Ordinal);
     }
 
     /// <summary>nsail#5782 AC4: the nav rail's panel scrolls on the chrome, so the rule there reads

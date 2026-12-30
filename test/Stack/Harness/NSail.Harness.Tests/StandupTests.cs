@@ -257,18 +257,18 @@ public class StandupTests
         Assert.Equal(Assert.Single(plan.Notes, n => n.StartsWith("release #10 ", StringComparison.Ordinal)), Assert.Single(astray.Held));
         Assert.Contains("reads as no version of Admin", astray.Held[0], StringComparison.Ordinal);
         var late = Assert.Single(read.Products[1].Versions);
-        Assert.Equal(("2.0.0", 2, 2, 8, "In-Progress"), (late.Name, late.Closed, late.Total, late.Release!.Number, late.Release.Note));
+        Assert.Equal(("2.0.0", 2, 2, 8, "In-Progress"), (late.Name, late.Done, late.Total, late.Release!.Number, late.Release.Note));
         Assert.Equal([$"en sus manos — {StandupJob.Nobody}"], late.Held);
         Assert.Empty(late.Missing);
         Assert.Equal(["1.3.0", "1.4.0"], read.Products[2].Versions.Select(v => v.Name));
         var waits = read.Products[2].Versions[0];
-        Assert.Equal((7, 11, 7, "Ready"), (waits.Closed, waits.Total, waits.Release!.Number, waits.Release.Note));
+        Assert.Equal((8, 11, 7, "Ready"), (waits.Done, waits.Total, waits.Release!.Number, waits.Release.Note));
         Assert.Equal(["#42 espera un ruling"], waits.Held);
         Assert.Equal(StandupJob.OnCourse, waits.Course);
         Assert.Equal([(42, "Ready · espera un ruling"), (45, "Ready"), (41, "In-Progress"), (43, "Merged")], waits.Missing.Select(s => (s.Number, s.Note)));
         Assert.Equal(Link(45), waits.Missing[1].Link);
         var bare = read.Products[2].Versions[1];
-        Assert.Equal((0, 1, false), (bare.Closed, bare.Total, bare.Published));
+        Assert.Equal((0, 1, false), (bare.Done, bare.Total, bare.Published));
         Assert.Null(bare.Release);
         Assert.Equal([46], bare.Missing.Select(s => s.Number));
         Assert.Empty(bare.Held);
@@ -277,7 +277,7 @@ public class StandupTests
         Assert.Equal((9, true), (preview.Release.Number, preview.Preview));
         Assert.Empty(preview.Held);
         Assert.Equal(StandupJob.Ready, preview.Course);
-        Assert.Equal([(Sprint, 8, 9), ("1.0", 3, 4)], read.Others.Select(o => (o.Name, o.Closed, o.Total)));
+        Assert.Equal([(Sprint, 8, 9), ("1.0", 3, 4)], read.Others.Select(o => (o.Name, o.Done, o.Total)));
         Assert.Equal(5, read.Count);
     }
 
@@ -301,10 +301,10 @@ public class StandupTests
         }
 
         var stamp = Assert.Single(Assert.Single(read.Products).Versions);
-        Assert.Equal(("1.2.0", 5, 6, true), (stamp.Name, stamp.Closed, stamp.Total, stamp.Published));
+        Assert.Equal(("1.2.0", 6, 6, true), (stamp.Name, stamp.Done, stamp.Total, stamp.Published));
         Assert.Null(stamp.Release);
         var mail = StandupJob.Render(Facts() with { Milestones = read }, Art, "dev1", logo: false);
-        Assert.Contains("    1.2.0 · 5 de 6 · sin fecha\n      versión ya publicada\n      Falta: 1\n        #51 story 51 [QA]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("    1.2.0 · 6 de 6 mergeadas · sin fecha\n      versión ya publicada\n      Abiertas: 1\n        #51 story 51 [QA]\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains(">versión ya publicada</span>", mail.Html, StringComparison.Ordinal);
     }
 
@@ -324,24 +324,24 @@ public class StandupTests
               Admin
                 release #10 Admin, by sprint [Ready] · frenada: {astray}
               Clinic
-                2.0.0 · 2 de 2 · 02/12, atrasado 2 días
+                2.0.0 · 2 de 2 mergeadas · 02/12, atrasado 2 días
                   release #8 [In-Progress] · frenada: en sus manos — Sin dueño
               Shop
-                1.3.0 · 7 de 11 · 07/12, faltan 3 días
+                1.3.0 · 8 de 11 mergeadas · 07/12, faltan 3 días
                   release #7 [Ready] · frenada: #42 espera un ruling
-                  Falta: 4
+                  Abiertas: 4
                     #42 a <price> & its tax [Ready · espera un ruling]
                     #45 story 45 [Ready]
                     #41 story 41 [In-Progress]
                     #43 story 43 [Merged]
-                1.4.0 · 0 de 1 · sin fecha
-                  abierta, se sigue llenando · 0 hechas, falta 1 · después de 1.3.0
-                  Falta: 1
+                1.4.0 · 0 de 1 mergeadas · sin fecha
+                  abierta, se sigue llenando · 0 mergeadas, falta 1 · después de 1.3.0
+                  Abiertas: 1
                     #46 story 46 [Backlog]
                 preview #9 Shop <as it is> [Ready] · lista para salir
               Otros
-                Sprint <12> & co · 8 de 9 · sin fecha
-                1.0 · 3 de 4 · 04/12, hoy
+                Sprint <12> & co · 8 de 9 cerradas · sin fecha
+                1.0 · 3 de 4 cerradas · 04/12, hoy
 
             Quién debe qué: 2
 
@@ -360,8 +360,8 @@ public class StandupTests
         Assert.True(html.IndexOf("Andon vacío", StringComparison.Ordinal) < html.IndexOf(">Milestones <", StringComparison.Ordinal));
         Assert.Contains("· 5</span>", section, StringComparison.Ordinal);
         Assert.Contains(">Admin</div>", section, StringComparison.Ordinal);
-        Assert.Contains(">1.3.0</b> <span style=\"color:#5c6470\">· 7 de 11</span>", section, StringComparison.Ordinal);
-        Assert.Contains("width:63%", section, StringComparison.Ordinal);
+        Assert.Contains(">1.3.0</b> <span style=\"color:#5c6470\">· 8 de 11 mergeadas</span>", section, StringComparison.Ordinal);
+        Assert.Contains("width:72%", section, StringComparison.Ordinal);
         Assert.Contains(">07/12, faltan 3 días</span>", section, StringComparison.Ordinal);
         Assert.Contains("color:#d64545;font-size:11px;margin-left:6px;white-space:nowrap\">02/12, atrasado 2 días</span>", section, StringComparison.Ordinal);
         Assert.Contains("color:#c27c0e;font-size:11px;margin-left:6px;white-space:nowrap\">04/12, hoy</span>", section, StringComparison.Ordinal);
@@ -371,7 +371,7 @@ public class StandupTests
         Assert.Contains("<a href=\"https://board.example/42\"", section, StringComparison.Ordinal);
         Assert.Contains("a &lt;price&gt; &amp; its tax", section, StringComparison.Ordinal);
         Assert.Contains(">Ready · espera un ruling</span>", section, StringComparison.Ordinal);
-        Assert.Contains("<span style=\"color:#5c6470\">abierta, se sigue llenando · 0 hechas, falta 1 · después de 1.3.0</span>", section, StringComparison.Ordinal);
+        Assert.Contains("<span style=\"color:#5c6470\">abierta, se sigue llenando · 0 mergeadas, falta 1 · después de 1.3.0</span>", section, StringComparison.Ordinal);
         Assert.Contains("preview <a href=\"https://board.example/9\"", section, StringComparison.Ordinal);
         Assert.Contains("Shop &lt;as it is&gt;", section, StringComparison.Ordinal);
         Assert.Contains("<span style=\"color:#1f9d55\">· lista para salir</span>", section, StringComparison.Ordinal);
@@ -454,8 +454,8 @@ public class StandupTests
 
         var mail = StandupJob.Render(Facts() with { Milestones = Milestones(Planned(board, ("shop/v1.3", null, 3))) }, Art, "dev1", logo: false);
 
-        Assert.Contains("    1.3.0 · 1 de 3 · sin fecha\n      abierta, se sigue llenando · 1 hecha, faltan 2 · #42 espera un ruling\n", mail.Text, StringComparison.Ordinal);
-        Assert.Contains(">abierta, se sigue llenando · 1 hecha, faltan 2 · #42 espera un ruling</span>", mail.Html, StringComparison.Ordinal);
+        Assert.Contains("    1.3.0 · 2 de 3 mergeadas · sin fecha\n      abierta, se sigue llenando · 2 mergeadas, falta 1 · #42 espera un ruling\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains(">abierta, se sigue llenando · 2 mergeadas, falta 1 · #42 espera un ruling</span>", mail.Html, StringComparison.Ordinal);
         Assert.DoesNotContain("frenada:", mail.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("frenada:", mail.Html, StringComparison.Ordinal);
     }
@@ -510,7 +510,7 @@ public class StandupTests
 
         var mail = StandupJob.Render(Facts() with { Milestones = Milestones(Planned(board, ("shop/v1.3", null, 11))) }, Art, "dev1", logo: false);
 
-        Assert.Contains("    1.3.0 · 0 de 10 · sin fecha\n      release #7 [Backlog] · en curso\n      Falta: 10\n        #60 story 60 [Ready]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("    1.3.0 · 0 de 10 mergeadas · sin fecha\n      release #7 [Backlog] · en curso\n      Abiertas: 10\n        #60 story 60 [Ready]\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains("        #67 story 67 [Ready]\n        … y 2 más\n\nQuién debe qué", mail.Text, StringComparison.Ordinal);
         var section = mail.Html[mail.Html.IndexOf(">Milestones <", StringComparison.Ordinal)..mail.Html.IndexOf(">Quién debe qué <", StringComparison.Ordinal)];
         Assert.Contains("https://board.example/67", section, StringComparison.Ordinal);
@@ -700,8 +700,8 @@ public class StandupTests
         Assert.Equal(1, asked);
         Assert.Contains(" · In-Progress 1 · ", mail.Text, StringComparison.Ordinal);
         Assert.Contains(", 1 In-Progress/Review, ", mail.Subject, StringComparison.Ordinal);
-        Assert.Contains("\nMilestones: 1\n  Shop\n    1.3.0 · 3 de 4 · sin fecha\n      release #7 [In-Progress] · ", mail.Text, StringComparison.Ordinal);
-        Assert.Contains("      Falta: 1\n        #41 story 41 [In-Progress]\n", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("\nMilestones: 1\n  Shop\n    1.3.0 · 3 de 4 mergeadas · sin fecha\n      release #7 [In-Progress] · ", mail.Text, StringComparison.Ordinal);
+        Assert.Contains("      Abiertas: 1\n        #41 story 41 [In-Progress]\n", mail.Text, StringComparison.Ordinal);
         Assert.Contains(">Milestones <", mail.Html, StringComparison.Ordinal);
     }
 

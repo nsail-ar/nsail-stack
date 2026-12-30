@@ -104,6 +104,15 @@ public abstract class NsLookupBase<TItem, TValue, TSaved> : NsPickerBase
         get { return null; }
     }
 
+    /// <summary>The same values when the box holds text the person typed: a facade overrides it to
+    /// say which of its create page's parameters that text is — a name, a mail, a code — and
+    /// returns its own CreateParameters beside it, since this answer replaces them. It is asked
+    /// only through GetCreateRoute, and never with a blank text.</summary>
+    protected virtual object? GetCreateParameters(string text)
+    {
+        return CreateParameters;
+    }
+
     /// <summary>The create page's own route, raw — the entry's link resolves it against the
     /// surface this lookup stands on, which the dropdown's fragment carries across the popover
     /// portal (intentional-ui-cases.md). Null until the gate has allowed the create page, which
@@ -114,15 +123,25 @@ public abstract class NsLookupBase<TItem, TValue, TSaved> : NsPickerBase
     /// needs this same route.</summary>
     protected string? CreateRoute
     {
-        get
-        {
-            if (!Create || !_allowed || CreatePage is null || IsReadOnly || IsDisabled)
-            {
-                return null;
-            }
+        get { return BuildCreateRoute(() => CreateParameters); }
+    }
 
-            return WithToken(Routes.GetUrl(CreatePage, CreateParameters));
+    /// <summary>CreateRoute carrying the text typed in the box, for NsAutocomplete.CreateRouteFor:
+    /// the field asks it at the moment the entry is drawn or taken, because the facade does not
+    /// render on a keystroke and a route it computed would quote an older text.</summary>
+    protected string? GetCreateRoute(string text)
+    {
+        return BuildCreateRoute(() => GetCreateParameters(text));
+    }
+
+    string? BuildCreateRoute(Func<object?> parameters)
+    {
+        if (!Create || !_allowed || CreatePage is null || IsReadOnly || IsDisabled)
+        {
+            return null;
         }
+
+        return WithToken(Routes.GetUrl(CreatePage, parameters()));
     }
 
     // The token rides the URL the create entry already builds — one more query value, written
