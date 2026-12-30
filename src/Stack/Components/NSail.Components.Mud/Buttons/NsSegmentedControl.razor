@@ -8,6 +8,9 @@
    cursor stands on an option not picked, are ns.js's (THE SEGMENTED CONTROL); the press is the
    native button's own. *@
 <div class="ns-segmented" role="radiogroup" aria-label="@Label">
+    @{
+        var tabStop = TabStop();
+    }
     @for (var i = 0; i < Options.Count; i++)
     {
         var option = Options[i];
@@ -16,13 +19,16 @@
                 aria-checked="@(IsPicked(option) ? "true" : "false")"
                 aria-label="@option.Label"
                 data-ns-whisper="@option.Label"
-                tabindex="@(i == TabStop ? "0" : "-1")"
+                tabindex="@(i == tabStop ? "0" : "-1")"
                 @onclick="() => Pick(option)">
             @if (option.Icon is not null)
             {
                 <NsIcon Icon="@option.Icon" />
             }
-            <span class="@NsResponsive.LabelClasses(option.Icon, Breakpoint)">@(IsWordless(option) ? null : option.Label)</span>
+            @if (!IsWordless(option))
+            {
+                <span class="@NsResponsive.LabelClasses(option.Icon, Breakpoint)">@option.Label</span>
+            }
         </button>
     }
 </div>
@@ -52,7 +58,10 @@
     public NsBreakpoint Breakpoint { get; set; } = NsBreakpoint.Always;
 
     // A value no option holds leaves the first one as the way in, or no key would reach the group.
-    int TabStop => Math.Max(0, Options.ToList().FindIndex(IsPicked));
+    int TabStop()
+    {
+        return Math.Max(0, Options.ToList().FindIndex(IsPicked));
+    }
 
     bool IsPicked(NsSegment<TValue> option)
     {

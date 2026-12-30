@@ -79,7 +79,8 @@ complaint the rule answers: a phone's title row came out three different heights
   (36px at `Md`), and under a coarse one it is already 44px by construction (its padding brings
   the vendor's glyph for its size to the floor), so the floor leaves
   it exactly as it is. It is a `min-height` for that reason — a square whose box this grew would
-  be the rectangle again.
+  be the rectangle again. An `NsSegmentedControl`'s option keeps the worded height too once its
+  word goes, but is no square: it keeps its side padding.
 - **The flat worded anchor gets its own box.** A bare `<a>` has none to grow, so `NsLink`'s
   Inline face wears `ns-link` (`ns-mud.css`) for exactly that — `inline-flex`, nothing a plain
   word needed to change — and the floor reaches it there instead of through `.mud-button`. It
@@ -320,9 +321,9 @@ breakpoint anyway. There is no second knob.
   `Icon` beside it (an `NsLink`'s glyph, an `NsMenu`'s `Content`) — which is a face the markup
   cannot tell from a worded one — and an `ActionItem` built by hand, whose `Name` is a literal
   the caller chose rather than a handler's identifier.
-- **The bubble's text is `data-ns-whisper`**, which `NsButton`, `NsLink` and `NsSegmentedControl`'s options write from `Label`
-  (and the chord where there is one) on every `As`, beside the `aria-label` that stays the bare
-  name. A control handed no `Label` declares neither: a glyph-only face is a bare glyph to the
+- **The bubble's text is `data-ns-whisper`**, which `NsButton`, `NsLink` and
+  `NsSegmentedControl`'s options write from `Label` (and the chord where there is one) on every
+  `As`, beside the `aria-label` that stays the bare name. A control handed no `Label` declares neither: a glyph-only face is a bare glyph to the
   pointer and anonymous to a screen reader, and a boxed face with a word in its label span
   whispers that span's words once they are cut or hidden, which still names it to the pointer
   alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`** until it is

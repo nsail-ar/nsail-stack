@@ -171,7 +171,7 @@ state and none of them survives being drawn inside the control it names:
 
 **The text is declared, the opening is derived.** `data-ns-whisper` carries the bubble's whole
 text — the name, and the key where there is one (`NsButton`, `NsLink`, `NsSubmit`, `NsClose`,
-`NsChip`, `NsTooltip`); the four faces the VENDOR draws and nothing of ours can put an attribute
+`NsChip`, `NsTooltip`, `NsNavMenu`, an `NsSegmentedControl`'s options); the four faces the VENDOR draws and nothing of ours can put an attribute
 on — a menu's icon face, a lookup's end adornment, a text field's camera, a table pager's arrows —
 are read off `aria-label` by their own four selectors. A disabled arrow takes no hit and no Tab,
 so it opens nothing. A boxed face with a label span is a trigger with no word declared, found by

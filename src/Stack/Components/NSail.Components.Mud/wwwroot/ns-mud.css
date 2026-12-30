@@ -3372,8 +3372,10 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* THE SEGMENTED CONTROL (NsSegmentedControl): joined boxes in one frame, each border shared, so
-   neighbours touch and none is drawn twice. The type and the block padding are the filled
-   button's, its border counted in, so the control stands level with a button on the same row.
+   neighbours touch and none is drawn twice. The type is the filled button's, and the height is
+   that button's too: one line of the text and 6px on either side, the border counted in. It is
+   stated and not left to the content, because an option whose word the container took away holds
+   a glyph shorter than the line, and the control would stand lower than the button beside it.
 
    The picked option wears NsAs.Important's wash and the accent as ink, flat, and it is not
    deepened under the pointer: pressing it does nothing. The line under it is the mark that is not
@@ -3391,8 +3393,10 @@ div.mud-input-slot.mud-input-root::placeholder {
     align-items: center;
     justify-content: center;
     gap: 8px;
+    box-sizing: border-box;
     min-width: 0;
-    padding: 5px 15px;
+    block-size: calc(1lh + 12px);
+    padding: 0 15px;
     border: 1px solid var(--mud-palette-lines-inputs);
     background-color: transparent;
     color: var(--mud-palette-text-primary);

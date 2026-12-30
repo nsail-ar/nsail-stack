@@ -114,5 +114,8 @@ public sealed class NsSegmentedControlTests : BunitContext
 
         Assert.Equal(["", "", "Tablero", "Mapa"], options.Select(o => o.TextContent.Trim()));
         Assert.Equal("Lista", options[0].GetAttribute("aria-label"));
+
+        // An empty label would still take the gap beside the glyph and push it off centre.
+        Assert.Empty(options[0].QuerySelectorAll(".ns-button-label"));
     }
 }

@@ -265,14 +265,17 @@ public sealed class NsSegmentedControlBrowserTests(BrowserHost host) : IClassFix
         Assert.Equal(["solid 2px", "none", "none"], lines);
     }
 
-    [Fact]
-    public async Task ItStandsLevelWithAButton()
+    [Theory]
+    [InlineData("/?segmented=icons")]
+    [InlineData("/?segmented=icons&box=500&named=true")]
+    [InlineData("/?segmented=mixed&box=500&named=true")]
+    public async Task ItStandsLevelWithAButton_WithItsWordsAndWithout(string address)
     {
-        await Open("/?segmented=icons");
+        await Open(address);
 
         var button = await _page.GetByRole(AriaRole.Button, new() { Name = "Nuevo" }).BoundingBoxAsync();
 
-        Assert.Equal(button!.Height, (await Boxes())[0].Height, 0.6);
+        Assert.All(await Boxes(), box => Assert.Equal(button!.Height, box.Height, 0.6));
     }
 
     public sealed record Paint
