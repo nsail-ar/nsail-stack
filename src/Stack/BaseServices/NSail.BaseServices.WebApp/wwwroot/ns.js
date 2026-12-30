@@ -1793,7 +1793,8 @@
     }
 
     function buttonLabel(el) {
-        return el.querySelector(":scope > .mud-button-label > .ns-button-label, :scope.ns-segment > .ns-button-label");
+        return el.querySelector(":scope > .mud-button-label > .ns-button-label")
+            || el.querySelector(":scope.ns-segment > .ns-button-label");
     }
 
     function whispers(el) {

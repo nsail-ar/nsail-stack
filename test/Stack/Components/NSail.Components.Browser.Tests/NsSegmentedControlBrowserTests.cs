@@ -193,6 +193,17 @@ public sealed class NsSegmentedControlBrowserTests(BrowserHost host) : IClassFix
     }
 
     [Theory]
+    [InlineData("/?segmented=long&box=320", "Cronograma de todas las etapas del proyecto")]
+    [InlineData("/?segmented=icons&box=500&named=true", "Cronograma")]
+    public async Task AWordCutOrTakenAway_IsSaidByItsBubble(string address, string word)
+    {
+        await Open(address);
+        await Option("Cronograma").HoverAsync();
+
+        await Assertions.Expect(_page.Locator(".ns-whisper-open")).ToHaveTextAsync(word);
+    }
+
+    [Theory]
     [InlineData(ColorScheme.Light)]
     [InlineData(ColorScheme.Dark)]
     public async Task ThePickedOption_WearsTheSoftAccent_AndNeverTheMainActsFill(ColorScheme scheme)
@@ -200,7 +211,7 @@ public sealed class NsSegmentedControlBrowserTests(BrowserHost host) : IClassFix
         await Open("/?segmented=icons");
         await _page.EmulateMediaAsync(new() { ColorScheme = scheme });
 
-        // The schemes' own inks, read through a probe, so the reading waits for the one asked for.
+        // What each variable resolves to is read through a probe.
         const string Reading = """
             () => {
                 const probe = document.createElement('i');
@@ -210,7 +221,6 @@ public sealed class NsSegmentedControlBrowserTests(BrowserHost host) : IClassFix
                 const other = getComputedStyle(document.querySelector('.ns-segment[aria-checked="false"]'));
                 const main = getComputedStyle(document.querySelector('.mud-button-filled-primary'));
                 const read = {
-                    dark: getComputedStyle(document.documentElement).colorScheme,
                     fill: picked.backgroundColor, soft: resolved('var(--ns-accent-soft)'), main: main.backgroundColor,
                     ink: picked.color, accentInk: resolved('var(--ns-accent-ink)'), otherFill: other.backgroundColor,
                     text: other.color, textInk: resolved('var(--mud-palette-text-primary)'),
