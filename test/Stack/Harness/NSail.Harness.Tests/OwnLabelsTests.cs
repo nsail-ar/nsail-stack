@@ -45,7 +45,7 @@ public sealed class OwnLabelsTests : IDisposable
     [Fact]
     public void TheHarnessesOwnLabelsAreItsWholeNamesAndNoPrefix()
     {
-        Assert.Equal(17, Labels.All.Count);
+        Assert.Equal(18, Labels.All.Count);
         Assert.Superset(new HashSet<string>([.. Labels.SeatForbidden, Labels.NoWalk, Labels.NoCarry, Labels.Bug, Labels.Telemetry]), Labels.All.ToHashSet());
         Assert.DoesNotContain(Labels.AreaPrefix, Labels.All);
     }
@@ -63,6 +63,24 @@ public sealed class OwnLabelsTests : IDisposable
         Assert.All(hub.LabelWrites, w => Assert.StartsWith($"POST /repos/{FakeGitHub.Repo}/labels ", w, StringComparison.Ordinal));
         Assert.Contains(hub.LabelWrites, w => w.Contains("\"telemetry\"", StringComparison.Ordinal));
         Assert.Contains(hub.LabelWrites, w => w.Contains("\"screened\"", StringComparison.Ordinal));
+        Assert.Null((await StatusOf(harness.Loop)).LabelsFailing);
+    }
+
+    // The label that sends a walk to the test tenant means nothing on a board whose releases have no rings.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(RingMode.None, false)]
+    [InlineData(RingMode.Own, true)]
+    public async Task TheTestTenantsWalkLabelIsCreatedOnlyWhereReleasesHaveRings(RingMode? mode, bool created)
+    {
+        var hub = new FakeGitHub { Known = Without(Labels.WalkOnTest) };
+        var options = new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }] };
+        options.Products["shop"] = new ProductOptions { Name = "Shop", Ring = mode is { } m ? new RingOptions { Mode = m } : null };
+        using var harness = new FakeGitHub.Harness(hub, options);
+
+        await harness.Start();
+
+        Assert.Equal(created, hub.LabelWrites.Any(w => w.Contains($"\"{Labels.WalkOnTest}\"", StringComparison.Ordinal)));
         Assert.Null((await StatusOf(harness.Loop)).LabelsFailing);
     }
 

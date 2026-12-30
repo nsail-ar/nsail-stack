@@ -11,10 +11,11 @@
 
 @* The timeline's own scroller: a range wider than its surface and rows taller than the room that
    surface has left scroll in here, never the page. Every position below is a grid line counted in
-   days and rows; ns-mud.css decides how wide a day and how tall a row is, and ns.js
-   (openTimeline) how much room is left, measured on the seat around the scroller. *@
+   days and rows; ns-mud.css decides how wide a day of each scale and how tall a row is, and
+   ns.js how much room is left, measured on the seat around the scroller, which day stays in the
+   middle when the scale changes, and the drag that moves the timeline. *@
 <div class="ns-timeline-seat">
-    <div class="ns-timeline" @ref="_scroll">
+    <div class="@BoxClasses()" @ref="_scroll">
         <div class="ns-timeline-grid" style="@GridStyle()">
 
             <div class="ns-timeline-corner"></div>
@@ -26,9 +27,19 @@
                 </div>
             }
 
-            @for (var i = 0; i < _dates.Count; i++)
+            @if (Scale == NsTimelineScale.Days)
             {
-                <div class="ns-timeline-day" style="@Column(i)" title="@_dates[i].ToString("D", Culture)">@_dates[i].Day</div>
+                @for (var i = 0; i < _dates.Count; i++)
+                {
+                    <div class="ns-timeline-day" style="@Column(i)" title="@_dates[i].ToString("D", Culture)">@_dates[i].Day</div>
+                }
+            }
+            else if (Scale == NsTimelineScale.Weeks)
+            {
+                @foreach (var week in _weeks)
+                {
+                    <div class="ns-timeline-week" style="@Columns(week.First, week.Last)" title="@_dates[week.First].ToString("D", Culture)">@_dates[week.First].Day</div>
+                }
             }
 
             @foreach (var row in _rows)
@@ -92,14 +103,16 @@
 @code {
     CultureInfo Culture => RegionCulture.For(Language);
 
-    // Two scale rows (months, then days) stand above the body.
-    const int ScaleRows = 2;
+    // The scale rows above the body: the months, then the days or the weeks. ns-mud.css counts
+    // the same ones in --ns-timeline-scales.
+    int ScaleRows => Scale == NsTimelineScale.Months ? 1 : 2;
 
     // How far a link runs out of its source before it turns, in days.
     const double LinkElbow = 0.3;
 
     List<DateOnly> _dates = [];
-    List<Month> _months = [];
+    List<Span> _months = [];
+    List<Span> _weeks = [];
     List<RowLayout> _rows = [];
     List<LinkLayout> _links = [];
     readonly Dictionary<int, ElementReference> _tracks = [];
@@ -133,6 +146,12 @@
     [Parameter]
     public DateOnly? Now { get; set; }
 
+    /// <summary>What the scale names: every day, every week by its Monday, or the months alone,
+    /// with days narrower from one to the next. Changing it leaves the day at the middle of what
+    /// is seen in the middle. The control that picks it is the caller's.</summary>
+    [Parameter]
+    public NsTimelineScale Scale { get; set; } = NsTimelineScale.Days;
+
     /// <summary>A click on an item, which makes every bar and mark a native button.</summary>
     [Parameter]
     public EventCallback<NsTimelineItem> OnClick { get; set; }
@@ -140,8 +159,8 @@
     /// <summary>A movable item dropped on another day of its row: the item and the day its
     /// first day now falls on. Nothing moves until the caller hands the timeline new dates; a
     /// drop on the item's own first day, or one the browser could not measure, reports
-    /// nothing. The drag takes no tab stop and no key reports a day, so a listener offers its
-    /// own keyboard path to the same move.</summary>
+    /// nothing, and in NsTimelineScale.Months nothing moves. The drag takes no tab stop and no
+    /// key reports a day, so a listener offers its own keyboard path to the same move.</summary>
     [Parameter]
     public EventCallback<NsTimelineMove> OnMove { get; set; }
 
@@ -159,19 +178,8 @@
             _dates.Add(From);
         }
 
-        _months = [];
-
-        for (var i = 0; i < _dates.Count; i++)
-        {
-            if (i == 0 || _dates[i].Month != _dates[i - 1].Month)
-            {
-                _months.Add(new Month(i, i));
-            }
-            else
-            {
-                _months[^1] = _months[^1] with { Last = i };
-            }
-        }
+        _months = Spans(date => date.Day == 1);
+        _weeks = Spans(date => date.DayOfWeek == DayOfWeek.Monday);
 
         _rows = [];
 
@@ -226,6 +234,26 @@
         await JS.InvokeVoidAsync("nsapp.openTimeline", _scroll);
     }
 
+    // The range cut before every day that starts one; what the range cuts starts at its first day.
+    List<Span> Spans(Func<DateOnly, bool> starts)
+    {
+        var spans = new List<Span>();
+
+        for (var i = 0; i < _dates.Count; i++)
+        {
+            if (i == 0 || starts(_dates[i]))
+            {
+                spans.Add(new Span(i, i));
+            }
+            else
+            {
+                spans[^1] = spans[^1] with { Last = i };
+            }
+        }
+
+        return spans;
+    }
+
     RowLayout Lay(NsTimelineItem item, int index)
     {
         var last = item.Mark || item.End < item.Start ? item.Start : item.End;
@@ -267,7 +295,7 @@
 
     bool IsMovable(NsTimelineItem item)
     {
-        return item.Movable && OnMove.HasDelegate;
+        return item.Movable && OnMove.HasDelegate && Scale != NsTimelineScale.Months;
     }
 
     // Written out as "true" only where it holds: draggable is an enumerated attribute, and its
@@ -363,6 +391,14 @@
         return now.DayNumber - _dates[0].DayNumber;
     }
 
+    string BoxClasses()
+    {
+        return new NsClassBuilder("ns-timeline")
+            .Add("ns-timeline-weeks", Scale == NsTimelineScale.Weeks)
+            .Add("ns-timeline-months", Scale == NsTimelineScale.Months)
+            .ToString();
+    }
+
     string GridStyle()
     {
         return string.Create(
@@ -381,12 +417,12 @@
         return string.Create(CultureInfo.InvariantCulture, $"grid-column: {first + 2} / {last + 3}");
     }
 
-    static string Row(int index)
+    string Row(int index)
     {
         return string.Create(CultureInfo.InvariantCulture, $"grid-row: {index + ScaleRows + 1}");
     }
 
-    static string BarStyle(RowLayout row)
+    string BarStyle(RowLayout row)
     {
         var style = $"{Columns(row.First, row.Last)}; {Row(row.Index)}";
 
@@ -408,7 +444,7 @@
             .ToString();
     }
 
-    static string LinksStyle()
+    string LinksStyle()
     {
         return string.Create(CultureInfo.InvariantCulture, $"grid-column: 2 / -1; grid-row: {ScaleRows + 1} / -1");
     }
@@ -425,7 +461,7 @@
             .ToString();
     }
 
-    readonly record struct Month(int First, int Last);
+    readonly record struct Span(int First, int Last);
 
     readonly record struct LinkLayout(string Path, NsTimelineLinkStyle Style);
 

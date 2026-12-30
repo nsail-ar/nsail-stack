@@ -53,7 +53,7 @@ public class StuckStoryTests
     [Fact]
     public void AStoryARoundOutOfThePassWouldTakeWaitsAndIsNotStuck()
     {
-        var plan = WorkerPlanner.Make(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build(), SampleWorkers.Workers, WithGate, w => w.Name != "round");
+        var plan = WorkerPlanner.Make(new Fixture().Story(1, "Review", quiet: Old).Pr(1, 10, CiState.Conflict, gate: CiState.Red).Build(), SampleWorkers.Workers, WithGate, (w, _) => w.Name != "round");
 
         Assert.Empty(plan.Items);
         Assert.Empty(plan.Stuck);

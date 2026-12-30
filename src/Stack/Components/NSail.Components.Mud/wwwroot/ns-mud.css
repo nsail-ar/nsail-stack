@@ -4043,7 +4043,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* NsTimeline: rows of bars over days. The component writes grid lines counted in days and rows
-   and nothing else; how wide a day and how tall a row is lives here. The scroller is the
+   and nothing else; how wide a day of each scale and how tall a row is lives here. The scroller is the
    timeline's own on both axes: a range wider than its surface scrolls sideways inside it, and
    rows taller than the room its surface has left scroll down inside it, so its dates and its
    sideways scrollbar stay with the bars. The height is a ceiling: rows that fit are the box's
@@ -4062,25 +4062,54 @@ div.mud-input-slot.mud-input-root::placeholder {
     --ns-timeline-label: 10rem;
     --ns-timeline-day: 2rem;
     --ns-timeline-row: 2rem;
+    /* A scale row's height, and how many there are. */
     --ns-timeline-scale: 1.5rem;
+    --ns-timeline-scales: 2;
+    --ns-timeline-mark: 0.875rem;
     max-height: calc(100vh - var(--mud-appbar-height));
     max-height: calc(100dvh - var(--mud-appbar-height));
     overflow: auto;
     /* A bar reached by keyboard is scrolled clear of the dates and the names. */
-    scroll-padding-block-start: calc(var(--ns-timeline-scale) * 2);
+    scroll-padding-block-start: calc(var(--ns-timeline-scale) * var(--ns-timeline-scales));
     scroll-padding-inline-start: var(--ns-timeline-label);
     background-color: var(--mud-palette-surface);
     border-radius: var(--mud-default-borderradius);
+}
+
+/* Not under a press: the browser scrolls what it selects clear of the padding too, and selecting
+   a name would run the timeline away. */
+.ns-timeline:active {
+    scroll-padding: 0;
+}
+
+/* A week of one day, cut by the range, still holds its two digits. */
+.ns-timeline-weeks {
+    --ns-timeline-day: 1rem;
+}
+
+/* A February still holds its name. */
+.ns-timeline-months {
+    --ns-timeline-day: 0.25rem;
+    --ns-timeline-scales: 1;
 }
 
 /* Days take at least their width and share whatever the surface has beyond it. */
 .ns-timeline-grid {
     display: grid;
     grid-template-columns: var(--ns-timeline-label) repeat(var(--ns-timeline-days, 1), minmax(var(--ns-timeline-day), 1fr));
-    grid-template-rows: auto auto repeat(var(--ns-timeline-rows, 1), var(--ns-timeline-row));
+    grid-template-rows: repeat(var(--ns-timeline-scales), auto) repeat(var(--ns-timeline-rows, 1), var(--ns-timeline-row));
     width: max-content;
     min-width: 100%;
     position: relative;
+    /* A mark on the last day is wider than the day: it must not bring a scrollbar of its own. */
+    overflow-x: clip;
+}
+
+/* Written out, because under max-content the widest thing on one day, a mark or the name of a
+   month cut to a day, would widen every day to its own size. */
+.ns-timeline-weeks > .ns-timeline-grid,
+.ns-timeline-months > .ns-timeline-grid {
+    width: calc(var(--ns-timeline-label) + var(--ns-timeline-days, 1) * var(--ns-timeline-day));
 }
 
 /* The label column stays put while the days scroll under it. */
@@ -4095,14 +4124,15 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-timeline-corner {
     grid-column: 1;
-    grid-row: 1 / 3;
+    grid-row: 1 / span var(--ns-timeline-scales);
     inset-block-start: 0;
     z-index: 5;
 }
 
 /* The dates stay put while the rows scroll under them, painted so nothing reads through. */
 .ns-timeline-month,
-.ns-timeline-day {
+.ns-timeline-day,
+.ns-timeline-week {
     position: sticky;
     z-index: 4;
     background-color: var(--mud-palette-surface);
@@ -4127,10 +4157,22 @@ div.mud-input-slot.mud-input-root::placeholder {
     padding-inline: 6px;
 }
 
-.ns-timeline-day {
+.ns-timeline-day,
+.ns-timeline-week {
     grid-row: 2;
     inset-block-start: var(--ns-timeline-scale);
     text-align: center;
+    border-block-end: 1px solid var(--mud-palette-table-lines);
+}
+
+/* Named by its first day, so the name stands at its start; its inset gives way in a week of one day. */
+.ns-timeline-week {
+    padding-inline-start: min(6px, 6%);
+    text-align: start;
+}
+
+/* The months alone close the scale. */
+.ns-timeline-months .ns-timeline-month {
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
@@ -4174,11 +4216,17 @@ div.mud-input-slot.mud-input-root::placeholder {
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
-/* A bar fills its days inside a margin of its row; a native button keeps the same box. */
+/* A bar fills its days inside a margin of its row, never narrower than a mark: the margin gives
+   way first, then the bar runs past its days on both sides alike. A native button keeps the same
+   box. */
 .ns-timeline-bar {
+    --ns-timeline-before: clamp(0px, (100% - var(--ns-timeline-mark)) / 2, 2px);
+    --ns-timeline-after: clamp(0px, (100% - var(--ns-timeline-mark)) / 2, 2px);
     align-self: center;
+    justify-self: center;
     block-size: 60%;
-    margin-inline: 2px;
+    inline-size: max(100% - var(--ns-timeline-before) - var(--ns-timeline-after), var(--ns-timeline-mark));
+    margin-inline: var(--ns-timeline-before) var(--ns-timeline-after);
     padding: 0;
     border: 0;
     border-radius: var(--mud-default-borderradius);
@@ -4188,13 +4236,13 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 .ns-timeline-cut-start {
-    margin-inline-start: 0;
+    --ns-timeline-before: 0px;
     border-start-start-radius: 0;
     border-end-start-radius: 0;
 }
 
 .ns-timeline-cut-end {
-    margin-inline-end: 0;
+    --ns-timeline-after: 0px;
     border-start-end-radius: 0;
     border-end-end-radius: 0;
 }
@@ -4203,8 +4251,8 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-timeline-mark {
     align-self: center;
     justify-self: center;
-    inline-size: 0.875rem;
-    block-size: 0.875rem;
+    inline-size: var(--ns-timeline-mark);
+    block-size: var(--ns-timeline-mark);
     padding: 0;
     border: 0;
     transform: rotate(45deg);
@@ -4212,8 +4260,22 @@ div.mud-input-slot.mud-input-root::placeholder {
     z-index: 2;
 }
 
-.ns-timeline-movable {
+/* What a mouse drags: a movable bar along its row, anything else here the timeline itself
+   (ns.js), which wears the closed hand while it moves. */
+.ns-timeline-track,
+.ns-timeline-group,
+.ns-timeline-bar,
+.ns-timeline-mark {
     cursor: grab;
+}
+
+.ns-timeline-group > span {
+    cursor: auto;
+}
+
+.ns-timeline[data-ns-panning],
+.ns-timeline[data-ns-panning] * {
+    cursor: grabbing;
 }
 
 /* Under the bars, and blind to the pointer, so a drop lands on the row beneath. */
@@ -4238,7 +4300,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 /* The today line down the middle of its day, from under the scale to the last row. */
 .ns-timeline-now {
-    grid-row: 3 / -1;
+    grid-row: calc(var(--ns-timeline-scales) + 1) / -1;
     justify-self: center;
     inline-size: 0;
     border-inline-start: 2px solid var(--mud-palette-error);

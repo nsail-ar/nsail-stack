@@ -36,8 +36,14 @@ public sealed record BoardSnapshot(
     // The release issues that published and stand open where stories are walked (SnapshotReader.ReadPublished).
     public IReadOnlySet<int> PublishedReleases { get; init; } = new HashSet<int>();
 
+    // The scope each armed release issue in Ready counts as read (SnapshotReader.ReadAnalyzed, ReleaseIssues.Counted).
+    public IReadOnlyDictionary<int, IReadOnlySet<int>> AnalyzedScopes { get; init; } = new Dictionary<int, IReadOnlySet<int>>();
+
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched).
     public IReadOnlyDictionary<int, ReleaseDispatch> Dispatched { get; init; } = new Dictionary<int, ReleaseDispatch>();
+
+    // Where each open release issue of a product whose releases have rings stands (SnapshotReader.ReadRuns).
+    public IReadOnlyDictionary<int, ReleaseRun> Runs { get; init; } = new Dictionary<int, ReleaseRun>();
 
     // The milestone each open release issue recorded at its cut — with its press, its published word or its walk
     // (SnapshotReader.Recorded).
@@ -48,6 +54,9 @@ public sealed record BoardSnapshot(
 
     // The release issues that say they published and still stand In-Progress (SnapshotReader.Unsettled).
     public IReadOnlySet<int> UnsettledReleases { get; init; } = new HashSet<int>();
+
+    // The release issues walked build by build whose product has no Ring configured here (SnapshotReader.WalkedElsewhere).
+    public IReadOnlySet<int> WalkedElsewhere { get; init; } = new HashSet<int>();
 
     // The published release issues the walk of their tag has stamped (SnapshotReader.ReadStamped).
     public IReadOnlySet<int> StampedReleases { get; init; } = new HashSet<int>();

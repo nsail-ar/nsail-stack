@@ -97,6 +97,115 @@ public class ConfigurationTests
         Valid(new LiveOptions { Tag = "shop/v", TagOnly = true }).Validate();
     }
 
+    // The walker's user and password go to no address but one a ring of the product answers at.
+    [Theory]
+    [InlineData("https://r7.shop.test", true)]
+    [InlineData("https://R7.SHOP.Test/x", true)]
+    [InlineData("https://r7.shop.test:443", true)]
+    [InlineData("https://r7.shop.test:8443", false)]
+    [InlineData("https://r7.shop.test:8443", true, "shop.test:8443")]
+    [InlineData("https://r7.shop.test", false, "shop.test:8443")]
+    [InlineData("https://shop.test", false)]
+    [InlineData("https://evil-shop.test", false)]
+    [InlineData("https://r7.shop.test.", false)]
+    [InlineData("https://r7.shop.test.evil.net", false)]
+    [InlineData("https://r7.shop.test@evil.net", false)]
+    [InlineData("https://u:p@r7.shop.test", false)]
+    [InlineData("https://evil.net/.shop.test", false)]
+    [InlineData("https://evil.net#.shop.test", false)]
+    [InlineData("https://evil.net\\.shop.test", false)]
+    [InlineData("https://evil.net%2F.shop.test", false)]
+    [InlineData("https://evil.net\uFF0F.shop.test", false)]
+    [InlineData("https://evil.net\uFF03.shop.test", false)]
+    [InlineData("https://evil.net\uFF1F.shop.test", false)]
+    [InlineData("https://r7\u3002shop.test", false)]
+    [InlineData("http://r7.shop.test", false)]
+    [InlineData("//r7.shop.test", false)]
+    [InlineData("https://ring.web.test", true, null, "https://ring.web.test")]
+    [InlineData("https://ring.web.test:8443", false, null, "https://ring.web.test")]
+    [InlineData("https://ring.web.test:8443", true, null, "https://ring.web.test:8443")]
+    public void ARingAnswersOnlyUnderItsDomainOrAtItsUrl(string address, bool allowed, string? domain = "shop.test", string? url = null)
+    {
+        Assert.Equal(allowed, new RingOptions { Domain = domain, Url = url }.Allows(address));
+    }
+
+    static HarnessOptions Ringed(RingOptions ring, string? domain = "shop.test")
+    {
+        ring.Domain = domain;
+        var o = Valid(new LiveOptions { Tag = "shop/v", Header = "X-App-Version" });
+        o.Board.ReleaseLabel = "release";
+        o.Products["shop"].Ring = ring;
+        o.Ops.Rings = new RingDoorOptions { Url = "https://rings.ops.test", TokenFile = "/run/rings" };
+        return o;
+    }
+
+    [Fact]
+    public void AProductsRingIsUnsetOwnOrNone()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Products:shop:Name"] = "Shop",
+            ["Products:web:Ring:Mode"] = "Own",
+            ["Products:web:Ring:Url"] = "https://ring.web.test",
+            ["Products:web:Ring:Domain"] = "web.test",
+            ["Products:ops:Ring:Mode"] = "None",
+        };
+        var o = new HarnessOptions();
+        new ConfigurationBuilder().AddInMemoryCollection(settings).Build().Bind(o);
+
+        Assert.Null(o.Products["shop"].Ring);
+        Assert.Equal((RingMode.Own, "https://ring.web.test", "web.test"), (o.Products["web"].Ring!.Mode, o.Products["web"].Ring!.Url, o.Products["web"].Ring!.Domain));
+        Assert.Equal(RingMode.None, o.Products["ops"].Ring!.Mode);
+        Ringed(new RingOptions()).Validate();
+        Ringed(new RingOptions { Url = "https://ring.shop.test" }, domain: null).Validate();
+        var none = Ringed(new RingOptions { Mode = RingMode.None }, domain: null);
+        none.Products["shop"].Tenant = "https://test.shop.test";
+        none.Validate();
+        // A ring a hand keeps is asked of no Ops.
+        var kept = Ringed(new RingOptions { Url = "https://ring.shop.test" });
+        kept.Ops.Rings = new RingDoorOptions();
+        kept.Validate();
+    }
+
+    [Fact]
+    public void ARingNothingCouldUseFailsTheStartNamingItsProduct()
+    {
+        var unlabelled = Ringed(new RingOptions());
+        unlabelled.Board.ReleaseLabel = null;
+        var unasked = Ringed(new RingOptions());
+        unasked.Ops.Rings = new RingDoorOptions();
+        var packed = Ringed(new RingOptions());
+        var silent = Ringed(new RingOptions { Mode = RingMode.None });
+        silent.Products["shop"].Tenant = "https://test.shop.test";
+        silent.Products["shop"].Live = new LiveOptions { Tag = "shop/v", TagOnly = true };
+        packed.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Packages = new PackagesOptions { Pack = "Shop.sln", Feed = "https://feed.example/index.json" } };
+        var dashed = Ringed(new RingOptions());
+        dashed.Workers["release-shop"] = new WorkerOptions { Type = "Release", Product = "Shop", Workflow = "release-shop.yml", TagPrefix = "shop-" };
+
+        foreach (var (o, why) in new[]
+        {
+            (dashed, "its tags start with `shop-`"),
+            (unlabelled, "ReleaseLabel"),
+            (unasked, "neither Harness:Ops:Rings nor Harness:Ops names a Url"),
+            (Ringed(new RingOptions { Mode = RingMode.None, Url = "https://ring.shop.test" }), "Ring.Mode is None"),
+            (Ringed(new RingOptions { Url = "ring.shop.test" }), "no https address"),
+            (Ringed(new RingOptions { Url = "http://ring.shop.test" }), "no https address"),
+            (Ringed(new RingOptions(), domain: null), "nor the Domain"),
+            (Ringed(new RingOptions(), domain: "https://shop.test"), "nor the Domain"),
+            (Ringed(new RingOptions(), domain: "shop.test:none"), "nor the Domain"),
+            (Ringed(new RingOptions(), domain: "sh\u00F6p.test"), "nor the Domain"),
+            (Ringed(new RingOptions { Mode = RingMode.None }), "names no Tenant"),
+            (Ringed(new RingOptions { Needs = new RingNeedsOptions { Repository = "acme/lib", Version = "1.0.0" } }), "Ring.Needs"),
+            (packed, "cuts packages"),
+            (silent, "Live.TagOnly"),
+        })
+        {
+            var said = Assert.Throws<InvalidOperationException>(o.Validate).Message;
+            Assert.Contains("Shop", said);
+            Assert.Contains(why, said);
+        }
+    }
+
     static HarnessOptions Valid(LiveOptions live)
     {
         return new HarnessOptions

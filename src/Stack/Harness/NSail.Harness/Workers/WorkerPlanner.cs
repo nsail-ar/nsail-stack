@@ -37,9 +37,11 @@ public static class WorkerPlanner
     // What a read says of itself when its head was already read clean and only its merge waited.
     public const string Lands = "approved, nothing holds its merge";
 
-    public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, bool>? may = null)
+    // `may`: whether a worker may start a job on this machine now — asked with the item for a release
+    // issue's cut, which of several is planned only where its own job would start.
+    public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, WorkItem?, bool>? may = null)
     {
-        may ??= _ => true;
+        may ??= (_, _) => true;
         var chores = new List<Chore>();
         var notes = new List<string>();
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
@@ -62,7 +64,7 @@ public static class WorkerPlanner
         var released = Released(board, issues, workers, options);
         var pace = new MilestonePace(issues, released, i => SuiteRed(i, options), board.ReadAt, options.Zone);
 
-        foreach (var keeper in workers.Where(w => w.Kind is null && may(w)))
+        foreach (var keeper in workers.Where(w => w.Kind is null && may(w, null)))
         {
             // A story a job works is that job's to move.
             foreach (var i in issues.Where(i => Keeps(keeper, i, board, options) && !Busy(i, flight, options) && !(SuiteRed(i, options) && board.LockHolders.ContainsKey(i.Number)) && !Settling(keeper, i, board, options)
@@ -136,13 +138,19 @@ public static class WorkerPlanner
         notes.AddRange(board.RehearsalNotes);
         notes.AddRange(board.ReleaseNotes);
         notes.AddRange(board.Unread);
-        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds);
+        // A release is one to start where the job its worker would run next is its own — not its product's
+        // red, nor a cut in flight — and that job may start here. What kept it from the plan is said once.
+        var unplanned = new List<string>();
+        var builds = released.Unshipped();
+        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds, (w, issue) =>
+            OnItsOwn(w, board, issues, options, unplanned, new Dictionary<string, Issue> { [w.Options.ReleaseKey!] = issue }, builds).FirstOrDefault(i => i.Kind == WorkKind.Release && i.Story == issue.Number) is { } cut && may(w, cut));
         notes.AddRange(askedNotes);
-        items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
-            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked))
+        items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w, null))
+            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked, builds))
             .Select(item => andon.Count > 0 && ReleaseAndon.Owns(item, andon) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
+        notes.AddRange(unplanned.Except(notes).ToList());
         // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
-        if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
+        if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w, null)) is { } gate)
         {
             items.AddRange(Bumps(gate, board, release, options, notes));
         }
@@ -163,7 +171,7 @@ public static class WorkerPlanner
 
         void Sweep(Func<Issue, bool> which, bool bug, MilestonePace? paced = null)
         {
-            foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w)))
+            foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w, null)))
             {
                 var holding = w.TakesNew && full && !bug;
                 var stories = Ordered(issues.Where(which), w, options, released, paced);
@@ -204,7 +212,7 @@ public static class WorkerPlanner
                     taken.Add(i.Number);
                     if (w.TakesNew) sea.UnionWith(Areas(i));
                     chores.AddRange(ChoresOf(w, "Starting", i));
-                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.ReleaseOf(i) is not null);
+                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.OfARelease(i));
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
                 }
             }
@@ -274,7 +282,7 @@ public static class WorkerPlanner
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
         if (pace is not null && (w.TakesNew || w.Kind == WorkKind.Analyze)) red = red.ThenBy(pace.Rank);
         return w.TakesNew
-            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.ReleaseOf(i) is null ? 0 : double.Epsilon)).ThenBy(i => i.Number).ToList()
+            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.OfARelease(i) ? double.Epsilon : 0)).ThenBy(i => i.Number).ToList()
             : red.ThenBy(i => i.Number).ToList();
     }
 
@@ -400,7 +408,12 @@ public static class WorkerPlanner
             StampedIn = board.StampedMilestones,
             Recorded = board.RecordedMilestones,
             Dispatched = board.Dispatched,
+            Analyzed = board.AnalyzedScopes,
             Unsettled = board.UnsettledReleases,
+            Live = board.LockHolders.Where(h => board.ReadAt - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
+            WalkedElsewhere = board.WalkedElsewhere,
+            Rings = options.Rings,
+            Runs = board.Runs,
             Now = board.ReadAt,
         };
     }
@@ -436,7 +449,7 @@ public static class WorkerPlanner
         return newest;
     }
 
-    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked)
+    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked, IReadOnlyList<(string Product, string Tag)> builds)
     {
         var flight = board.Flight;
         switch (w.Kind)
@@ -448,6 +461,10 @@ public static class WorkerPlanner
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
                     yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{tag} published", wf, Worker: w.Name, ProductName: product, Tag: tag);
+                }
+                foreach (var (built, build) in builds.Where(b => ReleaseIssues.Cuts(w, b.Product) && w.Options.Repository is null && !flight.ShipTags.Contains(b.Tag)))
+                {
+                    yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{build} built", wf, Worker: w.Name, ProductName: built, Tag: build);
                 }
                 if (flight.ReleaseWorkflows.Contains(wf)) break;
                 var fix = board.Releases.FirstOrDefault(r => r.Workflow == wf);

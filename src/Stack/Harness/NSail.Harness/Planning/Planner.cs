@@ -48,6 +48,9 @@ public sealed record PlannerOptions(bool Gate = false)
     // with (ReleaseIssues.PrefixesOf): a milestone titled so names that product's version.
     public IReadOnlyDictionary<string, string> ReleasePrefixes { get; init; } = new Dictionary<string, string>();
 
+    // How each product's releases are walked before their version (ProductOptions.Ring), by its name.
+    public IReadOnlyDictionary<string, RingOptions> Rings { get; init; } = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase);
+
     // What is said on a published release issue when it closes, its version walked (HarnessTexts.ReleaseWalked).
     public string ReleaseWalked { get; init; } = new HarnessTexts().ReleaseWalked;
 

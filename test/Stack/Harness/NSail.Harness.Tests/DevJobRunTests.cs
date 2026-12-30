@@ -74,6 +74,11 @@ public partial class DevJobRunTests : IDisposable
             });
         }
 
+        public virtual Task<IReadOnlyList<MergedPr>> MergedPrs(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<MergedPr>>([.. Merged.Select(pr => new MergedPr(pr, Bodies.GetValueOrDefault(pr.Number, "")))]);
+        }
+
         // When the story's branches moved, as the code host reports it.
         public List<DateTimeOffset> Pushes { get; } = [];
 
@@ -1132,10 +1137,10 @@ public partial class DevJobRunTests : IDisposable
         Assert.Null(await RemoteHead("release/acme/1.3"));
     }
 
-    // A line's branch switches its product to release issues alone: it is made for a fix that has its release issue,
-    // which the pass files for the milestone, and a story taken before that waits with nothing pushed.
+    // An open fix milestone needs no release issue to be built: the first story taken of it opens its line's
+    // branch at the line's newest tag and is built there.
     [Fact]
-    public async Task AStoryOfAFixWhoseReleaseIssueIsNotFiledYetWaitsAndNoBranchIsMade()
+    public async Task TheFirstStoryOfAFixMilestoneWithNoReleaseIssueOpensItsLinesBranch()
     {
         var (board, first) = await UnderARelease("1.3.1", branch: false);
         var seed = Path.Combine(_root, "seed");
@@ -1146,10 +1151,10 @@ public partial class DevJobRunTests : IDisposable
 
         var outcome = await Run(seat, board, new Lines(), configure: Releases);
 
-        Assert.Equal("waits for the release issue of 1.3.1: release/acme/1.3 is made once its milestone has it", outcome.Summary);
-        Assert.Equal(0, seat.Runs);
-        Assert.Null(await RemoteHead("release/acme/1.3"));
-        Assert.DoesNotContain(Labels.Claimed, board.Cards[1].Labels);
+        Assert.Equal("Opened", outcome.Event);
+        Assert.Equal(first, await RemoteHead("release/acme/1.3"));
+        Assert.Equal("release/acme/1.3", Assert.Single(Repo.Onto));
+        Assert.Equal(first, (await Shell.Git(Remote, "rev-parse", $"{seat.Committed.Trim()}^")).Trim());
     }
 
     [Theory]

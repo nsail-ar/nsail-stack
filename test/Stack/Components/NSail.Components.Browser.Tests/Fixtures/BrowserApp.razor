@@ -28,6 +28,7 @@
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
+                            Scale="@(Scale ?? "")" Days="Days"
                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
     </Body>
@@ -46,6 +47,12 @@
 
     [SupplyParameterFromQuery]
     bool Named { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Scale { get; set; }
+
+    [SupplyParameterFromQuery]
+    int? Days { get; set; }
 
     /// <summary>Opens the table's screen, and says what its cells hold.</summary>
     [SupplyParameterFromQuery]

@@ -98,6 +98,79 @@ public sealed class NsTimelineTests : BunitContext
         Assert.Equal("grid-column: 2 / 12", cut.Find(".ns-timeline-month").GetAttribute("style"));
     }
 
+    IRenderedComponent<NsTimeline> Scaled(NsTimelineScale scale, DateOnly from, DateOnly to, params NsTimelineItem[] items)
+    {
+        return Render<NsTimeline>(p => p
+            .Add(x => x.Scale, scale)
+            .Add(x => x.From, from)
+            .Add(x => x.To, to)
+            .Add(x => x.Now, First.AddDays(8))
+            .Add(x => x.Groups, [new NsTimelineGroup(null, items)])
+            .Add(x => x.Links, [new NsTimelineLink("a", "m")])
+            .Add(x => x.OnMove, (NsTimelineMove move) => _moved.Add(move)));
+    }
+
+    /// <summary>From Thursday the 3rd: the week the range cuts is named by its first day drawn, the
+    /// rest by their Mondays.</summary>
+    [Fact]
+    public void InWeeks_TheScaleNamesEachWeekByItsFirstDay_UnderItsMonth()
+    {
+        var cut = Scaled(NsTimelineScale.Weeks, new(2026, 12, 3), new(2027, 1, 5));
+
+        var weeks = cut.FindAll(".ns-timeline-week");
+        Assert.Equal(["3", "7", "14", "21", "28", "4"], weeks.Select(w => w.TextContent));
+        Assert.Equal(
+            ["grid-column: 2 / 6", "grid-column: 6 / 13", "grid-column: 13 / 20", "grid-column: 20 / 27", "grid-column: 27 / 34", "grid-column: 34 / 36"],
+            weeks.Select(w => w.GetAttribute("style")));
+        Assert.Equal(["grid-column: 2 / 31", "grid-column: 31 / 36"], cut.FindAll(".ns-timeline-month").Select(m => m.GetAttribute("style")));
+        Assert.Empty(cut.FindAll(".ns-timeline-day"));
+    }
+
+    [Fact]
+    public void InMonths_TheScaleNamesTheMonthsAlone()
+    {
+        var cut = Scaled(NsTimelineScale.Months, new(2026, 12, 3), new(2027, 1, 5));
+
+        Assert.Equal(2, cut.FindAll(".ns-timeline-month").Count);
+        Assert.Empty(cut.FindAll(".ns-timeline-week"));
+        Assert.Empty(cut.FindAll(".ns-timeline-day"));
+    }
+
+    /// <summary>The same days in the three; the rows start one up where the scale has one row less.</summary>
+    [Theory]
+    [InlineData(NsTimelineScale.Days, 3)]
+    [InlineData(NsTimelineScale.Weeks, 3)]
+    [InlineData(NsTimelineScale.Months, 2)]
+    public void InEveryScale_WhatIsDrawnKeepsItsDays(NsTimelineScale scale, int row)
+    {
+        var cut = Scaled(scale, First, Last, Item("a", 0, 2), Item("m", 5, 5) with { Mark = true });
+
+        Assert.Equal($"grid-column: 2 / 5; grid-row: {row}", cut.Find(".ns-timeline-bar").GetAttribute("style"));
+        Assert.Equal($"grid-column: 7 / 8; grid-row: {row + 1}", cut.Find(".ns-timeline-mark").GetAttribute("style"));
+        Assert.Equal($"grid-column: 2 / -1; grid-row: {row} / -1", cut.Find(".ns-timeline-links").GetAttribute("style"));
+        Assert.Equal("M 3 0.5 H 5.2 V 1.5 H 5.5", cut.Find(".ns-timeline-link").GetAttribute("d"));
+        Assert.Equal("grid-column: 10", cut.Find(".ns-timeline-now").GetAttribute("style"));
+    }
+
+    [Theory]
+    [InlineData(NsTimelineScale.Days, true)]
+    [InlineData(NsTimelineScale.Weeks, true)]
+    [InlineData(NsTimelineScale.Months, false)]
+    public void AMovableItem_DragsInDaysAndWeeks_AndNotInMonths(NsTimelineScale scale, bool drags)
+    {
+        var cut = Scaled(scale, First, Last, Item("a", 2, 4) with { Movable = true });
+
+        var bar = cut.Find(".ns-timeline-bar");
+        Assert.Equal(drags ? "true" : null, bar.GetAttribute("draggable"));
+        Assert.Equal(drags, bar.ClassList.Contains("ns-timeline-movable"));
+
+        if (!drags)
+        {
+            Assert.Throws<MissingEventHandlerException>(() => bar.DragStart());
+            Assert.Throws<MissingEventHandlerException>(() => cut.Find(".ns-timeline-track").Drop());
+        }
+    }
+
     [Fact]
     public void TheScroller_IsTheTimelinesOwn_AndNoPositionIsAPixel()
     {
