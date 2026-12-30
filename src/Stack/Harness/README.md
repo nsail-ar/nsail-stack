@@ -579,8 +579,8 @@ the files it leaves.
     order it is read: the board (each open column's stories and those closed since its last mail, then each
     hold's: `ruling`, `blocked`, `stalled`, `hand`, `unwalkable`) and the release andon of the loop's last plan;
     where `Board:ReleaseLabel` is set, the open milestones as that plan read them — per product, lowest
-    version first, each version with how many of its issues are closed of those and the open stories it
-    still places (a story's own milestone, else its nearest ancestor's), its date and the days to it or
+    version first, each version with how many of its stories landed, of those closed and the open ones it
+    places (a story's own milestone, else its nearest ancestor's; an epic counts by its stories), its date and the days to it or
     past it, how it runs against its time (`50% del tiempo, 5% mergeado: atrasado`: the two shares new work is
     ordered by; ten points apart is behind or ahead), its release issue and stage, where that release stands — on course while its cut waits only
     for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
@@ -590,7 +590,7 @@ the files it leaves.
     own hold and who can lift it, by what its cut waits for beyond its scope, by the plan's other notes about it, or by a story still to land that is itself held
     (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
     hold; a version with no release issue is open and still being filled
-    (`abierta, se sigue llenando`), with how many are done and left, its turn among its product's versions
+    (`abierta, se sigue llenando`), with how many landed and how many are left, its turn among its product's versions
     and what holds its stories, and is never said held: nobody sent it; a version
     already published that places nothing open is left out; an open release issue that is no version's (a
     preview, or one whose milestone reads as none) has one line under its product, and a milestone whose
