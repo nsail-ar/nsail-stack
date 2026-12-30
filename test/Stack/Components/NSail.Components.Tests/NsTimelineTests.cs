@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using System.Text.RegularExpressions;
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -671,7 +672,7 @@ public sealed class NsTimelineTests : BunitContext
             Group("Obra", true, Item("b", 4, 6)) with { Id = "2" },
         ];
         var cut = Folding(groups);
-        var before = cut.Markup;
+        var before = Drawn();
         Assert.Equal(["true", "false"], cut.FindAll(".ns-timeline-group button").Select(b => b.GetAttribute("aria-expanded")));
 
         cut.FindAll(".ns-timeline-group button")[0].Click();
@@ -679,7 +680,13 @@ public sealed class NsTimelineTests : BunitContext
         cut.Find(".ns-timeline-group + .ns-timeline-bar").Click();
 
         Assert.Equal([groups[0], groups[1], groups[1]], _asked);
-        Assert.Equal(before, cut.Markup);
+        Assert.Equal(before, Drawn());
+
+        // Without the handlers' and the references' numbers, which a render gives anew.
+        string Drawn()
+        {
+            return Regex.Replace(cut.Markup, "blazor:[a-zA-Z:]+=\"[^\"]*\"", "");
+        }
     }
 
     [Fact]

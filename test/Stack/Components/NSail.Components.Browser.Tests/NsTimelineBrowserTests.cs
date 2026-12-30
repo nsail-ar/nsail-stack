@@ -968,6 +968,8 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
                 .map(n => ({
                     text: n.textContent.trim(), under: rect(n).top - dates, whole: rect(n).top >= dates - 0.6 && rect(n).bottom <= floor + 0.6,
                     focused: n.contains(document.activeElement), left: box.scrollLeft,
+                    // What is on top at each height of it, near both its ends.
+                    onTop: [2, 24, 45].every(y => [4, rect(n).width - 4].every(x => n.contains(document.elementFromPoint(rect(n).left + x, rect(n).top + y)))),
                 }));
         }
         """;
@@ -979,6 +981,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         public bool Whole { get; init; }
         public bool Focused { get; init; }
         public double Left { get; init; }
+        public bool OnTop { get; init; }
     }
 
     async Task<Pin[]> Pins()
@@ -1026,6 +1029,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
             var pin = Assert.Single(await Pins(), p => p.Under < 1);
             Assert.Equal(group, pin.Text);
             Assert.InRange(pin.Under, -0.6, 0.6);
+            Assert.True(pin.OnTop, $"{group}, {past} past its row, is under what scrolls");
         }
 
         // The next one pushes the first out as it arrives.

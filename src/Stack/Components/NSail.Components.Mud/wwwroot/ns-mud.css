@@ -4147,7 +4147,7 @@ div.mud-input-slot.mud-input-root::placeholder {
    rows in its own viewBox.
 
    What is pinned wins over what scrolls under it: a shaded day's wash 0, links 1, bars,
-   marks and the today line 2, names 3, dates 4, the corner 5. */
+   marks and the today line 2, the items' names 3, the groups' 4, dates 5, the corner 6. */
 .ns-timeline-seat {
     /* As a flex item it gives up width, never the timeline's height. */
     min-inline-size: 0;
@@ -4161,6 +4161,9 @@ div.mud-input-slot.mud-input-root::placeholder {
        rows for its links (HeaderHeight). */
     --ns-timeline-header: calc(1.5 * var(--ns-timeline-row));
     --ns-timeline-indent: 1.625rem;
+    /* The scheme's own ink, thinned: its raised surface may be the very color of the rows. Opaque,
+       for what passes behind a pinned name. */
+    --ns-timeline-ground: color-mix(in srgb, var(--mud-palette-text-primary) 8%, var(--mud-palette-surface));
     /* A scale row's height, and how many there are. */
     --ns-timeline-scale: 1.5rem;
     --ns-timeline-scales: 2;
@@ -4243,7 +4246,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     grid-column: 1;
     grid-row: 1 / span var(--ns-timeline-scales);
     inset-block-start: 0;
-    z-index: 5;
+    z-index: 6;
 }
 
 /* The dates stay put while the rows scroll under them, painted so nothing reads through. */
@@ -4251,7 +4254,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-timeline-day,
 .ns-timeline-week {
     position: sticky;
-    z-index: 4;
+    z-index: 5;
     background-color: var(--mud-palette-surface);
     font-size: 0.75rem;
     line-height: var(--ns-timeline-scale);
@@ -4303,7 +4306,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     font-weight: 600;
     background:
         linear-gradient(var(--mud-palette-table-lines), var(--mud-palette-table-lines)) 0 calc(var(--ns-timeline-header) - 1px) / 100% 1px no-repeat,
-        linear-gradient(var(--mud-palette-background-gray), var(--mud-palette-background-gray)) 0 0 / 100% var(--ns-timeline-header) no-repeat;
+        linear-gradient(var(--ns-timeline-ground), var(--ns-timeline-ground)) 0 0 / 100% var(--ns-timeline-header) no-repeat;
 }
 
 /* The name covers what passes behind it as a task's does: the column's width at least and its own
@@ -4313,7 +4316,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     position: sticky;
     inset-inline-start: 0;
     inset-block-start: var(--ns-timeline-dates);
-    z-index: 3;
+    z-index: 4;
     display: flex;
     align-items: center;
     box-sizing: border-box;
@@ -4321,7 +4324,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     min-inline-size: var(--ns-timeline-label);
     padding-inline: 6px;
     white-space: nowrap;
-    background-color: var(--mud-palette-background-gray);
+    background-color: var(--ns-timeline-ground);
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 

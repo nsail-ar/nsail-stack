@@ -91,6 +91,13 @@ public sealed class NsTimelineStylesheetTests
             behind => Assert.True(Layer(selector) > Layer(behind), behind));
     }
 
+    // Pinned, it stands over its own rows' names, which come after it.
+    [Fact]
+    public void AGroupsName_StacksAboveItsItemsNames()
+    {
+        Assert.True(Layer(".ns-timeline-group > span") > Layer(".ns-timeline-label"));
+    }
+
     [Theory]
     [InlineData(".ns-timeline-links")]
     [InlineData(".ns-timeline-now")]
