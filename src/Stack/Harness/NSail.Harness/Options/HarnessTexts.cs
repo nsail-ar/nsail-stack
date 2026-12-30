@@ -309,6 +309,41 @@ public sealed class HarnessTexts
     public string ReleaseChanged { get; set; } = "This release was analyzed as {read} and asks for {asks} now: nothing is cut, and it goes back to Analyze.";
     public string ReleaseJoined { get; set; } = "{stories} joined this release's scope after its analysis read it: nothing is cut, and it goes back to Analyze.";
     public string ReleaseRefused { get; set; } = "This release is not cut: {why}.\n\n`hand`: no release job takes it until a hand lifts it.";
+    // A release whose product's releases have rings (ProductOptions.Ring): ReleaseBuilt is said for each build it
+    // publishes before its version, `{walked}` empty or, on a preview, PreviewWalked; BuildShipped once the build's
+    // stories are where they are walked. RingAsked, RingUp, RingFailed, RingHeld, RingWaits, RingAnew, RingStays, RingGone and RingTaken are the ring's own, `{reason}`
+    // empty or what Ops said, fenced; TestRing is what `{ring}` reads as where the release is walked on the test tenant.
+    public string ReleaseBuilt { get; set; } = "Built `{tag}` at `{sha}`, for its walk: no version is published yet.{carried}{walked}";
+    // What a release whose builds are walked says once of a fix merged into an earlier line that none of them holds.
+    public string ReleaseWithout { get; set; } = "`{build}` is walked and does not hold the fix #{story} merged into the line {line}, which its builds were cut without.\n\n`hand`: lifted, `{tag}` is published without it. To bring it, give this release's milestone to a story that makes that change: it is built on `{branch}` and goes out in the next build.";
+    // What a release whose milestone was changed after a build says once of that build.
+    public string ReleaseOther { get; set; } = "`{tag}` is a build of what this release asked for before its milestone was changed: no version is published from it, and a ring of its own at it is removed. What the issue asks for now starts with a build of its own.";
+    public string PreviewWalked { get; set; } = "\n\nA preview is walked by whoever asked for it, on its ring, and publishes no version. Closing this issue removes the ring.";
+    public string BuildShipped { get; set; } = "What went in `{tag}` is on the board where it is walked.{kept}";
+    public string BuildKept { get; set; } = " Planned for another version and in this build, so walked with it: {stories}. Each keeps its milestone.";
+    // What a release says when its version is due and its last build carries stories nobody walked.
+    public string BuildHolds { get; set; } = "`{tag}` is not published: `{build}` carries {stories}, open and not walked on this version's build. They are walked with it first.";
+
+    // What a release says of the stories it cannot tell its build carries, a line for each with why.
+    public string BuildUnsure { get; set; } = "No version is published from `{build}` while it cannot be told whether it carries these. It is asked again until it can.\n\n{stories}";
+
+    // What a release says once of the merged PRs its build holds that nothing places on a story, a line for each.
+    public string BuildStrays { get; set; } = "In this build, of no story: `{build}` holds these merged PRs, and no title, branch, description or commit says whose they are. They hold nothing, and nobody walks them unless a person does.\n\n{prs}";
+
+    // What a release says once of a story its build carries and no worker takes from where it stands.
+    public string BuildWaits { get; set; } = "The version waits for #{story}, which `{build}` carries and which stands in {stage}, where no worker takes it. Put it in Released to have it walked, or close it once a person walked it.";
+
+    public string RingAsked { get; set; } = "{ring} is asked for `{tag}`.";
+    public string RingUp { get; set; } = "{ring} runs `{tag}`: {url}";
+    public string RingFailed { get; set; } = "{ring} failed at `{tag}`. It is asked for once more.{reason}";
+    public string RingHeld { get; set; } = "{ring} does not get to `{tag}`: {why}.{reason}\n\n`hand`: taking it off asks for it again.";
+    public string RingWaits { get; set; } = "{ring} does not get to `{tag}` yet: {why}.{reason}\n\nNothing is asked of a hand: it is asked for again by itself, and this is said once until it is up.";
+    public string RingStays { get; set; } = "{ring} is still not removed: Ops tried and it failed.{reason}\n\nIt is asked for again every few hours, and this is said once. Taking the ring down in Ops ends it.";
+    public string RingAnew { get; set; } = "{ring} is removed, to be made anew at `{tag}`.";
+    public string RingGone { get; set; } = "Its ring is removed.";
+    public string RingTaken { get; set; } = "{ring} was taken down in Ops at `{tag}`.\n\n`hand`: taking it off has it made again.";
+    public string ReleaseRing { get; set; } = "Its ring";
+    public string TestRing { get; set; } = "The test environment, where this release is walked,";
     public string ReleaseUnpublished { get; set; } = "This release's cut went green and {what} was not published: {step}.\n\n`hand`: it is not cut again until a hand lifts it.";
 
     // A story the harness filed for a red suite or a red main: the release's work, which no hand rules.

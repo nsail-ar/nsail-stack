@@ -51,11 +51,21 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     // The release issues that published and are still open while their stories are walked.
     public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
 
+    // How the product's releases are walked before their version (ProductOptions.Ring); null where they publish at their cut.
+    public RingOptions? Ring => Options.RingOf(Product);
+
+    // Where the release issues of such products stand, this one among them (ReleaseRun).
+    public IReadOnlyDictionary<int, ReleaseRun> Runs { get; init; } = new Dictionary<int, ReleaseRun>();
+
+    public ReleaseRun Run => Runs.GetValueOrDefault(Issue.Number, ReleaseRun.None);
+
     public ReleaseIssues Tree => new(Stories, Label, ReleaseIssues.Products(Options), new HashSet<int>(), i => IsRed(i.Title))
     {
         Above = Below.Where(b => b.Parent != Issue.Number && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Parent),
         Worn = Below.Select(b => b.Story).Concat(Left).Where(b => b.Milestone is not null && Stories.All(s => s.Number != b.Number)).DistinctBy(b => b.Number).ToDictionary(b => b.Number, b => b.Milestone!),
         Published = Published,
+        Rings = ReleaseIssues.RingsOf(Options),
+        Runs = Runs,
         Prefixes = ReleaseIssues.PrefixesOf(Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
     };
 
@@ -89,6 +99,7 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
             Below = [.. await Descend(ctx.Board, n, members, stories, ct), .. under.Where(b => b.Parent != n)],
             Left = left,
             Published = await PublishedOf(ctx, stories.Where(i => i.Number != n && i.Has(label)), ct),
+            Runs = await ReleaseRun.All(ctx.Board, ctx.Options, ctx.Markers, ctx.Repo.Login, stories, ct),
         };
     }
 

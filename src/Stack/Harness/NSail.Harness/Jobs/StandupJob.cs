@@ -132,7 +132,9 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
     // for beyond its own scope (ReleaseIssues.Waits), an earlier line whose branch is not cut
     // (ReleaseIssues.Ahead), the plan's other notes about it, and the stories still to land that are
     // themselves held — a blocker of its own scope is no hold. With nothing of those it is on course
-    // while its cut waits for stories of its scope, and then ready, or still to arm. A version the product
+    // while its cut waits for stories of its scope, and then ready, or still to arm. One with a build out is
+    // where that build is: waiting for its ring, being walked, or walked and on its way out; there every
+    // story it still has to see walked holds it when it is held. A version the product
     // already published that places nothing open is the stamp of a cut made, and is not said. An open release issue that is no version's
     // — a preview, or one whose milestone reads as none — has its own line under its product. A milestone
     // whose title is no version holds and cuts nothing: its name, its count and its date.
@@ -165,11 +167,15 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 why.Add($"{holder.Stories[0].Note} — {holder.Owner}");
             }
 
+            var walking = read.Walking(release);
+            if (walking is { Held: true } && release.Has(Labels.Hand)) why.Add($"{Build(release)} sin ring");
+            var walks = read.Walks(release);
             var waits = read.Waits(release);
             if (waits.Where(w => !scope.Contains(w)).ToList() is { Count: > 0 } beyond) why.Add($"espera {string.Join(", ", beyond)}");
             var waiting = $" waits for {string.Join(", ", waits)}";
             why.AddRange(plan.Notes.Where(n => (n.StartsWith($"release #{release.Number} ", StringComparison.Ordinal) || n.StartsWith($"#{release.Number}: ", StringComparison.Ordinal))
-                && !(waits.Count > 0 && n.EndsWith(waiting, StringComparison.Ordinal))));
+                && !(waits.Count > 0 && n.EndsWith(waiting, StringComparison.Ordinal))
+                && !(walking is not null && (walks is not null && n.EndsWith(walks, StringComparison.Ordinal) || n.StartsWith($"release #{release.Number} {ReleaseRings.TestTaken}", StringComparison.Ordinal)))));
             return (why, waits);
         }
 
@@ -190,10 +196,24 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
             return $"después de {version}";
         }
 
+        // The release's newest build, by its version alone (`1.3.0-rc.1`).
+        string Build(Issue release)
+        {
+            var tag = read.Walking(release)!.Last!.Tag;
+            return tag[(tag.LastIndexOf("/v", StringComparison.Ordinal) + 2)..];
+        }
+
         // Published, it is being walked, whatever came back from the walk; with its cut running it is on its way out.
         string Course(Issue release, bool waits)
         {
             if (read.Published.Contains(release.Number)) return InTest;
+            if (read.Walking(release) is { } run)
+            {
+                if (read.AllWalked(release)) return $"{Build(release)} probada, {Leaving}";
+                var own = ReleaseIssues.ProductOf(release.Labels, products) is not { } product || !read.Rings.TryGetValue(product, out var ring) || ring.Mode == RingMode.Own;
+                if (run.Ring?.Tag == run.Last!.Tag) return $"probando {Build(release)} en {(own ? "su ring" : "el ambiente de test")}";
+                return run.Left ? $"{Build(release)} probada, falta el próximo build" : $"{Build(release)} espera {(own ? "su ring" : "el ambiente de test")}";
+            }
             if (release.Stage == Stages.InProgress) return Leaving;
             return waits ? OnCourse : release.Stage is Stages.Backlog or Stages.Analyze ? Unarmed : Ready;
         }
@@ -256,9 +276,10 @@ public sealed partial class StandupJob(WorkItem item, JobContext ctx, Func<IRead
                 held.RemoveAll(n => Turn().IsMatch(n));
                 course = After(turn.Groups["version"].Value);
             }
-            else if (building && read.Ahead(m) is { } ahead) course = After(ahead);
+            else if (building && read.Ahead(m) is { } ahead && (release is null || read.Walking(release) is null)) course = After(ahead);
             course = Queued(held, course);
-            var stopped = unlanded.Select(i => Stopped(i, scope)).OfType<string>().ToList();
+            var owed = release is not null && read.Walking(release) is not null ? unlanded.UnionBy(read.Unwalked(release), i => i.Number) : unlanded;
+            var stopped = owed.Select(i => Stopped(i, scope)).OfType<string>().ToList();
             held.AddRange(stopped.Take(StoppedMax));
             if (stopped.Count > StoppedMax) held.Add($"y {stopped.Count - StoppedMax} más");
             versions.Add((named.Product, named.Version, new StandupMilestone(named.Version, closed, closed + missing.Count, m.Due, release is null ? null : Story(release, release.Stage),

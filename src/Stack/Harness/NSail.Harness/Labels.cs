@@ -33,6 +33,10 @@ public static class Labels
     // proof, and no walk is spent on it.
     public const string NoWalk = "no-walk";
 
+    // The analyst's word that a clone of the test environment cannot prove the story (what comes in by a message,
+    // what a schedule runs): it is walked on the product's test tenant, once its release is there.
+    public const string WalkOnTest = "walk-on-test";
+
     // A hand's word that a fix made on a line's branch is not owed to the default branch, with the reason on the
     // story: its merge into the line is its landing, and no carry is opened.
     public const string NoCarry = "no-carry";
@@ -66,7 +70,7 @@ public static class Labels
     }
 
     // Every label the harness acts through, whole names only: what a live start creates where the board
-    // lacks it (HarnessLoop.EnsureLabels). The prefix is no label.
+    // lacks it (HarnessLoop.EnsureLabels), `walk-on-test` only where a product's releases have rings. The prefix is no label.
     public static readonly IReadOnlyList<string> All = [.. typeof(Labels).GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).Where(l => !l.EndsWith(':'))];
 

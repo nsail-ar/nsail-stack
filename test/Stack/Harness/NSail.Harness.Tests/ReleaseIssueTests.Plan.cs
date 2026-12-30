@@ -1026,33 +1026,39 @@ public partial class ReleaseIssueTests
         Assert.Equal([quiet < 30 ? 7 : 9], back.Items.Where(i => i.Kind == WorkKind.Release).Select(i => i.Story!.Value));
     }
 
+    // Whether the reason is one of a release with a build out.
+    static bool Walked(ReleaseWait why)
+    {
+        return why is ReleaseWait.Asker or ReleaseWait.Ship or ReleaseWait.NextBuild or ReleaseWait.Walk or ReleaseWait.Moved or ReleaseWait.Ringless;
+    }
+
     // Each reason the plan gives for not cutting a release, with one variant where the reason has several
     // faces: a red that moved a moment ago, one a job mends, one in a hold and one left alone — none of
-    // which holds the turn —; a press said a moment ago and one past its wait; a story of the scope in a
-    // hand's hold.
+    // which holds the turn —; a press said a moment ago and one past its wait; a story of the scope, or of
+    // a build that is walked, in a hand's hold.
     static IEnumerable<string> Faces(ReleaseWait why)
     {
         return why switch
         {
             ReleaseWait.Red => ["touched", "mended", "held", "left"],
             ReleaseWait.Pressed => ["awaited", "overdue"],
-            ReleaseWait.Scope => ["", "hand"],
+            ReleaseWait.Scope or ReleaseWait.NextBuild or ReleaseWait.Walk => ["", "hand"],
             _ => [""],
         };
     }
 
-    public static TheoryData<ReleaseWait, string, string, bool, bool> Waiting()
+    public static TheoryData<ReleaseWait, string, string, string, bool> Waiting()
     {
-        var rows = new TheoryData<ReleaseWait, string, string, bool, bool>();
+        var rows = new TheoryData<ReleaseWait, string, string, string, bool>();
         foreach (var why in Enum.GetValues<ReleaseWait>())
         {
             foreach (var face in Faces(why))
             {
-                foreach (var stage in new[] { "Ready", "In-Progress" })
+                foreach (var stage in why == ReleaseWait.Moved ? new[] { "Backlog", "QA" } : ["Ready", "In-Progress"])
                 {
                     // Stories that join after the cut began are read by nobody, and only an issue in its cut pressed.
                     if (why == ReleaseWait.Joined && stage != "Ready" || why == ReleaseWait.Pressed && stage == "Ready") continue;
-                    foreach (var other in new[] { false, true })
+                    foreach (var other in new[] { "", "ready", "walked" })
                     {
                         foreach (var lower in new[] { false, true }) rows.Add(why, face, stage, other, lower);
                     }
@@ -1062,14 +1068,20 @@ public partial class ReleaseIssueTests
         return rows;
     }
 
-    // Release #7 (Shop 1.3) with one reason not to cut; `other`: release #9 of another product, ready;
+    // Release #7 (Shop 1.3) with one reason not to cut; `other`: release #9 of another product, ready to
+    // cut, or with a build out and all of it walked (`walked`), both products walked on rings then;
     // `lower`: release #8, a lower version of #7's own product, ready as far as that reason lets it.
-    static (BoardSnapshot Board, IReadOnlyList<Worker> Workers, PlannerOptions Options) Stopped(ReleaseWait why, string face, string stage, bool other, bool lower)
+    static (BoardSnapshot Board, IReadOnlyList<Worker> Workers, PlannerOptions Options) Stopped(ReleaseWait why, string face, string stage, string other, bool lower)
     {
         var now = DateTimeOffset.UtcNow;
         var (workers, options) = (SampleWorkers.Workers, Asking);
         var labels = Release;
         var board = new Fixture().At(now);
+        var runs = new Dictionary<int, ReleaseRun>();
+        void Built(int release, string tag, int story, bool shipped = true)
+        {
+            runs[release] = new() { Builds = [new ReleaseBuild(tag, "abcdef1234567890", now.AddHours(-2)) { Shipped = shipped ? [story] : null }] };
+        }
         switch (why)
         {
             case ReleaseWait.NoProduct:
@@ -1114,36 +1126,64 @@ public partial class ReleaseIssueTests
             case ReleaseWait.Check:
                 board.CheckHolds("release-shop.yml", "red at abcdef12");
                 break;
+            case ReleaseWait.Asker:
+                Built(7, "shop/v1.3.0-preview.7", 3);
+                break;
+            case ReleaseWait.Ship:
+                Built(7, "shop/v1.3.0-rc.1", 3, shipped: false);
+                break;
+            case ReleaseWait.NextBuild:
+                Built(7, "shop/v1.3.0-rc.1", 3);
+                board.Story(6, "Ready", face == "hand" ? "area:shop,hand" : "area:shop").Wears(6, M13);
+                break;
+            case ReleaseWait.Walk:
+                Built(7, "shop/v1.3.0-rc.1", 6);
+                board.Story(6, "QA", face == "hand" ? "area:shop,hand" : "area:shop").Wears(6, M13);
+                break;
+            case ReleaseWait.Moved:
+                Built(7, "shop/v1.3.0-rc.1", 3);
+                break;
+            case ReleaseWait.Ringless:
+                break;
             default:
                 throw new InvalidOperationException($"a reason the plan gives and this table holds no release for: {why}");
         }
         // A product nobody cuts here has no version a milestone names: its releases are previews.
-        var versioned = why is not (ReleaseWait.NoWorker or ReleaseWait.Elsewhere);
-        // The word of a press moves the issue as it is said.
-        var quiet = face == "awaited" ? TimeSpan.FromMinutes(10) : TimeSpan.FromHours(72);
-        board.Story(3, "Merged", "area:shop").Wears(3, M13).Story(7, stage, labels, title: "Shop 1.3", subs: why == ReleaseWait.Red ? 1 : 0, quiet: quiet);
+        var versioned = why is not (ReleaseWait.NoWorker or ReleaseWait.Elsewhere or ReleaseWait.Asker);
+        // The word of a press moves the issue as it is said, and a walk leaves its words there.
+        var quiet = face == "awaited" || Walked(why) ? TimeSpan.FromMinutes(10) : TimeSpan.FromHours(72);
+        board.Story(3, why == ReleaseWait.Walk ? "Closed" : "Merged", "area:shop").Wears(3, M13).Story(7, stage, labels, title: "Shop 1.3", subs: why == ReleaseWait.Red ? 1 : 0, quiet: quiet);
         if (versioned) board.Wears(7, M13);
         if (why == ReleaseWait.Red) board.OpenSubIssues(7, 1);
         // What main is owed, unread, holds every version that opens a line: the other product's is a fix of a line.
         var theirs = why == ReleaseWait.Unread ? "clinic/v1.0.1" : "clinic/v2.0";
-        if (other) board.Story(4, "Merged", "area:clinic").Wears(4, theirs).Story(9, "Ready", "release,area:clinic", title: "Clinic 2.0").Wears(9, theirs);
-        if (other && why == ReleaseWait.Unread) board.Tagged("clinic/v1.0.0").Line("clinic/1.0", "1.0.0");
+        if (other.Length > 0)
+        {
+            board.Story(4, "Merged", "area:clinic").Wears(4, theirs).Story(9, other == "ready" ? "Ready" : "In-Progress", "release,area:clinic", title: "Clinic 2.0", quiet: TimeSpan.FromMinutes(5)).Wears(9, theirs);
+        }
+        if (other == "walked") Built(9, $"{(why == ReleaseWait.Unread ? theirs : "clinic/v2.0.0")}-rc.1", 4);
+        if (other.Length > 0 && why == ReleaseWait.Unread) board.Tagged("clinic/v1.0.0").Line("clinic/1.0", "1.0.0");
         if (lower) board.Story(2, "Merged", "area:shop").Wears(2, "shop/v1.2").Story(8, "Ready", labels, title: "Shop 1.2");
         if (lower && versioned) board.Wears(8, "shop/v1.2");
-        return (board.Build(), workers, options);
+        if (runs.Count > 0)
+        {
+            var rings = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase) { ["clinic"] = new() };
+            if (why != ReleaseWait.Ringless) rings["shop"] = new();
+            options = options with { Rings = rings };
+        }
+        return (board.Build() with { Runs = runs, WalkedElsewhere = new HashSet<int>(why == ReleaseWait.Ringless ? [7] : []) }, workers, options);
     }
 
     // Whatever keeps a release from its cut keeps no other from its own, past the courtesy of the turn. For
-    // every reason the plan can give (ReleaseWait), beside another product's release that is ready and
-    // beside a lower version of its own: something always starts — one of the others the plan reads as
-    // able to cut, or the release's own job where its press ran out — or the turn is held by a live job
-    // on the release or by a move of it on the board inside the lapse, and then the others say they wait
-    // for it. With no other
-    // able to cut nothing starts, and the plan says what the release waits for. A reason added to the
-    // plan with no release here fails the table.
+    // every reason the plan can give (ReleaseWait), beside another product's release that is ready, or whose
+    // build is walked, and beside a lower version of its own: something always starts — one of the others
+    // the plan reads as able to cut, or the release's own job where its press ran out — or the turn is held
+    // by a live job on the release or, with no build out, by a move of it on the board inside the lapse, and
+    // then the others say they wait for it. With no other able to cut nothing starts, and the plan says what
+    // the release waits for. A reason added to the plan with no release here fails the table.
     [Theory]
     [MemberData(nameof(Waiting))]
-    public void WhateverKeepsAReleaseFromItsCutAnotherThatCouldCutStarts(ReleaseWait why, string face, string stage, bool other, bool lower)
+    public void WhateverKeepsAReleaseFromItsCutAnotherThatCouldCutStarts(ReleaseWait why, string face, string stage, string other, bool lower)
     {
         var (board, workers, options) = Stopped(why, face, stage, other, lower);
         var released = WorkerPlanner.Released(board, board.Issues, workers, options);
@@ -1157,14 +1197,14 @@ public partial class ReleaseIssueTests
         var others = Asked(plan).Where(a => a != 7).ToList();
         Assert.NotNull(stop);
         if (!lower) Assert.Equal(why, stop.Value.Why);
-        if (other) Assert.Contains(9, could);
+        if (other.Length > 0) Assert.Contains(9, could);
         Assert.Equal(face == "overdue", Asked(plan).Contains(7));
         Assert.All(others, o => Assert.Contains(o, could));
         if (held) Assert.Empty(others);
         else if (face != "overdue") Assert.Equal(Math.Min(1, could.Count), others.Count);
         if (held) Assert.All(could, c => Assert.Contains(plan.Notes, n => n.StartsWith($"release #{c} ", StringComparison.Ordinal) && n.Contains(" waits its turn behind release #7 (Shop 1.3)", StringComparison.Ordinal)));
         if (face != "overdue") Assert.Contains(stop.Value.Note, plan.Notes);
-        Assert.Equal(cutting && !held && face != "overdue", plan.Notes.Contains(GivesUp));
+        Assert.Equal(cutting && !held && face != "overdue", plan.Notes.Contains(Walked(why) ? "release #7 (Shop 1.3) gives the turn up: no job runs it, and its build is out" : GivesUp));
     }
 
     // From any state of that table, with the clock past the lapse and no job alive, every release able to
@@ -1173,7 +1213,7 @@ public partial class ReleaseIssueTests
     // most a pass can be made to wait for.
     [Theory]
     [MemberData(nameof(Waiting))]
-    public void PastTheLapseWithNoJobAliveEveryReleaseAbleToCutStartsWithinAsManyPassesAsThereAreReleases(ReleaseWait why, string face, string stage, bool other, bool lower)
+    public void PastTheLapseWithNoJobAliveEveryReleaseAbleToCutStartsWithinAsManyPassesAsThereAreReleases(ReleaseWait why, string face, string stage, string other, bool lower)
     {
         var (read, workers, options) = Stopped(why, face, stage, other, lower);
         var lapse = Markers.ClaimLapse + TimeSpan.FromMinutes(1);
@@ -1198,7 +1238,7 @@ public partial class ReleaseIssueTests
             };
         }
 
-        if (other) Assert.Contains(9, able);
+        if (other.Length > 0) Assert.Contains(9, able);
         Assert.All(able, release => Assert.Contains(release, rests));
     }
 }

@@ -13,3 +13,5 @@ public sealed record PrRef(int Number, string Title, string Head, DateTimeOffset
         return Base.Length == 0 || Base == defaultBranch;
     }
 }
+
+public sealed record MergedPr(PrRef Pr, string Body);

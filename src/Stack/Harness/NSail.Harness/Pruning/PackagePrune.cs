@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Jobs;
+
 namespace NSail.Harness.Pruning;
 
 // Which versions of a container package stay and which go. A package with no tagged version is not
-// touched. Of one with tags, the Keep newest tagged versions stay, and every version wearing a pinned tag;
+// touched. Of one with tags, the Keep newest tagged versions stay, the ones that wear a pre-release's tags alone
+// (ReleaseVersion.PreRelease) counted apart — the builds of one release push no version out —, and every version wearing a pinned tag;
 // each kept tagged version keeps the untagged ones created in the window before it (its own instant
 // included), since a multi-arch list points at untagged platform manifests and deleting them breaks its
 // pulls; every untagged version newer than the newest tagged one stays, a push in flight. The rest goes.
@@ -16,7 +19,8 @@ public static class PackagePrune
     {
         var tagged = versions.Where(v => v.Tags.Count > 0).OrderByDescending(v => v.CreatedAt).ThenByDescending(v => v.Id).ToList();
         if (tagged.Count == 0) return new PrunePlan(versions, []);
-        var keptTagged = tagged.Take(keep).Concat(tagged.Where(v => v.Tags.Any(t => pinned.Contains(t, StringComparer.Ordinal)))).ToList();
+        var builds = tagged.ToLookup(v => v.Tags.All(ReleaseVersion.PreRelease));
+        var keptTagged = builds[false].Take(keep).Concat(builds[true].Take(keep)).Concat(tagged.Where(v => v.Tags.Any(t => pinned.Contains(t, StringComparer.Ordinal)))).ToList();
         var newest = tagged[0].CreatedAt;
         var kept = keptTagged.Select(v => v.Id).ToHashSet();
         foreach (var v in versions.Where(v => v.Tags.Count == 0))

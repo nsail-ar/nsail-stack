@@ -193,6 +193,7 @@ public class AnalyzeJobRunTests : IDisposable
             options.Workers["release-shop"].Workflow = "release-shop.yml";
             _repo ??= new Unreleased(Remote);
         }
+        if (_ring is { } ring) options.Products["shop"] = new ProductOptions { Name = "Shop", Labels = ["area:shop"], Ring = new RingOptions { Mode = ring } };
         if (_cloudflareToken is not null)
         {
             var file = Path.Combine(_root, "cloudflare-token");
@@ -267,6 +268,22 @@ public class AnalyzeJobRunTests : IDisposable
         var board = await Analyze(new Analyst(null), "area:framework", "area:shop");
 
         Assert.Contains("area:framework", board.Cards[1].Labels);
+    }
+
+    RingMode? _ring;
+
+    // The analyst sends a walk to the test tenant only where releases are walked elsewhere first.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(RingMode.None, false)]
+    [InlineData(RingMode.Own, true)]
+    public async Task TheAnalystMarksAStoryForTheTestTenantOnlyWhereReleasesHaveRings(RingMode? ring, bool marked)
+    {
+        _ring = ring;
+        var (board, _) = await Run(new Analyst(null, labels: "walk-on-test\narea:shop\n"), "a story", b => b.Cards[2].Labels.Add(Labels.WalkOnTest));
+
+        Assert.Equal(marked, board.Cards[1].Labels.Contains(Labels.WalkOnTest));
+        Assert.Contains("area:shop", board.Cards[1].Labels);
     }
 
     [Fact]
@@ -1806,10 +1823,10 @@ public class AnalyzeJobRunTests : IDisposable
             return Task.FromResult<string?>(null);
         }
 
-        public Task<string?> Unlock(string name, CancellationToken ct = default)
+        public Task<(string? Refused, string? Left)> Unlock(string name, CancellationToken ct = default)
         {
             Asked.Add($"unlock {name}");
-            return Task.FromResult<string?>(name == "release-web" ? null : $"no lock is named `{name}`");
+            return Task.FromResult<(string?, string?)>((name == "release-web" ? null : $"no lock is named `{name}`", null));
         }
 
         public Task<string?> Cut(string product, CancellationToken ct = default)
