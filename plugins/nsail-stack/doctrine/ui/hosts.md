@@ -642,7 +642,8 @@ every day under its month, `Weeks` every week by its first day, a Monday, under 
 Monday is a day the timeline does not draw. The name of a whole month reads whole in the three, and
 a range that fits its surface fills it. Only the width of a day changes: a bar, a mark, a link and
 the today line stand on the same days. **A bar is never narrower than a mark**, centred on its days,
-so one of a single day is still seen and pressed. The control that picks the scale is the screen's.
+so one of a single day is still seen and pressed. The control that picks the scale is the screen's
+(`NsSegmentedControl`, above).
 **A new scale leaves the day in the middle in the middle**, or as near as the ends of the range
 allow, and the rows where they were scrolled (cases).
 
