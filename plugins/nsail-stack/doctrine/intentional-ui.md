@@ -122,26 +122,27 @@ still gets a confirm, never a fire-on-click. **The verb that fires it is the pag
 ordinary actions (cases), and one used once in a record's life may leave the foot for the title
 row's menu (*The two exceptions*, below).
 
-**Important acts sit at the bottom with text; the top toolbar is for utilities.** Acts that move
-money or state — facturar, cobrar, autorizar, anular — render in the footer as full-size TEXT
-buttons beside the hero, secondary emphasis; output utilities — imprimir, exportar, enviar por
-correo, compartir — and pure navigation are top icons. The test: if refusing the act would need
-an explanation, it belongs at the bottom with a word on it; if nobody would miss it until they
-needed a paper, it is a top icon (cases). What may leave the foot is in *The two exceptions*,
-below. **An act that keeps its word never gives up its content width: the footer row GROWS A
-LINE**, the same answer the title row and the toolbar row above it give — a row that cannot wrap
-has only shrink left, and a shrunk worded button cuts its LABEL short in `…` though a line of its
-own would have held it whole. The seated refusal is the one child of that row that gives
-([ui/styling.md](ui/styling.md)), and a footer that grouped its own acts wraps inside the group
-too, so a group that outgrows a full line takes another rather than squeeze. **On a phone a
-footer act carrying an icon collapses to that icon alone, and the hero keeps its text**: a footer
-row has no width for a line of worded buttons at that size, so a container query on
-`.ns-panel-footer` takes the label of every secondary act that has an icon to collapse to —
-outranking the `Breakpoint` the page wrote, which is why a footer button worded on a desktop is a
-bare glyph on a phone and that is not a defect. A secondary act with no icon keeps its word,
-having nothing to collapse to, and so does the hero in both of its colours — the filled accent of
-a document's save and the filled danger of a destructive one ([ui/actions.md](ui/actions.md), the
-label and the enum that owns it).
+**Important acts sit at the bottom with text; the top toolbar is for utilities.** Acts that
+move money or state — facturar, cobrar, autorizar, anular — render in the footer as full-size
+TEXT buttons beside the hero, secondary emphasis; output utilities — imprimir, exportar, enviar
+por correo, compartir — and pure navigation are top icons. The test: if refusing the act would
+need an explanation, it belongs at the bottom with a word on it; if nobody would miss it until
+they needed a paper, it is a top icon (cases); what may leave
+the foot is in *The two exceptions*, below. **An act that keeps its word never gives up its
+content width: the footer row GROWS A LINE**, the same answer the title row and the toolbar row
+above it give — a row that cannot wrap has only shrink left, and a shrunk worded button cuts its
+LABEL short in `…` though a line of its own would have held it whole. The seated refusal is
+the one child of that row that gives ([ui/styling.md](ui/styling.md)), and a footer that grouped
+its own acts wraps inside the group too, so a group that outgrows a full line takes another
+rather than squeeze. **On a phone a footer act carrying an icon
+collapses to that icon alone, and the hero keeps its text**: a footer row has no width for a
+line of worded buttons at that size, so a container query on `.ns-panel-footer` takes the label
+of every secondary act that has an icon to collapse to — outranking the `Breakpoint` the page
+wrote, which is why a footer button worded on a desktop is a bare glyph on a phone and that is
+not a defect. A secondary act with no icon keeps its word, having nothing to collapse to, and so
+does the hero in both of its colours — the filled accent of a document's save and the filled
+danger of a destructive one ([ui/actions.md](ui/actions.md), the label and the enum that owns
+it).
 
 **The two exceptions.** **An act used once in a record's life — finish it, cancel it — may live
 in the title row's menu instead of the foot**, with its word on the row and its confirm: it ends
@@ -535,8 +536,7 @@ host that mints it, never a target a card names ([ui/hosts.md](ui/hosts.md)). Fo
 - **On the main surface the page's own title bar IS the chrome; the shell has no app bar at any
   width.** `NsTitleBar` draws the title, the glyph/spinner slot and the utility actions —
   **wayfinding and utilities on top, acts at the foot**, completing the emphasis ladder (*The two
-  exceptions*, above, name the acts that may ride the title row).
-  **An
+  exceptions*, above, name the acts that may ride the title row). **An
   overlay's chrome is the shell's**, drawn by its host at once, with the X the main surface never
   draws: the page's own bar announces there and draws nothing, so the row stands before the first
   read answers instead of waiting inside the form for it ([ui/surfaces.md](ui/surfaces.md), the
