@@ -36,7 +36,7 @@ public sealed record BoardSnapshot(
     // The release issues that published and stand open where stories are walked (SnapshotReader.ReadPublished).
     public IReadOnlySet<int> PublishedReleases { get; init; } = new HashSet<int>();
 
-    // The scope each armed release issue in Ready was last analyzed with (SnapshotReader.ReadAnalyzed).
+    // The scope each armed release issue in Ready counts as read (SnapshotReader.ReadAnalyzed, ReleaseIssues.Counted).
     public IReadOnlyDictionary<int, IReadOnlySet<int>> AnalyzedScopes { get; init; } = new Dictionary<int, IReadOnlySet<int>>();
 
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched).

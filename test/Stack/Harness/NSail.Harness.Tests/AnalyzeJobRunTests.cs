@@ -2176,6 +2176,50 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Equal([9], Assert.Single(await Regrown()).Joined);
     }
 
+    // A release issue closed with nothing published, or a closed red of an earlier cut, wears the milestone
+    // and left a story open under it that wears none: the milestone of the closed issue places it, for the
+    // analysis as for the pass. The seat is shown it, the analysis records it, and the pass that reads the
+    // board after it finds nothing that joined.
+    [Theory]
+    [InlineData("release")]
+    [InlineData("red")]
+    public async Task AStoryLeftOpenUnderAClosedReleaseIssueOrRedOfTheMilestoneIsScopeForTheAnalysisAsForThePass(string under)
+    {
+        _releaseLabel = "release";
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (board, outcome) = await Run(seat, "Shop, sent again", b =>
+        {
+            AsRelease(b);
+            var closed = b.Add(30, under == "red" ? "Regression red on main (Shop)" : "Shop, sent once and closed", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: under == "red" ? ["p1"] : ["release", "area:shop"]);
+            closed.Milestone = b.Cards[1].Milestone;
+            closed.Children.Add(31);
+            b.Add(31, "left open under it", stage: Stages.Ready);
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("  - app#5 (Ready, not merged)\n- app#31 (Ready, not merged) — left open under a closed issue of this milestone\n\nWhat hangs from it", laid);
+        var read = ReleaseIssues.Analysis(board.Cards[1].Comments, new Markers("review"), board.Actor);
+        Assert.Equal([3, 4, 31], read!.Order());
+        board.Cards[1].Stage = Stages.Ready;
+        var issues = await board.Stories();
+        var options = new HarnessOptions { Repositories = [new RepositoryOptions { Name = "acme/app" }] };
+        options.Board.ReleaseLabel = "release";
+        var reader = new SnapshotReader(board, null!, null!, options);
+        var above = await reader.ReadAbove(issues);
+        var snapshot = new BoardSnapshot(issues, [], Flight.Empty, [], null, null, new Dictionary<(int, string), TimeSpan>(), DateTimeOffset.UtcNow, Fixture.Repo)
+        {
+            Milestones = await board.Milestones(),
+            Above = above,
+            WornAbove = reader.ReadWorn(issues, above),
+            AnalyzedScopes = new Dictionary<int, IReadOnlySet<int>> { [1] = read },
+        };
+        var released = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, new PlannerOptions { ReleaseLabel = "release", Products = ReleaseIssues.Products(SampleWorkers.Options) });
+        Assert.Equal([3, 4, 31], released.InScope(snapshot.Issues.First(i => i.Number == 1)));
+        Assert.Empty(released.Regrown());
+    }
+
     // Another product's story never takes this release's milestone; one of both products does, and so does
     // one of none.
     [Fact]

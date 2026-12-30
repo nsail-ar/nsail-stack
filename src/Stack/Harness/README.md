@@ -1232,13 +1232,19 @@ the files it leaves.
     (`harness:release-analyzed`: the version, or a preview): a cut whose issue asks for something else by
     then — its milestone changed, or taken off — is not made, and the issue goes back to Analyze, said once
     (`HarnessTexts.ReleaseChanged`). It records the scope it read too (`harness:release-scope`: the stories
-    of the milestone as the seat read them, with the ones its own `scope.txt` gave the milestone). While
+    of the milestone as the seat read them, with the ones its own `scope.txt` gave the milestone). The
+    analysis, the job and the pass read that scope one way (`ReleaseIssues.Scope`): a story that wears no
+    milestone is placed by its nearest ancestor's, a closed one's too — so what a closed release issue or a
+    closed red that wears the milestone left open under it is scope for the three, and the seat's list
+    names it (`left open under a closed issue of this milestone`). While
     the issue waits armed in Ready, a story its scope holds and that record lacks joined after the analysis:
     nothing is cut (`release #N (title) waits: #a, #b joined its scope after its analysis ...`), whichever
     job reads the issue, and once this harness has read that same set for `ReleasePairs.Still` — a few
-    stories added in a row cost one analysis — the pass says it once with their numbers
-    (`HarnessTexts.ReleaseJoined`, `harness:release-joined:<stories>`) and puts the issue back in Analyze,
-    under the issue's lock, the board asked again. No reason to analyze again: a story that left the
+    stories added in a row cost one analysis — the pass puts the issue back in Analyze and says it with their numbers
+    (`HarnessTexts.ReleaseJoined`, `harness:release-joined:<stories>`),
+    under the issue's lock, the board asked again. The stories of that word count as read from then on,
+    whatever the analysis that follows records (`ReleaseIssues.Counted`): a release goes back once for a
+    set of stories, and neither waits nor goes back for them again. No reason to analyze again: a story that left the
     milestone, a suite's red, a story that shipped already (Released or QA: the walk's stamp placed it),
     the part a story the analysis read leaves under it, and what the analysis itself added — its own word
     never sends it back. An issue whose last analysis recorded no scope is left as it is, and so is one a

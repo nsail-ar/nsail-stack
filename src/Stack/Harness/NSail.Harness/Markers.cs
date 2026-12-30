@@ -552,6 +552,13 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return $"<!-- harness:release-joined:{string.Join(',', stories.Distinct().Order())} -->";
     }
 
+    static readonly Regex ReleaseJoinedLine = new(@"^<!-- harness:release-joined:([0-9,]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IEnumerable<int> ReleaseJoinedOf(string body)
+    {
+        return ReleaseJoinedLine.Match(body) is { Success: true } m ? m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse) : [];
+    }
+
     // On a release issue, once: its analysis read one thing and the issue asks for another, so it is
     // analyzed again.
     public static string ReleaseChanged(string read, string asks)

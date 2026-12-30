@@ -70,7 +70,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // (SnapshotReader.ReadPublished): each counts as published wherever a closed one did.
     public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
 
-    // The scope each armed release issue in Ready was last analyzed with (SnapshotReader.ReadAnalyzed).
+    // The scope each armed release issue in Ready counts as read (SnapshotReader.ReadAnalyzed, Counted).
     public IReadOnlyDictionary<int, IReadOnlySet<int>> Analyzed { get; init; } = new Dictionary<int, IReadOnlySet<int>>();
 
     // The press each release issue In-Progress waits on (SnapshotReader.ReadDispatched), read at `Now`.
@@ -93,6 +93,15 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     public static IReadOnlySet<int>? Analysis(IReadOnlyList<StoryComment> comments, Markers markers, string login)
     {
         return comments.LastOrDefault(c => markers.Wrote(c, login) && Markers.ReleaseAnalyzedOf(c.Body) is not null) is { } last ? Markers.ReleaseScopeOf(last.Body) : null;
+    }
+
+    // What holds no cut and sends no release back: that scope, with every story the issue was sent back
+    // for (Markers.ReleaseJoined) — that word is said as the issue leaves Ready, so whoever armed it again
+    // had it before them, and no release goes back twice for the same stories, whatever its analysis
+    // records. Null where Analysis is.
+    public static IReadOnlySet<int>? Counted(IReadOnlyList<StoryComment> comments, Markers markers, string login)
+    {
+        return Analysis(comments, markers, login) is { } scope ? scope.Concat(comments.Where(c => markers.Wrote(c, login)).SelectMany(c => Markers.ReleaseJoinedOf(c.Body))).ToHashSet() : null;
     }
 
     // The products a Release worker of the fleet cuts from the default repository, on this machine or

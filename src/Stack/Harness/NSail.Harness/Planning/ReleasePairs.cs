@@ -93,9 +93,11 @@ public static class ReleasePairs
     public static readonly TimeSpan Still = TimeSpan.FromMinutes(10);
 
     // An armed release in Ready whose scope took stories its analysis did not read (ReleaseIssues.Regrown)
-    // goes back to Analyze, said once with their numbers, once this harness has read that same set for
+    // goes back to Analyze, said with their numbers, once this harness has read that same set for
     // Still (`seen`: per release, the set last read and since when). Under the lock named for the issue,
-    // the board asked again: one a person moved meanwhile, or whose cut began, is left where it stands.
+    // the board asked again: one a person moved meanwhile, or whose cut began, is left where it stands,
+    // and so is one already sent back for these stories. It is moved before the word is said: the word
+    // counts its stories as read (ReleaseIssues.Counted), and must not stand on an issue still in Ready.
     public static async Task Return(IBoard board, IStoryLock locks, LockHolder holder, Markers markers, Func<CancellationToken, Task<string>> login, IReadOnlyList<(int Release, IReadOnlyList<int> Joined)> grown,
         HarnessTexts texts, IDictionary<int, (string Joined, DateTimeOffset Since)> seen, DateTimeOffset now, ILogger log, CancellationToken ct)
     {
@@ -117,13 +119,9 @@ public static class ReleasePairs
                 {
                     seen.Remove(release);
                     if (await board.StageOf(release, ct) != Stages.Ready) continue;
-                    var marker = Markers.ReleaseJoined(joined);
-                    var me = await login(ct);
-                    if (!(await board.Comments(release, ct)).Any(c => markers.Says(c, marker, me)))
-                    {
-                        await board.Comment(release, $"{HarnessTexts.Fill(texts.ReleaseJoined, ("stories", set))} {texts.Signature}\n{marker}");
-                    }
+                    if (ReleaseIssues.Counted(await board.Comments(release, ct), markers, await login(ct)) is not { } counted || joined.All(counted.Contains)) continue;
                     await board.SetStage(release, Stages.Analyze, ct);
+                    await board.Comment(release, $"{HarnessTexts.Fill(texts.ReleaseJoined, ("stories", set))} {texts.Signature}\n{Markers.ReleaseJoined(joined)}");
                     log.LogInformation("release #{Release}: {Joined} joined its scope after its analysis — back to {Stage}", release, set, Stages.Analyze);
                 }
                 finally

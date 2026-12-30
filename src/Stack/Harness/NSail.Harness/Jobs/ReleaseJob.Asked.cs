@@ -305,7 +305,7 @@ public sealed partial class ReleaseJob
     string? Joined(ReleaseBrief brief, IReadOnlyList<StoryComment> comments, string login)
     {
         if (brief.Issue.Stage != Stages.Ready) return null;
-        if (brief.Tree.Joined(brief.Issue, ReleaseIssues.Analysis(comments, ctx.Markers, login)) is not { Count: > 0 } joined) return null;
+        if (brief.Tree.Joined(brief.Issue, ReleaseIssues.Counted(comments, ctx.Markers, login)) is not { Count: > 0 } joined) return null;
         return $"release #{brief.Issue.Number} is not cut: {string.Join(", ", joined.Select(j => $"#{j}"))} joined its scope after its analysis — back to {Stages.Analyze} once its scope stands still";
     }
 

@@ -223,7 +223,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             {
                 var said = await board.Comments(i.Number, ct);
                 var login = await repos.Default.Login(ct);
-                known = (i.TouchedAt, ReleaseIssues.Analysis(said, _markers, login));
+                known = (i.TouchedAt, ReleaseIssues.Counted(said, _markers, login));
                 _analyzed[i.Number] = known;
             }
             if (known.Scope is { } scope) analyzed[i.Number] = scope;

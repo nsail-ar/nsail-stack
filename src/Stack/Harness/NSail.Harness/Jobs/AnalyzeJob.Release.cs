@@ -111,8 +111,12 @@ public sealed partial class AnalyzeJob
         }
         else
         {
-            lines.Add(brief.Members.Count == 0 ? "The milestone's issues: none but this one." : "The milestone's issues, the release's scope:");
+            // What a closed release issue or a closed red of the milestone left open under it is placed by
+            // that milestone, and is scope as the pass reads it.
+            var left = brief.Left.Select(l => l.Story).Where(s => s.Open && _scope.Contains(s.Number) && brief.Below.All(b => b.Story.Number != s.Number)).DistinctBy(s => s.Number).ToList();
+            lines.Add(brief.Members.Count == 0 && left.Count == 0 ? "The milestone's issues: none but this one." : "The milestone's issues, the release's scope:");
             foreach (var member in brief.Members) await Hang(member, 0);
+            foreach (var story in left) await Hang(story, 0, " — left open under a closed issue of this milestone");
         }
         lines.Add("");
         lines.Add(brief.Children.Count == 0 ? "What hangs from it: nothing." : "What hangs from it (the reds of its cut; its scope is its milestone's issues):");

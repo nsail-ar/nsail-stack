@@ -1015,6 +1015,80 @@ public partial class ReleaseIssueTests
         Assert.Empty(await Regrown(board, reader));
     }
 
+    // A release goes back to its analysis once for a set of stories, whatever the analysis that follows
+    // records: sent back for #4 and armed again by an analysis whose record lacks it, it is neither held
+    // nor sent back for #4 again — by the pass that reads the board, or by one that still carries the
+    // older reading. A story that joins after that is a new set, and sends it back.
+    [Fact]
+    public async Task AReleaseIsNotSentBackTwiceForTheSameStoriesWhateverItsAnalysisRecords()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]);
+        release.Milestone = plan;
+        board.Add(3, "read by the analysis", stage: Stages.Merged).Milestone = plan;
+        board.Add(4, "added by a person", stage: Stages.Merged).Milestone = plan;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        var reader = Passes(board, "shop/v1.2.0");
+        var locks = new PairLocks();
+        var seen = new Dictionary<int, (string Joined, DateTimeOffset Since)>();
+        var at = DateTimeOffset.UtcNow;
+        var stale = await Regrown(board, reader);
+        await Return(board, locks, stale, seen, at);
+        await Return(board, locks, stale, seen, at + ReleasePairs.Still);
+        var sent = release.Stage;
+        release.Stage = Stages.Ready;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready again.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        release.TouchedAt = DateTimeOffset.UtcNow.AddSeconds(1);
+
+        var again = await Regrown(board, reader);
+        await Return(board, locks, stale, seen, at.AddHours(1));
+        await Return(board, locks, stale, seen, at.AddHours(1) + ReleasePairs.Still);
+        var held = release.Stage;
+        board.Add(5, "added after it came back", stage: Stages.Merged).Milestone = plan;
+        var grown = await Regrown(board, reader);
+        await Return(board, locks, grown, seen, at.AddHours(2));
+        await Return(board, locks, grown, seen, at.AddHours(2) + ReleasePairs.Still);
+
+        Assert.Equal([4], Assert.Single(stale).Joined);
+        Assert.Equal(Stages.Analyze, sent);
+        Assert.Empty(again);
+        Assert.Equal(Stages.Ready, held);
+        Assert.Equal([5], Assert.Single(grown).Joined);
+        Assert.Equal(Stages.Analyze, release.Stage);
+        Assert.Equal([Markers.ReleaseJoined([4]), Markers.ReleaseJoined([5])], release.Comments.Where(c => c.Body.Contains("harness:release-joined", StringComparison.Ordinal)).Select(c => c.Body[c.Body.IndexOf("<!--", StringComparison.Ordinal)..]));
+    }
+
+    // The board refuses the move back to Analyze: nothing is said on the issue, so the stories that joined
+    // are not counted as read by a release that never left Ready, and a later pass sends it back.
+    [Fact]
+    public async Task AReleaseTheBoardDidNotMoveIsNotSaidToHaveGoneBack()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]);
+        release.Milestone = plan;
+        board.Add(3, "read by the analysis", stage: Stages.Merged).Milestone = plan;
+        board.Add(4, "added by a person", stage: Stages.Merged).Milestone = plan;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        var reader = Passes(board, "shop/v1.2.0");
+        var locks = new PairLocks();
+        var seen = new Dictionary<int, (string Joined, DateTimeOffset Since)>();
+        var at = DateTimeOffset.UtcNow;
+
+        await Return(board, locks, await Regrown(board, reader), seen, at);
+        board.NextSetStageThrows = new ProviderException("the board refused the move", 502);
+        await Return(board, locks, await Regrown(board, reader), seen, at + ReleasePairs.Still);
+        var refused = (release.Stage, release.Comments.Count);
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddHours(1));
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddHours(1) + ReleasePairs.Still);
+
+        Assert.Equal((Stages.Ready, 1), refused);
+        Assert.Equal(Stages.Analyze, release.Stage);
+        Assert.Single(release.Comments, c => c.Body.Contains(Markers.ReleaseJoined([4]), StringComparison.Ordinal));
+        Assert.Empty(await locks.Named());
+    }
+
     // The release was moved, or began its cut, while its scope stood still: it is left where it stands.
     // One whose last analysis recorded no scope — an older harness's — is left as it is, whatever an
     // earlier analysis recorded.
