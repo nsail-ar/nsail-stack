@@ -2200,6 +2200,7 @@ public class AnalyzeJobRunTests : IDisposable
 
         Assert.Equal("Ready", outcome.Event);
         Assert.Contains("  - app#5 (Ready, not merged)\n- app#31 (Ready, not merged) — left open under a closed issue of this milestone\n\nWhat hangs from it", laid);
+        Assert.Single(laid.Split('\n'), line => line.Contains("left open under a closed issue of this milestone", StringComparison.Ordinal));
         var read = ReleaseIssues.Analysis(board.Cards[1].Comments, new Markers("review"), board.Actor);
         Assert.Equal([3, 4, 31], read!.Order());
         board.Cards[1].Stage = Stages.Ready;

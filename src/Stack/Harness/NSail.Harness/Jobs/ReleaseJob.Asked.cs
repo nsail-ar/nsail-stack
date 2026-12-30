@@ -463,7 +463,7 @@ public sealed partial class ReleaseJob
         {
             return fix ? $"`{brief.Tag}` is under the newest version of its line, `{newest}`" : $"`{brief.Tag}` is under {brief.Product}'s newest version, `{newest}`";
         }
-        if (brief.Members.Count == 0 && brief.Blockers.Count == 0)
+        if (brief.Scope().Count == 0)
         {
             return $"it names a version ({version}) and no issue wears its milestone nor blocks it: a release of whatever the default branch holds is a preview, an issue with no milestone";
         }

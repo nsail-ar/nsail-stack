@@ -1470,6 +1470,41 @@ public partial class ReleaseIssueTests
         Assert.Equal(head, Pressed(issue));
     }
 
+    // A story left under a closed release issue of the milestone, or under a closed red of it, is in the
+    // release's scope for its job as for its analysis and the pass: the check's green on a commit older
+    // than that story's merge says nothing of the cut, which is pressed where the scope is whole. Such a
+    // story alone is a scope: the release is no preview.
+    [TheoryOn("linux")]
+    [InlineData("release", true)]
+    [InlineData("red", true)]
+    [InlineData("red", false)]
+    public async Task TheCutHoldsTheMergeOfAStoryLeftUnderAClosedIssueOfTheMilestone(string under, bool beside)
+    {
+        using var rig = await Rig();
+        var before = await Lands(rig, 41);
+        var issue = beside ? Issue(rig, M13, scope: 41) : Issue(rig, M13);
+        var head = await Lands(rig, 21);
+        var closed = rig.Board.Add(30, under == "red" ? RedRig.ShopRed : "Shop, sent once and closed", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow, labels: under == "red" ? ["p1"] : ["release", "area:shop"]);
+        closed.Milestone = issue.Milestone;
+        closed.Children.Add(21);
+        rig.Options.Workers["release"].Needs = "Integration";
+        rig.Repo.Marks.Add(new StatusMark(before, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+
+        var brief = await ReleaseBrief.Read(rig.Ctx, 7, default);
+        var waits = await rig.Run(Asked());
+        var pressed = rig.Repo.Dispatched.Count;
+        rig.Repo.Marks.Add(new StatusMark(head, Markers.SuiteContext("integration"), true, DateTimeOffset.UtcNow));
+        var cut = await rig.Run(Asked());
+
+        Assert.Equal(beside ? [21, 41] : [21], brief!.Tree.InScope(brief.Issue));
+        Assert.Equal(beside ? [21, 41] : [21], brief.Scope().Order());
+        Assert.True(waits.Idle);
+        Assert.Equal($"Integration's suite has no verdict on a commit that holds release #7's scope: asked for at {head[..8]} — shop's cut waits for its green", waits.Summary);
+        Assert.Equal(0, pressed);
+        Assert.False(cut.Failed, cut.Summary);
+        Assert.Equal(head, Pressed(issue));
+    }
+
     // A `feat` since shop/v1.0.0 would number the day's cut 1.1.0: the version an open milestone asks for is
     // that milestone's — its release issue filed or not yet — so the cut takes the newest tag's next patch,
     // and none when that is the asked one. The open stamp of a cut already made asks for nothing.

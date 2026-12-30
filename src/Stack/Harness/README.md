@@ -1235,8 +1235,10 @@ the files it leaves.
     of the milestone as the seat read them, with the ones its own `scope.txt` gave the milestone). The
     analysis, the job and the pass read that scope one way (`ReleaseIssues.Scope`): a story that wears no
     milestone is placed by its nearest ancestor's, a closed one's too — so what a closed release issue or a
-    closed red that wears the milestone left open under it is scope for the three, and the seat's list
-    names it (`left open under a closed issue of this milestone`). While
+    closed red that wears the milestone left under it is scope for the three, the seat's list names it
+    (`left open under a closed issue of this milestone`), and the cut holds its merge as any story's of
+    the scope: the check a cut needs counts only on a commit that holds it, and a fix is cut only at a tip
+    of its line that does (`ReleaseBrief.Scope`). While
     the issue waits armed in Ready, a story its scope holds and that record lacks joined after the analysis:
     nothing is cut (`release #N (title) waits: #a, #b joined its scope after its analysis ...`), whichever
     job reads the issue, and once this harness has read that same set for `ReleasePairs.Still` — a few

@@ -554,8 +554,10 @@ public partial class ReleaseIssueTests
 
     // A story of the fix that ended with no PR is not skipped: its work is the commit its analysis named, which the
     // line's tip must hold; with none named, or one the branch lacks, the fix is not cut and the story is named.
+    // So is one that wears no milestone and was left under a closed red of the release's.
     [TheoryOn("linux")]
     [InlineData("none", "#41 (no PR of it merged, and its analysis named no commit)")]
+    [InlineData("left", "#41 (no PR of it merged, and its analysis named no commit)")]
     [InlineData("main", "#41 (no PR of it merged, and the branch lacks the commit its analysis named)")]
     [InlineData("line", null)]
     public async Task AStoryOfAFixThatEndedWithNoPrIsHeldByTheLineOrTheFixIsNotCut(string named, string? astray)
@@ -564,8 +566,14 @@ public partial class ReleaseIssueTests
         await OnALine(rig);
         var tip = await FixedOnTheLine(rig, 42);
         var done = rig.Board.Add(41, "done with no PR", stage: Stages.Closed, labels: ["area:shop"], closedAt: DateTimeOffset.UtcNow);
-        if (named != "none") done.Comments.Add(new(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([named == "line" ? tip : (await rig.Head("main"))!])}", rig.Board.Actor));
-        var issue = Issue(rig, "shop/v1.0.1", scope: [41, 42]);
+        if (named is "main" or "line") done.Comments.Add(new(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([named == "line" ? tip : (await rig.Head("main"))!])}", rig.Board.Actor));
+        var issue = Issue(rig, "shop/v1.0.1", scope: named == "left" ? [42] : [41, 42]);
+        if (named == "left")
+        {
+            var red = rig.Board.Add(30, RedRig.ShopRed, stage: Stages.Closed, labels: ["p1"], closedAt: DateTimeOffset.UtcNow);
+            red.Milestone = issue.Milestone;
+            red.Children.Add(41);
+        }
 
         var outcome = await rig.Run(Asked());
 

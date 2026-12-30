@@ -28,13 +28,14 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
 
     // Each of those and everything that hangs from it, however deep, open or closed, with what it hangs
     // from: the release, for the ones that wear its milestone, and one of them that hangs from another is
-    // there under both (Descend).
+    // there under both (Descend). With them, under the issue it hangs from, what the closed release issues
+    // and the closed reds that wear the milestone left under them (Left): their milestone places it as any
+    // closed issue's does — the reading the pass makes of the board (ReleaseIssues.Scope) —, so the
+    // analysis, the cut and what the cut must hold read one scope.
     public IReadOnlyList<(FamilyStory Story, int Parent)> Below { get; init; } = [];
 
-    // What the closed release issues and the closed reds that wear the milestone leave under them, laid as
-    // Below is: they are no scope themselves, and their milestone places the open stories left under them
-    // as any closed issue's does — the same reading the pass makes of the board (ReleaseIssues.Scope).
-    public IReadOnlyList<(FamilyStory Story, int Parent)> Left { get; init; } = [];
+    // The closed release issues and the closed reds that wear the milestone: no scope themselves.
+    public IReadOnlyList<FamilyStory> Left { get; init; } = [];
 
     public string Prefix => Worker.TagPrefixOf(Product.ToLowerInvariant());
 
@@ -52,8 +53,8 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
 
     public ReleaseIssues Tree => new(Stories, Label, ReleaseIssues.Products(Options), new HashSet<int>(), i => IsRed(i.Title))
     {
-        Above = Below.Concat(Left).Where(b => b.Parent != Issue.Number && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Parent),
-        Worn = Below.Concat(Left).Where(b => b.Story.Milestone is not null && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Story.Milestone!),
+        Above = Below.Where(b => b.Parent != Issue.Number && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Parent),
+        Worn = Below.Select(b => b.Story).Concat(Left).Where(b => b.Milestone is not null && Stories.All(s => s.Number != b.Number)).DistinctBy(b => b.Number).ToDictionary(b => b.Number, b => b.Milestone!),
         Published = Published,
         Prefixes = ReleaseIssues.PrefixesOf(Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
     };
@@ -80,12 +81,13 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         var wearers = worn is null ? [] : await ctx.Board.Wearing(worn.Value, null, ct);
         IReadOnlyList<FamilyStory> members = [.. wearers.Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !asking.Contains(m.Number))];
         IReadOnlyList<FamilyStory> left = [.. wearers.Where(m => m.Number != n && !m.Open && (ReleaseJob.IsSuiteRed(ctx.Options, m.Title) || asking.Contains(m.Number)))];
+        var under = left.Count == 0 ? [] : await Descend(ctx.Board, n, left, stories, ct);
         return new ReleaseBrief(issue, product, worker, stories, children, await ctx.Board.BlockedBy(n, ct), label, ctx.Options)
         {
             Worn = worn,
             Members = members,
-            Below = await Descend(ctx.Board, n, members, stories, ct),
-            Left = left.Count == 0 ? [] : await Descend(ctx.Board, n, left, stories, ct),
+            Below = [.. await Descend(ctx.Board, n, members, stories, ct), .. under.Where(b => b.Parent != n)],
+            Left = left,
             Published = await PublishedOf(ctx, stories.Where(i => i.Number != n && i.Has(label)), ct),
         };
     }
@@ -136,7 +138,7 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     }
 
     // Every story the release names: what wears its milestone, open or closed, with what hangs from each,
-    // however deep, and what blocks it.
+    // however deep, what a closed release issue or red of the milestone left under it, and what blocks it.
     public IReadOnlySet<int> Scope()
     {
         var scope = Below.Select(b => b.Story.Number).Concat(Blockers).ToHashSet();
