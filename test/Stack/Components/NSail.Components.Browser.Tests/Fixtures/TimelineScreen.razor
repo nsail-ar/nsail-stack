@@ -30,6 +30,14 @@
                     <button type="button" @onclick="() => _from = _from.AddMonths(-1)">Earlier</button>
                     <button type="button" @onclick="() => _rows++">Row</button>
                     <output>@_moved</output>
+                    @if (Scale != "")
+                    {
+                        @foreach (var scale in Enum.GetValues<NsTimelineScale>())
+                        {
+                            <button type="button" @onclick="() => _scale = scale">@scale</button>
+                        }
+                        <data>@_clicked</data>
+                    }
                 </Header>
                 <Content>
                     @if (Host == "tab")
@@ -62,6 +70,8 @@
     bool _line;
     int _rows;
     string? _moved;
+    string _clicked = "";
+    NsTimelineScale _scale;
 
     [Parameter]
     public string Host { get; set; } = "";
@@ -76,6 +86,15 @@
     /// a solid and a dashed link both cross.</summary>
     [Parameter]
     public bool Named { get; set; }
+
+    /// <summary>The scale it opens in, over rows of every kind that report their clicks, with the
+    /// scales to change to in the header.</summary>
+    [Parameter]
+    public string Scale { get; set; } = "";
+
+    /// <summary>With a scale, the days from the first through the last.</summary>
+    [Parameter]
+    public int? Days { get; set; }
 
     // Plain boxes stand between the timeline and its surface, as on the products' screens.
     RenderFragment Surface => @<text>
@@ -93,8 +112,13 @@
         </section>
     </text>;
 
-    RenderFragment Timeline => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)"
-                                            Groups="@(Named ? NamedGroups() : Groups())" Links="@(Named ? _namedLinks : _links)" OnMove="Move" />;
+    RenderFragment Timeline => Scale == "" ? Plain : Scaled;
+
+    RenderFragment Scaled => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)" Scale="_scale"
+                                          Groups="ScaledGroups()" Links="_links" OnMove="Move" OnClick="@(item => _clicked += item.Label + ";")" />;
+
+    RenderFragment Plain => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)"
+                                         Groups="@(Named ? NamedGroups() : Groups())" Links="@(Named ? _namedLinks : _links)" OnMove="Move" />;
 
     readonly NsTimelineLink[] _links = [new("0", "1")];
     readonly NsTimelineLink[] _namedLinks = [new("0", "1"), new("2", "3", NsTimelineLinkStyle.Dashed)];
@@ -107,6 +131,13 @@
         if (Named)
         {
             _to = new DateOnly(2027, 4, 30);
+        }
+
+        // Days enough to scroll in the narrowest scale.
+        if (Scale != "")
+        {
+            _scale = Enum.Parse<NsTimelineScale>(Scale);
+            _to = _from.AddDays((Days ?? 850) - 1);
         }
     }
 
@@ -125,6 +156,25 @@
                 {
                     Movable = i == 0,
                 }),
+            ]),
+        ];
+    }
+
+    // The movable bar and the fixed one it is joined to, a bar and a mark of one day, and rows of
+    // fixed bars to scroll through.
+    NsTimelineGroup[] ScaledGroups()
+    {
+        var day = new DateOnly(2026, 12, 29);
+
+        return
+        [
+            new NsTimelineGroup("Walls",
+            [
+                new NsTimelineItem("0", "Movable", _first, _first.AddDays(1)) { Movable = true },
+                new NsTimelineItem("1", "Fixed", _first.AddDays(4), _first.AddDays(12)),
+                new NsTimelineItem("day", "Day", day, day),
+                new NsTimelineItem("mark", "Mark", day, day) { Mark = true },
+                .. Enumerable.Range(4, _rows).Select(i => new NsTimelineItem($"{i}", $"Task {i}", day, day.AddDays(3))),
             ]),
         ];
     }

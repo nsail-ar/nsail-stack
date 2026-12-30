@@ -38,6 +38,7 @@ public sealed class NsTimelineStylesheetTests
     [Theory]
     [InlineData(".ns-timeline-month", "0")]
     [InlineData(".ns-timeline-day", "var(--ns-timeline-scale)")]
+    [InlineData(".ns-timeline-week", "var(--ns-timeline-scale)")]
     [InlineData(".ns-timeline-corner", "0")]
     public void TheScale_IsPinnedAtTheTop_AndPainted(string selector, string top)
     {
@@ -46,10 +47,11 @@ public sealed class NsTimelineStylesheetTests
         Assert.Equal("var(--mud-palette-surface)", Value(selector, "background-color"));
     }
 
-    // The day row is pinned a month row down, so the two agree only while one value sizes both.
+    // The second row is pinned a month row down, so the two agree only while one value sizes both.
     [Fact]
-    public void TheDayRow_IsPinnedOneScaleRowDown()
+    public void TheSecondRow_IsPinnedOneScaleRowDown()
     {
+        Assert.Equal("var(--ns-timeline-scale)", Value(".ns-timeline-week", "line-height"));
         Assert.Equal("var(--ns-timeline-scale)", Value(".ns-timeline-month", "line-height"));
         Assert.Equal("var(--ns-timeline-scale)", Value(".ns-timeline-day", "line-height"));
     }
@@ -60,6 +62,7 @@ public sealed class NsTimelineStylesheetTests
         Assert.Equal("0", Value(".ns-timeline-corner", "inset-inline-start"));
         Assert.True(Layer(".ns-timeline-corner") > Layer(".ns-timeline-month"));
         Assert.True(Layer(".ns-timeline-corner") > Layer(".ns-timeline-day"));
+        Assert.True(Layer(".ns-timeline-corner") > Layer(".ns-timeline-week"));
     }
 
     [Theory]
@@ -74,6 +77,7 @@ public sealed class NsTimelineStylesheetTests
     {
         Assert.True(Layer(".ns-timeline-month") > Layer(selector));
         Assert.True(Layer(".ns-timeline-day") > Layer(selector));
+        Assert.True(Layer(".ns-timeline-week") > Layer(selector));
     }
 
     [Theory]

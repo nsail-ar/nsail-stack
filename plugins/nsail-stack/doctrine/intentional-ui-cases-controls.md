@@ -84,6 +84,11 @@ The footer rule in its crispest form: facturar is important — big, at the bott
 but not `Main`. On a document's page the *next* transition IS the dominant next action, so
 making it the hero applies the emphasis rule rather than bending it.
 
+Finalizar and Cancelar on a project are the opposite case: pressed once, at the end of months of
+visits, they took a place beside the next step on every one of them. So an act that ends a record
+may stand in the title row's menu. Anular a sale ends it too and stays at the foot, because it moves
+money.
+
 ## A field nobody will type is not a field
 
 The case was the cotización: the exchange rate reads from Banco Nación through a service, never

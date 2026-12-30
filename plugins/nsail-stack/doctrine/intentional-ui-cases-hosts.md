@@ -57,6 +57,11 @@ resizing a box no deeper than the one watched raises the browser's loop error.
 It opens from `ns.js` for the same reason: a hidden tab stays mounted under `display: none`, where
 every width is zero, and only the browser knows when that ends.
 
+The day a new scale keeps in the middle is read before the change, whenever the scroll or a size
+moves: a narrower grid pulls the scroll back as soon as it is laid out, and by the time C# hears of
+its own render that day is gone. `ns.js` hears the box's class change instead and answers before the
+new scale is painted.
+
 ## `NsDashboard`
 
 The host marks each card's slot and hides the item whose slot stayed empty — no card opts in,
