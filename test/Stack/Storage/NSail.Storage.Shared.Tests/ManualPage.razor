@@ -1,0 +1,17 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@page "/guide"
+@page "/guide/{Chapter}"
+@namespace NSail.Storage.Tests
+
+@using Microsoft.AspNetCore.Components
+
+@* The guide screen a product registers with AddGuidePage. *@
+<div class="manual"></div>
+
+@code {
+
+    [Parameter]
+    public string? Chapter { get; set; }
+}

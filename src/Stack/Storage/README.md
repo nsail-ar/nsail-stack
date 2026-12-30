@@ -120,7 +120,7 @@ timeout) and carries no remote text.
 | `AddS3Storage()` | The `s3` provider and its `HttpClient`, with no wall-clock timeout; the caller's `CancellationToken` is the deadline. |
 | `AddGitStorage()` | The `git` provider. |
 | `StorageOptions.OnDisk(directory)` | The `file` provider at `directory` when the install named no provider; a named one is kept. |
-| `AddStorageComponents()` | The settings screen (Settings, Integrations), its strings and its guide chapter. |
+| `AddStorageComponents()` | The settings screen (Settings, Integrations), its strings and its guide chapter, which the list and a store's form each open at their own section where the app registered a guide page. |
 | `StorageManager.IsConfigured()` | Whether a put would be refused for want of a target, before anything is read to put. |
 | `StorageManager.Link(key)` | The address the object can be read at — the S3 provider's path-style URL, the git provider's template, none for a directory — computed, whether or not the object is there. |
 

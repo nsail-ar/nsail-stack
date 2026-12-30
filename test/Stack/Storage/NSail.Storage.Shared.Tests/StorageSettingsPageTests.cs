@@ -20,7 +20,8 @@ namespace NSail.Storage.Tests;
 // The screen lists one row per declared store name, in the order the server answers, the
 // default under its own words, a kit's name under the words its kit supplies or as declared, and
 // each provider in the install's language; a store's form opens in the aside, and its save
-// reaches the list underneath through the real Mediator.
+// reaches the list underneath through the real Mediator. Each header's help opens the
+// manual at the section that explains its screen.
 public sealed class StorageSettingsPageTests : BunitContext, IAsyncLifetime
 {
     readonly StoresServer _server = new();
@@ -217,6 +218,94 @@ public sealed class StorageSettingsPageTests : BunitContext, IAsyncLifetime
         Assert.Equal("ns-grid-item-grow", Item(app, "Container"));
         Assert.Equal("ns-grid-item-grow", Item(app, "Service address"));
         Assert.Equal("ns-grid-item", Item(app, shortField));
+    }
+
+    [Fact]
+    public void TheListsHelpOpensTheSectionThatExplainsIt()
+    {
+        WithGuide();
+
+        var app = RenderApp();
+
+        app.WaitForAssertion(() => Assert.Equal("/settings/storage?aside=guide%2Fstorage#los-almacenes", Assert.Single(Doors(app)).GetAttribute("href")));
+    }
+
+    // The manual opens one surface further out than the form, so the aside keeps the form and
+    // what was typed in it.
+    [Fact]
+    public async Task AFormsHelpOpensItsSectionOverWhatWasTyped()
+    {
+        WithGuide();
+
+        var app = RenderApp();
+
+        app.WaitForAssertion(() => Assert.Equal(3, app.FindAll("tbody tr").Count));
+
+        Navigation.NavigateTo("/settings/storage?aside=settings%2Fstorage%2Freports");
+        app.WaitForAssertion(() => Assert.Equal("reports", Field(app, "Container").GetAttribute("value")));
+
+        await app.InvokeAsync(() => Field(app, "Container").Input("reports-archive"));
+
+        var href = Assert.Single(Doors(app.FindComponent<StorageStorePage>())).GetAttribute("href")!;
+
+        Assert.Equal("/settings/storage?aside=settings%2Fstorage%2Freports&modal=guide%2Fstorage#configurar", href);
+
+        await app.InvokeAsync(() => Navigation.NavigateTo(href));
+        app.WaitForAssertion(() => Assert.Equal("reports-archive", Field(app, "Container").GetAttribute("value")));
+
+        await app.InvokeAsync(() => Navigation.NavigateTo("/settings/storage?aside=settings%2Fstorage%2Freports"));
+        app.WaitForAssertion(() => Assert.Equal("reports-archive", Field(app, "Container").GetAttribute("value")));
+    }
+
+    // Read off the doors the screens draw, so a renamed or removed section is caught here and
+    // not by a reader the manual leaves at its top.
+    [Fact]
+    public void EveryTopicTheScreensNameIsASectionOfTheChapter()
+    {
+        WithGuide();
+
+        var app = RenderApp();
+
+        app.WaitForAssertion(() => Assert.Equal(3, app.FindAll("tbody tr").Count));
+
+        Navigation.NavigateTo("/settings/storage?aside=settings%2Fstorage%2Freports");
+        app.WaitForAssertion(() => Assert.Equal(2, app.FindComponents<NsGuideLink>().Count));
+
+        foreach (var topic in app.FindComponents<NsGuideLink>().Select(door => door.Instance.Topic))
+        {
+            var (chapter, section) = GuideRoute.Split(topic);
+            var file = Path.Combine(RepoRoot(), "src", "Stack", "Storage", "NSail.Storage.Shared", "wwwroot", "guide", GuideItem.DefaultCulture, $"{chapter}.md");
+
+            Assert.True(File.Exists(file), $"'{topic}' names a chapter that is not at {file}.");
+            Assert.True(
+                NSail.Text.Markdown.Headings(File.ReadAllText(file)).Any(heading => heading.Slug == section),
+                $"'{topic}' names a section {chapter}.md does not have.");
+        }
+    }
+
+    void WithGuide()
+    {
+        Services.AddGuide<Guide>();
+        Services.AddGuidePage<ManualPage>();
+        Services.AddSingleton(new RouteTable(typeof(StorageSettingsPage).Assembly, [typeof(ManualPage).Assembly]));
+    }
+
+    static IReadOnlyList<AngleSharp.Dom.IElement> Doors<TComponent>(IRenderedComponent<TComponent> cut)
+        where TComponent : IComponent
+    {
+        return [.. cut.FindAll("a.ns-guide-link")];
+    }
+
+    static string RepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "NSail.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("NSail.sln is not above the test's directory.");
     }
 
     static string Item(IRenderedComponent<NsRouter> app, string label)
