@@ -208,9 +208,16 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                 ? $"its milestone {Quoted(worn.Title)} is {other.Product}'s, and the issue wears {product}'s label"
                 : $"its milestone {Quoted(worn.Title)} reads as no version of {product} ({Grammar(Prefixes.GetValueOrDefault(product) ?? $"{product.ToLowerInvariant()}/")})";
         }
+        // The one parked in Backlog is the likely spare: the refusal names it as the one to close.
         return Wearing[worn.Number].Where(i => i.Number != release.Number && IsRelease(i)).MinBy(i => i.Number) is { } twin
-            ? $"#{twin.Number} is a release of the milestone {Quoted(worn.Title)} too, and a milestone has one release issue"
+            ? $"#{twin.Number} is a release of the milestone {Quoted(worn.Title)} too, and a milestone has one release issue{Spare(release, twin)}"
             : null;
+    }
+
+    static string Spare(Issue release, Issue twin)
+    {
+        var parked = twin.Stage == Stages.Backlog ? twin : release.Stage == Stages.Backlog ? release : null;
+        return parked is null || release.Stage == twin.Stage ? "" : $": #{parked.Number} stands in {Stages.Backlog}, and is the one to close if it is a spare";
     }
 
     // Whether the release is in its cut: a press it still waits on or whose version is out, or its word

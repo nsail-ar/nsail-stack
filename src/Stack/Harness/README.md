@@ -1206,7 +1206,7 @@ the files it leaves.
     the newest releases do not name is asked of the code host by its tags, then by its branch, and an answer
     that the line is there is kept. A version under the product's newest, of a line it never had, is one no cut
     will make: the plan's notes say so (`milestone ... never had the line 1.2 ...: it is not cut`). A pair no job can cut — two open release
-    issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title
+    issues in one milestone (where one of the two stands in Backlog, the refusal names it as the one to close if it is a spare), a release issue whose product is not the milestone's, a milestone whose title
     reads as no version of the issue's product, a milestone a person closed before its cut (a closed one is the
     stamp of a cut already made; one closed while its issue stands In-Progress, in its cut, refuses nothing), however its title names the version — is said in the plan's notes (`release #N (title): ... — no
     release job takes it until a person fixes it`) and planned by no pass; once its issue is armed the pass

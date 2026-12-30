@@ -513,6 +513,19 @@ public partial class ReleaseIssueTests
         Assert.Equal([stamp.Number, newest.Number], board.WearingAsked);
     }
 
+    // An older harness of the fleet files a release issue in Backlog for a milestone a person sent one
+    // for: the pair is refused as two issues of one milestone are, and the refusal of each names the one
+    // in Backlog as the one to close.
+    [Fact]
+    public void OfTwoReleaseIssuesOfAMilestoneTheOneInBacklogIsNamedAsTheOneToClose()
+    {
+        var plan = Plan(new Fixture().Story(41, "Merged").Wears(41, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13).Story(8, "Backlog", Release, title: "Release shop/v1.3").Wears(8, M13));
+
+        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+        Assert.Contains("release #7 (Shop 1.3): #8 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue: #8 stands in Backlog, and is the one to close if it is a spare — no release job takes it until a person fixes it", plan.Notes);
+        Assert.Contains("release #8 (Release shop/v1.3): #7 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue: #8 stands in Backlog, and is the one to close if it is a spare — no release job takes it until a person fixes it", plan.Notes);
+    }
+
     // A pair no release job can cut is a person's to fix: said in the plan, cut by nobody, and the keeper
     // neither files for the milestone nor closes it. The pass says it once on the armed issue, with `hand`:
     // not again on a later pass, nor when the label is lifted with the pair as it was.
