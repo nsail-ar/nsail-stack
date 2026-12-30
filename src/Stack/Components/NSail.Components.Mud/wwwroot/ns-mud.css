@@ -1675,7 +1675,7 @@
    of the row, and the name's box keeps the stretched chip's zero basis, so a long name wraps
    above the chip beside the logo and never squeezes it. These rules follow the cap for the
    stretched chip's reason. The chip drops the vendor's end margin, so its outline meets the
-   line's end. */
+   line's end, and in the brand row the ones above and below it, so it meets the name's. */
 .ns-chip-line {
     display: flex;
     justify-content: flex-end;
@@ -1689,6 +1689,7 @@
 
 .ns-nav-brand .ns-chip-line .ns-chip-ellipsis.mud-chip {
     max-width: 100%;
+    margin-block: 0;
 }
 
 .ns-nav-brand:has(.ns-chip-line),
@@ -1705,6 +1706,20 @@
 .ns-nav-brand:has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image),
 .ns-nav-brand :has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image) {
     flex: 1 1 0;
+}
+
+/* A chip with a line of the brand row to itself, stretched or not, starts where the name's last
+   line ends, so the lines the row wraps into keep no gap. Over the search box it also ends the
+   row: the find row's own padding is the gap to the box, and the brand row adds none of its own
+   nor holds its floor, which is there to center a name that stands alone. */
+.ns-nav-brand:has(.ns-chip-line, .ns-chip-stretch),
+.ns-nav-brand :has(.ns-chip-line, .ns-chip-stretch) {
+    row-gap: 0;
+}
+
+.ns-nav-brand:has(.ns-chip-line, .ns-chip-stretch):has(+ .ns-nav-find) {
+    min-height: 0;
+    padding-block-end: 0;
 }
 
 /* The rail: the brand's OWN chrome, in both scales. With no app bar
@@ -5673,24 +5688,24 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* NsPanel's scroll shadow.
-   A SHADOW signals more below, not a chevron. The scrolling-shadows technique (Lea Verou): two
-   SOLID "cover" bands pinned to the CONTENT (background-attachment: local, so they travel with
-   the scroll) sit on top of two low-alpha "shadow" gradients pinned to the VIEWPORT
-   (attachment: scroll, so they never move) at the same edges. At rest the cover exactly
-   overlaps its shadow and hides it; the moment a scroll reveals content past that edge, the
-   cover slides out from under it on its way past, and the shadow shows through where it used to
-   sit — no JS, no class toggled, nothing to fall out of sync with the DOM.
+   A SHADOW signals more below, not a chevron: one at each edge of the panel, under its content,
+   on screen only while content hides past that edge — no JS, no class toggled, nothing to fall
+   out of sync with the DOM. The rule paints it twice, for browsers with scroll timelines and for
+   those without.
 
-   THE COVER IS SOLID ACROSS THE WHOLE BAND, and that is the whole of it. Lea Verou's
-   original covers fade out (solid to 30%, transparent by 100%) while the shadow under them
-   fades over the full band — so from the point the cover starts thinning down to where the
-   shadow finally reaches zero, part of the shadow is showing THROUGH the cover that is
-   supposed to be hiding it. It peaks near mid-band at roughly 2.5% of text-primary and
-   never goes away, at any scroll position, with or without anything to scroll: a
-   leftover transparent bar on a long form and a band drawn over a short dialog, which has
-   nothing to scroll at all. The cover paints the exact solid the
-   surface already paints, so its own ramp was never visible for its own sake — its only
-   job is masking, and a mask has to be opaque everywhere the thing it masks is not.
+   WITH THEM (the @supports block) it is a blurred shadow parked outside its edge that slides in
+   over the first few pixels scrolled away from it, so an entry half under the search box already
+   casts the whole of it, and what shows on the way in is only ever its faint end. A panel with
+   nothing to scroll has no timeline, and its shadows stay parked. Blurred and not a gradient: the
+   browser dithers a gradient, and two rows of a light one then differ by a step more than the
+   ramp's own.
+
+   WITHOUT THEM, the scrolling-shadows technique (Lea Verou): two "cover" bands of the ground,
+   pinned to the CONTENT (background-attachment: local, so they travel with the scroll), sit on
+   top of two gradients pinned to the VIEWPORT (attachment: scroll). At rest the cover hides its
+   shadow; a scroll slides it off. The cover is SOLID for the shadow's whole height: one that
+   thins sooner lets part of the shadow through at rest, a stripe on a panel with nothing to
+   scroll. It thins only past that height, so the shadow it uncovers never starts at a line.
 
    The cover has to be the SAME solid the surface actually paints, or the seam between
    cover and content would show — and that solid differs by host: the main surface sits on
@@ -5716,10 +5731,11 @@ div.mud-input-slot.mud-input-root::placeholder {
    same idiom .ns-drawer/.ns-nav-drawer already cast their own edge with (rgba(0, 0, 0, ...)
    below) rather than text-primary's -rgb companion: text-primary flips near-white in dark
    mode, which painted the "shadow" as a glow instead of an edge. Its alpha is per scheme:
-   a black alpha darkens in proportion to the ground under it, so light's faint .09 moves a
-   dark drawer by a step nobody sees. This file has no lasting light/dark selector to branch
-   on (the block comment at .ns-drawer.mud-drawer below), so NsTheme emits the value as
-   --ns-scroll-shadow for the scheme that is lit, and the rule falls back to light's. The nav
+   a black alpha darkens in proportion to the ground under it, which keeps the ground's hue, and
+   light's faint one moves a dark drawer by a step nobody sees. This file has no lasting
+   light/dark selector to branch on (the block comment at .ns-drawer.mud-drawer below), so NsTheme
+   emits the value as --ns-scroll-shadow for the scheme that is lit, the shadow at its darkest,
+   against the edge, and the rule falls back to light's. The nav
    rail restates it from --ns-scroll-shadow-on-chrome: its ground is the chrome, a free pick a
    dark scheme can wear light (.ns-nav-drawer.mud-drawer below). */
 :root {
@@ -5776,19 +5792,30 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
-/* The scroll edge says "there is more" and no louder: a faint band of --ns-scroll-shadow, read
-   as depth rather than as a line. The covers ride the content (local) and hide the shadows
-   (scroll) at rest, so the four bands are one size — a cover shorter than its shadow leaves a
-   stripe on a panel that is not scrolled. */
+/* The ramp drops fast against the edge and ends in a long tail: a straight one ends in a line the
+   eye finds. Both edges read the one ramp. */
 .ns-scroll-shadow {
-    background:
-        linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) local,
-        linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) 0 100% local,
-        linear-gradient(var(--ns-scroll-shadow, rgba(0, 0, 0, .09)), transparent) scroll,
-        linear-gradient(transparent, var(--ns-scroll-shadow, rgba(0, 0, 0, .09))) 0 100% scroll;
-    background-repeat: no-repeat;
+    --ns-scroll-shadow-height: 40px;
+    --ns-scroll-shadow-edge: var(--ns-scroll-shadow, rgba(0, 0, 0, .042));
+    --ns-scroll-shadow-ramp:
+        var(--ns-scroll-shadow-edge),
+        color-mix(in srgb, var(--ns-scroll-shadow-edge) 44%, transparent) 25%,
+        color-mix(in srgb, var(--ns-scroll-shadow-edge) 18%, transparent) 50%,
+        color-mix(in srgb, var(--ns-scroll-shadow-edge) 6%, transparent) 75%,
+        transparent;
+    --ns-scroll-cover: calc(var(--ns-scroll-shadow-height) + 16px);
+
     background-color: var(--ns-panel-surface);
-    background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;
+    background-image:
+        linear-gradient(var(--ns-panel-surface) var(--ns-scroll-shadow-height), transparent),
+        linear-gradient(to top, var(--ns-panel-surface) var(--ns-scroll-shadow-height), transparent),
+        linear-gradient(var(--ns-scroll-shadow-ramp)),
+        linear-gradient(to top, var(--ns-scroll-shadow-ramp));
+    background-repeat: no-repeat;
+    background-position: 0 0, 0 100%, 0 0, 0 100%;
+    background-size:
+        100% var(--ns-scroll-cover), 100% var(--ns-scroll-cover),
+        100% var(--ns-scroll-shadow-height), 100% var(--ns-scroll-shadow-height);
     background-attachment: local, local, scroll, scroll;
 
     /* A stacked table row wide enough to overflow scrolled with TWO bars, not one. NsPanel's
@@ -5799,6 +5826,47 @@ div.mud-input-slot.mud-input-root::placeholder {
        to scroll vertically (the shadow above says exactly that), so the other axis is pinned
        shut here rather than left for the spec to fill in — one place, every host shares it. */
     overflow-x: hidden;
+}
+
+/* How far each shadow is in: 0 parked, 1 against its edge. */
+@property --ns-scroll-above {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@property --ns-scroll-below {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@keyframes ns-scroll-above {
+    from { --ns-scroll-above: 0; }
+    to { --ns-scroll-above: 1; }
+}
+
+@keyframes ns-scroll-below {
+    from { --ns-scroll-below: 1; }
+    to { --ns-scroll-below: 0; }
+}
+
+/* Only the tail of the blur reaches the panel: the shadow's own edge stands 16px outside it, where
+   the fall is steepest, and the alpha is scaled by what the blur has spent by then, so the row
+   against the panel's edge is --ns-scroll-shadow. The three numbers move together. The spread
+   keeps the two other sides out of sight, and parked is far enough out for the blur to end first. */
+@supports (animation-timeline: scroll()) and (color: rgb(from red r g b / alpha)) {
+    .ns-scroll-shadow {
+        --ns-scroll-shadow-cast: rgb(from var(--ns-scroll-shadow-edge) r g b / calc(alpha * 4.28));
+
+        background-image: none;
+        box-shadow:
+            inset 0 calc(36px + 48px * var(--ns-scroll-above)) 44px -100px var(--ns-scroll-shadow-cast),
+            inset 0 calc(-36px - 48px * var(--ns-scroll-below)) 44px -100px var(--ns-scroll-shadow-cast);
+        animation: ns-scroll-above linear both, ns-scroll-below linear both;
+        animation-timeline: scroll(self);
+        animation-range: 0 8px, calc(100% - 8px) 100%;
+    }
 }
 
 /* The house's one scrollbar, on every scroller: the platform's bar is unreadable-bright on a

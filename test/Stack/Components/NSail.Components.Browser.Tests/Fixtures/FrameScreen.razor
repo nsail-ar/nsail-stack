@@ -1,0 +1,123 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Web
+@using MudBlazor
+@using NSail.Components
+@using NSail.Icons
+
+@inject DialogManager Dialogs
+@inject RouteTable Routes
+
+@* The frame a product wears, with one scrolling panel in the place Host names: the page's
+   content, an aside, a routed modal, an ephemeral dialog or the menu. *@
+<NsTheme Brand="@_brand" Dark="Dark" />
+<MudDialogProvider />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Drawer>
+        <NsNavMenu Brand="@Mark" />
+    </Drawer>
+    <Content>
+        <CascadingValue Value="Routes">
+            <NsSurfaceContext>
+                <NsContainer>
+                    <NsPanel>
+                        <Header>
+                            <NsPageHeader Title="Page" />
+                        </Header>
+                        <Content>
+                            @if (Host == "content")
+                            {
+                                @Tall
+                            }
+                        </Content>
+                    </NsPanel>
+                </NsContainer>
+            </NsSurfaceContext>
+        </CascadingValue>
+        @if (Host == "modal")
+        {
+            <CascadingValue Value="Routes">
+                <NsSurfaceContext Name="@Surfaces.Modal">
+                    <NsDialog><NsPanel><Content>@Tall</Content></NsPanel></NsDialog>
+                </NsSurfaceContext>
+            </CascadingValue>
+        }
+    </Content>
+    <Aside>
+        @if (Host == "drawer")
+        {
+            <CascadingValue Value="Routes">
+                <NsSurfaceContext Name="@Surfaces.Aside">
+                    <NsDrawer Mode="NsDrawerMode.Docked"><NsPanel><Content>@Tall</Content></NsPanel></NsDrawer>
+                </NsSurfaceContext>
+            </CascadingValue>
+        }
+    </Aside>
+</NsMainLayout>
+
+@code {
+
+    readonly Brand _brand = new();
+
+    [Parameter]
+    public string Host { get; set; } = "";
+
+    [Parameter]
+    public bool? Dark { get; set; }
+
+    /// <summary>A chrome for both schemes, in place of each one's own.</summary>
+    [Parameter]
+    public string? Chrome { get; set; }
+
+    [Parameter]
+    public int Lines { get; set; }
+
+    [Parameter]
+    public string Name { get; set; } = "";
+
+    /// <summary>The brand's chip: on its own line, stretched, or beside the name.</summary>
+    [Parameter]
+    public string? Chip { get; set; }
+
+    /// <summary>The brand in one box with its logo, in place of loose in the row.</summary>
+    [Parameter]
+    public bool Boxed { get; set; }
+
+    RenderFragment Tall => FramePanel.Text(Lines);
+
+    RenderFragment Mark => Boxed
+        ? @<div class="d-flex align-center gap-2 flex-1">@Parts</div>
+        : Parts;
+
+    RenderFragment Parts => @<text>
+        <svg class="frame-logo" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor" /></svg>
+        <div class="frame-name mud-typography mud-typography-h6">@Name</div>
+        @if (Chip is not null)
+        {
+            <NsChip Text="Test mode" Severity="NsSeverity.Warning" OwnLine="@(Chip == "line")" Stretch="@(Chip == "stretch")" />
+        }
+    </text>;
+
+    protected override void OnInitialized()
+    {
+        if (Chrome is not null)
+        {
+            _brand.Light.Chrome = Chrome;
+            _brand.Dark.Chrome = Chrome;
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && Host == "dialog")
+        {
+            // Open completes when the dialog closes.
+            _ = Dialogs.Open<FramePanel>("Dialog", new Dictionary<string, object?> { [nameof(FramePanel.Lines)] = Lines });
+        }
+    }
+}

@@ -20,6 +20,11 @@
             <TableScreen Cell="@Table" Whole="Whole" Link="Link"
                          @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
+        else if (Frame is not null)
+        {
+            <FrameScreen Host="@Frame" Dark="Dark" Chrome="@Chrome" Lines="@(Lines ?? 60)" Name="@(Name ?? "Store")" Chip="@Chip" Boxed="Boxed"
+                         @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
@@ -58,4 +63,26 @@
 
     [SupplyParameterFromQuery]
     bool Link { get; set; }
+
+    /// <summary>Opens the frame's screen, and says which panel holds its lines.</summary>
+    [SupplyParameterFromQuery]
+    string? Frame { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool? Dark { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Chrome { get; set; }
+
+    [SupplyParameterFromQuery]
+    int? Lines { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Name { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Chip { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Boxed { get; set; }
 }
