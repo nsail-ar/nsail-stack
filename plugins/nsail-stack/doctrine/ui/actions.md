@@ -321,13 +321,13 @@ breakpoint anyway. There is no second knob.
   `Icon` beside it (an `NsLink`'s glyph, an `NsMenu`'s `Content`) — which is a face the markup
   cannot tell from a worded one — and an `ActionItem` built by hand, whose `Name` is a literal
   the caller chose rather than a handler's identifier.
-- **The bubble's text is `data-ns-whisper`**, which `NsButton`, `NsLink` and
-  `NsSegmentedControl`'s options write from `Label` (and the chord where there is one) on every
-  `As`, beside the `aria-label` that stays the bare name. A control handed no `Label` declares neither: a glyph-only face is a bare glyph to the
-  pointer and anonymous to a screen reader, and a boxed face with a word in its label span
-  whispers that span's words once they are cut or hidden, which still names it to the pointer
-  alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`** until it is
-  given a name it can restate.
+- **The bubble's text is `data-ns-whisper`**, which `NsButton`, `NsLink` and `NsSegmentedControl`'s
+  options write from `Label` (and the chord where there is one) on every `As`, beside the
+  `aria-label` that stays the bare name. A control handed no `Label` declares neither: a glyph-only
+  face is a bare glyph to the pointer and anonymous to a screen reader, and a boxed face with a
+  word in its label span whispers that span's words once they are cut or hidden, which still names
+  it to the pointer alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`**
+  until it is given a name it can restate.
 - **A worded button that answers a chord shows it after its word only where the page asks**:
   `KeyCap` on the control (`NsButton`, `NsSubmit`, the worded `NsClose`, the chromed face of `NsLink` and `NsPageLink`),
   off by default and chosen control by control, because a shortcut shown everywhere is noise —
