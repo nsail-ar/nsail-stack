@@ -583,6 +583,18 @@ in its color so it reads as a stretch of time; the label sits at the hour the fr
 the wash itself answers the pointer on bare closed time with the day's name, while every block —
 positioned, with a z-index — stays above it and keeps its own click and hover.
 
+**What belongs to a day and to no hour is an untimed entry — `Items`** of
+`NsTimeGridItem(Day, Label)`, drawn at the head of its day, above the hours, pinned with the day
+names. A block over the whole day is not the way: it takes a lane, halving the day's blocks, and a
+background block covers the free time a click books. Which of the three it is: **a block** has a
+start and a duration; **a tint** qualifies the whole day and names nothing in it (closed,
+borrowed); **an untimed entry** is a thing under way or due that day, several to a day. Past
+`Limit` (three unless set) a day says how many are left and a press unfolds them in place.
+`OnClick` makes each entry a native button; without it none is one. A grid too narrow for its
+days shows the standing day's alone, and a `Fits` grid never gives them more than a share of the
+window, each day scrolling its own past it. What is pinned is no part of the track the grid opens
+on: its height is marked `data-ns-pinned` for `nsapp.scrollToFraction`.
+
 **`OnClickAt` hears a click on bare time**: the column's date plus the time of day at the click's
 height on the whole-day track, floored to the minute — snapping it to a slot is the caller's.
 Whatever the column draws over that time (a tint's wash, the now line, an hour line) is still bare
@@ -592,10 +604,11 @@ read) reports nothing rather than a guessed hour. The column is no button and ta
 so a listener offers its own keyboard path to the same action; a grid without `OnClickAt` wires
 no handler at all.
 
-**A color reaches a `style` only through `NsColorText`**: a block's `Color` and a tint's `Color`
+**A color reaches a `style` only through `NsColorText`**: the `Color` of a block, a tint and an
+untimed entry
 are strings a model can carry, so each is written only if it is a hex, an `rgb()`/`rgba()` of
 numbers or a bare keyword. Anything else — `hsl()`, `var(--x)`, text with a `;` or a `url()` —
-is dropped without a message and the block or the wash is drawn uncolored.
+is dropped without a message and the block, the wash or the entry is drawn uncolored.
 
 **A block draws only the lines it can draw WHOLE, and always draws the first.** A block's
 height IS its time, so it is the one box that cannot be clipped anywhere convenient: what a

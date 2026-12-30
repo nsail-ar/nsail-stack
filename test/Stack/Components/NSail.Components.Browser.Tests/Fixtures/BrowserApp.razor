@@ -15,7 +15,13 @@
         <NsAssets />
     </Head>
     <Body>
-        @if (Segmented is not null)
+        @if (Grid is not null)
+        {
+            <TimeGridScreen Kind="@Grid" Fits="Fits"
+                            Clock="@DateTime.Parse(Now ?? "2027-01-11T02:00", System.Globalization.CultureInfo.InvariantCulture)"
+                            @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Segmented is not null)
         {
             <SegmentedScreen Kind="@Segmented" Box="@(Box ?? 800)" Named="Named"
                              @rendermode="new InteractiveServerRenderMode(prerender: false)" />
@@ -61,6 +67,13 @@
 
     [SupplyParameterFromQuery]
     bool Shaded { get; set; }
+
+    /// <summary>Opens the time grid's screen, and says which entries it is handed.</summary>
+    [SupplyParameterFromQuery]
+    string? Grid { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Fits { get; set; }
 
     /// <summary>Opens the table's screen, and says what its cells hold.</summary>
     [SupplyParameterFromQuery]

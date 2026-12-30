@@ -3781,10 +3781,13 @@ div.mud-input-slot.mud-input-root::placeholder {
    does. The sheet is painted for the sticky heads to hide behind; a transparent header would
    let the hour lines run through the day names. */
 .ns-time-grid-scroll {
+    /* The untimed entries' room, from the lines the component counts: none, and it is none. */
+    --ns-time-untimed-rows: var(--ns-time-untimed-all, 0);
+    --ns-time-untimed-size: calc(var(--ns-time-untimed-rows) * (1.5rem + 2px));
     /* A sticky head sticks only inside its parent's box: the gutter and the day column grow to
        the whole day instead of stretching to the bounded height, or the head scrolls away with the hours. */
     align-items: flex-start;
-    max-height: calc(var(--ns-time-hour) * var(--ns-time-window, 24) + 2rem);
+    max-height: calc(var(--ns-time-hour) * var(--ns-time-window, 24) + 2rem + var(--ns-time-untimed-size));
     overflow-y: auto;
     /* Explicit: overflow-y alone computes overflow-x to auto, which would offer a second
        scrollbar for the sub-pixel the columns' borders round to. */
@@ -3799,6 +3802,80 @@ div.mud-input-slot.mud-input-root::placeholder {
     top: 0;
     z-index: 3;
     background-color: var(--mud-palette-surface);
+}
+
+/* The untimed entries stay with the day names: pinned right under them, in the same layout box
+   as the columns they belong to, with the gutter's stretch of the same height beside them. */
+.ns-time-grid-scroll .ns-time-grid-untimed {
+    position: sticky;
+    top: 2rem;
+    z-index: 3;
+    flex: 0 0 auto;
+    block-size: var(--ns-time-untimed-size);
+    background-color: var(--mud-palette-surface);
+}
+
+/* The hours under the pinned entries stay where they are when a day unfolds or the entries
+   arrive; anchoring would scroll them out of sight beneath the taller head. */
+.ns-time-grid.ns-time-untimed .ns-time-grid-scroll {
+    overflow-anchor: none;
+}
+
+/* Base 0 and the columns' own divider, as the day names, so each cell keeps its column's edges. */
+.ns-time-grid-untimed > div {
+    display: flex;
+    flex-direction: column;
+    flex-basis: 0%;
+    gap: 2px;
+    padding-inline: 2px;
+    border-inline-start: 1px solid var(--mud-palette-table-lines);
+}
+
+/* One box whether it is a native button or not. A block and not the flex box the vendor makes
+   of a button, which centers a long text instead of ending it in an ellipsis. */
+.ns-time-grid-entry,
+.ns-time-grid-more {
+    display: block;
+    flex: 0 0 1.5rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--mud-default-borderradius);
+    background: none;
+    font: inherit;
+    font-size: 0.75rem;
+    line-height: 1.5rem;
+    color: inherit;
+    text-align: start;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ns-time-grid-entry {
+    border-inline-start: 3px solid var(--ns-time-entry-color, var(--mud-palette-primary));
+    background-color: color-mix(in srgb, var(--ns-time-entry-color, var(--mud-palette-primary)) 18%, transparent);
+}
+
+.ns-time-grid-more {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* The house's ring, drawn inside: the entries stand against their cell's edges. */
+.ns-time-grid .ns-time-grid-untimed button.ns-time-grid-entry:focus-visible,
+.ns-time-grid .ns-time-grid-untimed button.ns-time-grid-more:focus-visible {
+    outline-offset: -2px;
+}
+
+/* A fitted grid has only its surface's room, and a head taller than the scrollport could never
+   be read to its end: past a share of the window each day scrolls its own entries. */
+.ns-time-grid.ns-time-fits .ns-time-grid-scroll {
+    --ns-time-untimed-size: min(calc(var(--ns-time-untimed-rows) * (1.5rem + 2px)), 40vh);
+}
+
+.ns-time-grid.ns-time-fits .ns-time-grid-untimed > div {
+    overflow-y: auto;
 }
 
 /* The frame as a ceiling instead of a fixed height, for the grid that is a screen's whole
@@ -4548,6 +4625,10 @@ div.mud-input-slot.mud-input-root::placeholder {
     .ns-time-collapse-sm .ns-time-grid-note {
         display: block;
     }
+
+    .ns-time-collapse-sm .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
+    }
 }
 
 @container (max-width: 959.98px) {
@@ -4557,6 +4638,10 @@ div.mud-input-slot.mud-input-root::placeholder {
 
     .ns-time-collapse-md .ns-time-grid-note {
         display: block;
+    }
+
+    .ns-time-collapse-md .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
     }
 }
 
@@ -4568,6 +4653,10 @@ div.mud-input-slot.mud-input-root::placeholder {
     .ns-time-collapse-lg .ns-time-grid-note {
         display: block;
     }
+
+    .ns-time-collapse-lg .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
+    }
 }
 
 @container (max-width: 1919.98px) {
@@ -4577,6 +4666,10 @@ div.mud-input-slot.mud-input-root::placeholder {
 
     .ns-time-collapse-xl .ns-time-grid-note {
         display: block;
+    }
+
+    .ns-time-collapse-xl .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
     }
 }
 
