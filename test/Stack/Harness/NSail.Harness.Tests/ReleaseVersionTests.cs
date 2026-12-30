@@ -98,6 +98,18 @@ public class ReleaseVersionTests
         Assert.Equal("1.2.7", unclaimed);
     }
 
+    // A build published with a suffix claims no number and is no version: neither the newest nor what the next follows.
+    [Fact]
+    public async Task ABuildWithASuffixIsNoVersionAndClaimsNone()
+    {
+        string[] tags = ["web/v1.2.3", "web/v1.3.0-rc.1", "web/v1.3.0-rc.2"];
+
+        Assert.Equal("web/v1.2.3", ReleaseVersion.Last("web/", tags));
+        Assert.Equal("1.3.0", await Next(tags, ["feat: a cart"]));
+        Assert.All(["web/v1.3.0-rc.1", "v1.3.0-preview.12", "1.3.0-rc.1"], t => Assert.True(ReleaseVersion.PreRelease(t)));
+        Assert.All(["web/v1.3.0", "1.3.0", "latest", "web/latest-rc.1"], t => Assert.False(ReleaseVersion.PreRelease(t)));
+    }
+
     // An automatic number stays under the version a release issue asks for: the newest tag's next patch
     // where the one that follows would take or pass it, and none when that patch is the asked version.
     [Theory]

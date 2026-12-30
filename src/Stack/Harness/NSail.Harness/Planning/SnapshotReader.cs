@@ -24,6 +24,9 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         await ReadStamps(ct);
         var issues = (await board.Stories(ct)).ToList();
         repos.Fixes(!string.IsNullOrWhiteSpace(options.Board.ReleaseLabel) && issues.Any(i => NamesFix(i.Milestone) || NamesFix(i.ParentMilestone)));
+        var runs = await ReadRuns(issues, ct);
+        // A build left its line's branch, where what is found in it is fixed.
+        if (runs.Values.Any(r => r.Last is not null)) repos.Lines();
         var prs = new List<StoryPr>();
         var bumps = new List<PinBump>();
         var main = await home.Head(home.DefaultBranch, ct);
@@ -37,7 +40,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
         var lit = new Dictionary<int, DateTimeOffset>();
         var awaited = new Dictionary<int, string>();
         var unread = new List<string>();
-        var (candidates, shipped) = await ReadRedFixes(issues, flight, releases, ct, now, lit, prs, awaited, unread);
+        var (candidates, shipped) = await ReadRedFixes(issues, flight, WithBuilds(releases, issues, runs), ct, now, lit, prs, awaited, unread);
         var (lineBranches, owes, owesUnread) = await ReadOwes(issues, unread, ct);
         var givenUp = new List<string>();
         var published = await ReadPublished(issues, ct);
@@ -64,8 +67,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             StampedTags = StampedAs(StampedBefore(stamped)),
             StampedMilestones = StampedIn(StampedBefore(stamped)),
             Dispatched = await ReadDispatched(issues, releases, ct),
+            AnalyzedScopes = await ReadAnalyzed(issues, ct),
+            Runs = runs,
             RecordedMilestones = Recorded(issues),
             UnsettledReleases = Unsettled(issues),
+            WalkedElsewhere = await ReadWalkedElsewhere(issues, ct, unread),
             Milestones = milestones,
             NewestVersions = newest,
             Lines = await ReadLines(releases, milestones, newest, ct),
@@ -165,7 +171,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
 
     // What each release issue In-Progress last said of a press, by when the issue was last touched: it is
     // asked again only once something touches it.
-    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseDispatch? Last, bool Published)> _dispatched = [];
+    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseDispatch? Last, bool Published, bool Walked)> _dispatched = [];
 
     // Whether a tag holds a commit, as the code host answered: neither moves.
     readonly Dictionary<(string Tag, string Sha), bool> _holds = [];
@@ -185,7 +191,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             {
                 var said = await board.Comments(i.Number, ct);
                 var login = await repos.Default.Login(ct);
-                known = (i.TouchedAt, ReleaseDispatch.Last(said, _markers, login), said.Any(c => _markers.Says(c, Markers.ReleasePublished, login)));
+                known = (i.TouchedAt, ReleaseDispatch.Last(said, _markers, login), said.Any(c => _markers.Says(c, Markers.ReleasePublished, login)), ReleaseRun.Walked(said, _markers, login));
                 _dispatched[i.Number] = known;
                 Record(i.Number, said, login);
             }
@@ -193,7 +199,11 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             string? tag = null;
             if (ReleaseIssues.ProductOf(i.Labels, products) is { } product && prefixes.FirstOrDefault(p => p.Key.Equals(product, StringComparison.OrdinalIgnoreCase)).Value is { } prefix)
             {
-                foreach (var candidate in pressed.Candidates(prefix, releases))
+                // A build is a pre-release, in no list of the releases: asked for by its tag, while its press is waited for.
+                IReadOnlyList<Release> among = pressed.Version is { } version && Jobs.ReleaseVersion.PreRelease(Jobs.ReleaseVersion.TagOf(prefix, version))
+                    ? await repos.Default.ReleaseAt(Jobs.ReleaseVersion.TagOf(prefix, version), ct) is { } build ? [build] : []
+                    : releases;
+                foreach (var candidate in pressed.Candidates(prefix, among))
                 {
                     if (pressed.Version is null && !await Holds(candidate, pressed.Sha, ct)) continue;
                     tag = candidate;
@@ -203,6 +213,63 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             dispatched[i.Number] = pressed with { Tag = tag };
         }
         return dispatched;
+    }
+
+    // The scope each release issue's analysis last recorded, by when the issue was last touched: its thread
+    // is read again only once something touches it.
+    readonly Dictionary<int, (DateTimeOffset? Touched, IReadOnlySet<int>? Scope)> _analyzed = [];
+
+    // The scope each armed release issue in Ready was last analyzed with (Markers.ReleaseScope): what its
+    // milestone holds beyond it joined after (ReleaseIssues.Joined). One an analysis recorded none for is
+    // not here, and nothing is asked of it.
+    internal async Task<IReadOnlyDictionary<int, IReadOnlySet<int>>> ReadAnalyzed(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var analyzed = new Dictionary<int, IReadOnlySet<int>>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return analyzed;
+        foreach (var i in issues.Where(i => i.Stage == Stages.Ready && i.Has(label) && i.Milestone is not null && ReleaseIssues.Armed(i)))
+        {
+            if (!_analyzed.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                var said = await board.Comments(i.Number, ct);
+                var login = await repos.Default.Login(ct);
+                known = (i.TouchedAt, ReleaseIssues.Counted(said, _markers, login));
+                _analyzed[i.Number] = known;
+            }
+            if (known.Scope is { } scope) analyzed[i.Number] = scope;
+        }
+        return analyzed;
+    }
+
+    // The run of each release issue, by when the issue was last touched.
+    readonly Dictionary<int, (DateTimeOffset? Touched, ReleaseRun Run)> _runs = [];
+
+    // Where each open release issue of a product whose releases have rings stands (ReleaseRun), whatever its stage: a
+    // job that broke leaves one in Ready with its builds said.
+    internal async Task<IReadOnlyDictionary<int, ReleaseRun>> ReadRuns(IReadOnlyList<Issue> issues, CancellationToken ct = default)
+    {
+        var runs = new Dictionary<int, ReleaseRun>();
+        foreach (var (i, product) in ReleaseRun.Ringed(issues, options))
+        {
+            if (!_runs.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                var login = await repos.Default.Login(ct);
+                var said = await board.Comments(i.Number, ct);
+                known = _runs[i.Number] = (i.TouchedAt, ReleaseRun.Read(said, _markers, login));
+                Record(i.Number, said, login);
+            }
+            // A milestone renamed touches no issue: what the issue asks for is read by the title it wears now.
+            runs[i.Number] = known.Run.For(i.Number, i.Milestone, product, options);
+        }
+        return runs;
+    }
+
+    // The releases with the first build of each run that was cut from the default branch: a red whose fix merged there
+    // before it is in it, and its own cut is not made again. The builds after it are of the line's branch.
+    IReadOnlyList<Release> WithBuilds(IReadOnlyList<Release> releases, IReadOnlyList<Issue> issues, IReadOnlyDictionary<int, ReleaseRun> runs)
+    {
+        var patches = issues.Where(i => NamesFix(i.Milestone)).Select(i => i.Number).ToHashSet();
+        var builds = runs.Where(r => r.Value.Last is not null && !patches.Contains(r.Key)).Select(r => new Release(r.Value.Builds[0].Tag, r.Value.Builds[0].At)).ToList();
+        return builds.Count == 0 ? releases : [.. releases.Concat(builds).OrderByDescending(r => r.PublishedAt)];
     }
 
     // The milestone a release issue's cut recorded (Markers.ReleaseMilestone), by its newest word that names one: it
@@ -220,6 +287,41 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
     {
         return issues.Where(i => _recorded.ContainsKey(i.Number) && ReleaseIssues.Is(i, options.Board.ReleaseLabel)).ToDictionary(i => i.Number, i => _recorded[i.Number]);
     }
+
+    // The release issues In-Progress that have a build published for its walk, of a product with no Ring configured here,
+    // as ReadDispatched found their thread, and in Ready, where a job that broke leaves one, as it is read here (ReleaseRun.Walked).
+    // One whose thread does not read is left alone for the pass as they are, and `unread` takes its note.
+    internal async Task<IReadOnlySet<int>> ReadWalkedElsewhere(IReadOnlyList<Issue> issues, CancellationToken ct = default, List<string>? unread = null)
+    {
+        var elsewhere = new HashSet<int>();
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return elsewhere;
+        var products = ReleaseIssues.Products(options);
+        foreach (var i in issues.Where(i => i.Has(label) && i.Stage is Stages.Ready or Stages.InProgress && ReleaseIssues.ProductOf(i.Labels, products) is { } product && options.RingOf(product) is null))
+        {
+            if (i.Stage == Stages.InProgress)
+            {
+                if (_dispatched.GetValueOrDefault(i.Number).Walked) elsewhere.Add(i.Number);
+                continue;
+            }
+            if (!_readyWalked.TryGetValue(i.Number, out var known) || i.TouchedAt is null || known.Touched != i.TouchedAt)
+            {
+                try
+                {
+                    known = _readyWalked[i.Number] = (i.TouchedAt, ReleaseRun.Walked(await board.Comments(i.Number, ct), _markers, await repos.Default.Login(ct)));
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    unread?.Add($"#{i.Number}: whether it has a build published for its walk could not be read ({e.Message.Split('\n')[0]}): no release job takes it on this pass");
+                    elsewhere.Add(i.Number);
+                    continue;
+                }
+            }
+            if (known.Walked) elsewhere.Add(i.Number);
+        }
+        return elsewhere;
+    }
+
+    readonly Dictionary<int, (DateTimeOffset? Touched, bool Walked)> _readyWalked = [];
 
     // The release issues In-Progress that say they published, as ReadDispatched found their thread: what
     // follows that word did not all land (ReleaseJob.Settle).

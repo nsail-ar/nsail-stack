@@ -46,6 +46,22 @@ public class PackagesPruneTests
         Assert.Equal("1,2", Ids(plan.Delete));
     }
 
+    // A release's builds are counted apart: however many it took, the versions before it stay.
+    [Fact]
+    public void TheBuildsOfAReleasePushNoVersionOut()
+    {
+        var versions = new List<ContainerVersion>
+        {
+            Tagged(1, 1, "0.36.0"), Tagged(2, 2, "0.37.0"), Tagged(3, 3, "0.38.0"),
+            Tagged(4, 4, "0.39.0-rc.1"), Tagged(5, 5, "0.39.0-rc.2"), Tagged(6, 6, "0.39.0-rc.3"), Tagged(7, 7, "0.39.0-rc.4", "0.39.0"),
+        };
+
+        var plan = PackagePrune.Select(versions, 2, []);
+
+        Assert.Equal("3,5,6,7", Ids(plan.Keep));
+        Assert.Equal("1,2,4", Ids(plan.Delete));
+    }
+
     [Fact]
     public void APinnedTagStaysWithItsSiblings()
     {

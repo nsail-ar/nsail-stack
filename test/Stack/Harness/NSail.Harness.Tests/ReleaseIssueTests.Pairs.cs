@@ -18,6 +18,9 @@ public partial class ReleaseIssueTests
     {
         readonly Dictionary<string, LockHolder> _named = [];
 
+        // The stories' locks a job of the fleet holds.
+        public Dictionary<int, LockHolder> Stories { get; } = [];
+
         public Task<bool> TryAcquire(int story, LockHolder holder, CancellationToken ct = default)
         {
             throw new NotSupportedException();
@@ -40,7 +43,7 @@ public partial class ReleaseIssueTests
 
         public Task<IReadOnlyDictionary<int, LockHolder>> Holders(CancellationToken ct = default)
         {
-            throw new NotSupportedException();
+            return Task.FromResult<IReadOnlyDictionary<int, LockHolder>>(Stories);
         }
 
         public Task<bool> TryAcquire(string name, LockHolder holder, CancellationToken ct = default)
@@ -162,7 +165,7 @@ public partial class ReleaseIssueTests
         };
     }
 
-    // The milestones a pass finds owed a release issue.
+    // The open version milestones a pass finds with no release issue.
     static async Task<IReadOnlyList<(Milestone Milestone, string Product, bool Published)>> Unfiled(MemoryBoard board, PlannerOptions? options = null, params string[] tags)
     {
         var snapshot = await Read(board, tags);
@@ -170,18 +173,18 @@ public partial class ReleaseIssueTests
     }
 
     static Task Keep(MemoryBoard board, IStoryLock locks, string machine, IReadOnlyList<(Milestone Milestone, string Product, bool Published)> unfiled, ISet<int>? settled = null, IReadOnlyList<Milestone>? closed = null,
-        IReadOnlyList<int>? columnless = null, Func<Milestone, string, CancellationToken, Task<bool>>? asked = null, Func<CancellationToken, Task>? pause = null)
+        IReadOnlyList<int>? columnless = null, IReadOnlyList<(int Release, string Label)>? unlabelled = null)
     {
-        return ReleasePairs.Keep(board, locks, Box(machine), unfiled, closed ?? [], "release", Asking.Products, new HarnessTexts(), settled ?? new HashSet<int>(), NullLogger.Instance, CancellationToken.None,
-            columnless, asked, pause ?? (_ => Task.CompletedTask));
+        return ReleasePairs.Keep(board, locks, Box(machine), unfiled, closed ?? [], "release", settled ?? new HashSet<int>(), NullLogger.Instance, CancellationToken.None,
+            columnless, unlabelled, (release, ct) => ReleaseIssues.SaysPublished(board, release, new Markers("review"), board.Actor, ct));
     }
 
     // A release pressed with its milestone, which a person then took off it: the press recorded it, so the milestone
-    // has its issue and no second one is filed for it.
+    // has its issue and is none still being filled.
     [Theory]
     [InlineData(true, 0)]
     [InlineData(false, 1)]
-    public async Task AMilestoneAnOpenReleaseIssueRecordedAtItsCutIsOwedNoSecondIssue(bool pressed, int owed)
+    public async Task AMilestoneAnOpenReleaseIssueRecordedAtItsCutHasItsIssue(bool pressed, int owed)
     {
         var board = new MemoryBoard();
         var plan = board.Plan(M13);
@@ -196,39 +199,6 @@ public partial class ReleaseIssueTests
         var snapshot = await Read(board) with { RecordedMilestones = reader.Recorded(issues) };
 
         Assert.Equal(owed, WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Unfiled().Count);
-    }
-
-    // The pass read the releases before the tag published and the milestones after its walk opened the
-    // stamp: under the lock the code host is asked again, and the stamp of a tag just published gets no issue.
-    [Theory]
-    [InlineData("shop/v1.3.0", false)]
-    [InlineData("shop/v1.4.0", false)]
-    [InlineData("shop/v1.2.9", true)]
-    [InlineData(null, true)]
-    public async Task UnderTheLockTheCodeHostIsAskedAgainAndAVersionJustPublishedGetsNoIssue(string? newest, bool filed)
-    {
-        var board = new MemoryBoard();
-        var plan = board.Plan(M13);
-        var asked = new List<string>();
-        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
-        {
-            ["LatestRelease"] = a =>
-            {
-                asked.Add((string)a[0]!);
-                return Task.FromResult(newest is null ? null : new Release(newest, DateTimeOffset.UtcNow));
-            },
-        });
-        var prefixes = new Dictionary<string, string> { ["Shop"] = "shop/" };
-        var settled = new HashSet<int>();
-        var stale = await Unfiled(board);
-
-        await Keep(board, new PairLocks(), "box1", stale, settled, asked: (m, p, ct) => ReleasePairs.Published(repo, prefixes, m, p, ct));
-        await Keep(board, new PairLocks(), "box1", stale, settled, asked: (m, p, ct) => ReleasePairs.Published(repo, prefixes, m, p, ct));
-
-        Assert.False(Assert.Single(stale).Published);
-        Assert.Equal(filed ? 1 : 0, board.Cards.Count);
-        Assert.Equal(filed ? [] : [plan.Number], settled);
-        Assert.Equal(["shop/v"], asked);
     }
 
     // The milestones are listed before the releases are: a stamp opened after its tag published is read
@@ -252,39 +222,86 @@ public partial class ReleaseIssueTests
         return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Columnless();
     }
 
-    // The issue is filed and its column write fails: the next pass puts it in Backlog, unless a person
-    // placed it meanwhile; a release issue of no version's milestone is not the keeper's to place.
-    // `dash`: the board answers "no column" as the code host's does.
+    // A release issue created in no column is sent: the pass puts it in Analyze, a version's or a preview's,
+    // unless a person placed it meanwhile — Backlog is how a person parks one. One whose milestone reads as
+    // no version is left where it stands. `dash`: the board answers "no column" as the code host's does.
     [Theory]
-    [InlineData(false, Stages.Backlog, false)]
-    [InlineData(true, Stages.Analyze, false)]
-    [InlineData(false, Stages.Backlog, true)]
-    public async Task AFiledReleaseIssueLeftInNoColumnIsPutInBacklogByTheNextPass(bool placed, string stage, bool dash)
+    [InlineData(false, Stages.Analyze, false)]
+    [InlineData(true, Stages.Backlog, false)]
+    [InlineData(false, Stages.Analyze, true)]
+    public async Task AReleaseIssueCreatedInNoColumnIsPutInAnalyze(bool parked, string stage, bool dash)
     {
         var none = dash ? GitHubBoard.StageIn(JsonDocument.Parse("""{"projectItems":null}""").RootElement, 1) : "";
         var board = new MemoryBoard();
-        board.Plan(M13);
-        board.Add(9, "a release of no milestone, by hand", stage: "", labels: ["release", "area:shop"]);
-        board.NextSetStageThrows = new ProviderException("the board refused the column", 502);
-        await Keep(board, new PairLocks(), "box1", await Unfiled(board));
-        var (number, filed) = Assert.Single(board.Cards, c => c.Key != 9);
-        var left = filed.Stage;
-        filed.Stage = none;
-        board.Cards[9].Stage = none;
+        var created = board.Add(7, "Shop 1.3", stage: none, labels: ["release", "area:shop"]);
+        created.Milestone = board.Plan(M13).Number;
+        var preview = board.Add(8, "a preview of Shop", stage: none, labels: ["release", "area:shop"]);
+        board.Add(9, "a release of a sprint", stage: none, labels: ["release", "area:shop"]).Milestone = board.Plan("Sprint 12").Number;
+        board.Add(10, "a story in no column", stage: none, labels: ["area:shop"]);
 
         var columnless = await Columnless(board);
-        if (placed) filed.Stage = Stages.Analyze;
+        if (parked) created.Stage = Stages.Backlog;
         await Keep(board, new PairLocks(), "box1", await Unfiled(board), columnless: columnless);
 
-        Assert.Equal("", left);
-        Assert.Equal([number], columnless);
-        Assert.Equal(stage, filed.Stage);
+        Assert.Equal([7, 8], columnless);
+        Assert.Equal(stage, created.Stage);
+        Assert.Equal(Stages.Analyze, preview.Stage);
         Assert.Equal(none, board.Cards[9].Stage);
-        Assert.Equal(2, board.Cards.Count);
+        Assert.Equal(none, board.Cards[10].Stage);
+        Assert.Equal(4, board.Cards.Count);
     }
 
+    // The keeper that puts whatever stands in no column in Backlog, as the host's configuration has it, takes
+    // no release issue: the pass's own step is the only one that places it, in Analyze.
     [Fact]
-    public async Task AnOpenVersionMilestoneWithNoReleaseIssueGetsOneFiledInBacklog()
+    public async Task TheKeeperOfWhatStandsInNoColumnTakesNoReleaseIssue()
+    {
+        var keeper = Assert.Single(SampleWorkers.Workers, w => w.Name == "no-column");
+        var f = new Fixture().Story(7, "-", Release, title: "Shop 1.3").Wears(7, M13).Story(8, "-", Release, title: "a preview").Story(10, "-", "area:shop");
+
+        var plan = Plan(f);
+
+        Assert.Equal(("none", "Backlog"), (keeper.Filter.Status, Assert.Single(keeper.On["Executed"]).MoveTo));
+        Assert.Equal([10], plan.Chores.Where(c => c.Kind == ChoreKind.MoveStage).Select(c => c.Story));
+        Assert.DoesNotContain(plan.Chores, c => c.Story is 7 or 8);
+    }
+
+    // Creating a release issue takes the release label and the milestone: the product's label is the pass's
+    // to add, from the milestone's title. One that wears another product's label is a person's to fix, and
+    // one that wears no milestone names no product.
+    [Fact]
+    public async Task AReleaseIssueThatWearsNoProductsLabelIsGivenItsMilestones()
+    {
+        var board = new MemoryBoard();
+        var m13 = board.Plan(M13).Number;
+        board.Add(7, "Shop 1.3", stage: "", labels: ["release"]).Milestone = m13;
+        board.Add(8, "Clinic's label on Shop's milestone", labels: ["release", "area:clinic"]).Milestone = board.Plan("shop/v1.4").Number;
+        board.Add(9, "no milestone, no product", labels: ["release"]);
+        board.Add(10, "a sprint's", labels: ["release"]).Milestone = board.Plan("Sprint 12").Number;
+        var snapshot = await Read(board);
+        var read = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking);
+
+        var unlabelled = read.Unlabelled();
+        await Keep(board, new PairLocks(), "box1", read.Unfiled(), columnless: read.Columnless(), unlabelled: unlabelled);
+        var after = await Read(board);
+        var plan = SampleWorkers.Plan(after, Asking);
+
+        Assert.Equal([(7, "area:shop")], unlabelled);
+        Assert.Equal(["area:shop", "release"], board.Cards[7].Labels.Order());
+        Assert.Equal(Stages.Analyze, board.Cards[7].Stage);
+        Assert.Equal(["area:clinic", "release"], board.Cards[8].Labels.Order());
+        Assert.Equal(["release"], board.Cards[9].Labels);
+        Assert.Equal(["release"], board.Cards[10].Labels);
+        Assert.Empty(WorkerPlanner.Released(after, after.Issues, SampleWorkers.Workers, Asking).Unlabelled());
+        Assert.Contains("analyze #7 (analyze)", plan.Items.Select(i => i.ToString()));
+        Assert.Contains("release #8 (Clinic's label on Shop's milestone): its milestone `shop/v1.4` is Shop's, and the issue wears Clinic's label — no release job takes it until a person fixes it", plan.Notes);
+    }
+
+    // A title with no product's prefix is no version, the default product's neither: the sample's Shop is one.
+    // An open version milestone that no release issue wears is still being filled: the harness files none
+    // for it, closes nothing, and asks the board about it once.
+    [Fact]
+    public async Task AnOpenVersionMilestoneWithNoReleaseIssueGetsNoneFiled()
     {
         var board = new MemoryBoard();
         var plan = board.Plan(M13, due: DateTimeOffset.UtcNow.AddDays(20));
@@ -293,27 +310,20 @@ public partial class ReleaseIssueTests
         board.Plan("shop/v2.0-rc1");
         board.Plan("clinic/v0.9", open: false);
         board.Add(41, "a story of the version", labels: ["area:shop"]).Milestone = plan.Number;
+        var settled = new HashSet<int>();
+        var locks = new PairLocks();
 
-        await Keep(board, new PairLocks(), "box1", await Unfiled(board));
+        await Keep(board, locks, "box1", await Unfiled(board), settled);
+        await Keep(board, locks, "box1", await Unfiled(board), settled);
 
-        var (number, filed) = Assert.Single(board.Cards, c => c.Key != 41);
-        Assert.Equal("Release shop/v1.3", filed.Title);
-        Assert.Equal(["area:shop", "release"], filed.Labels.Order());
-        Assert.Equal(plan.Number, filed.Milestone);
-        Assert.Equal(Stages.Backlog, filed.Stage);
-        Assert.Null(filed.ClosedAt);
-        Assert.Contains("`shop/v1.3`", filed.Body);
-        Assert.Equal([plan.Number], board.WearingAsked.Distinct());
-        // The harness opens no milestone and removes none.
+        Assert.Equal([41], board.Cards.Keys);
+        Assert.Equal([plan.Number], board.WearingAsked);
         Assert.Equal(5, board.Plans.Count);
         Assert.Equal(4, board.Plans.Values.Count(m => m.Open));
-        // The pair is in step: the next pass finds nothing owed, and the plan reads the issue as that version's release.
-        Assert.Empty(await Unfiled(board));
-        Assert.Equal(number, Assert.Single(await board.Stories(), i => i.Has("release")).Number);
+        Assert.Equal(plan.Number, Assert.Single(await Unfiled(board)).Milestone.Number);
+        Assert.Empty(await locks.Named());
     }
 
-    // Two passes of one harness, and a second harness that read the board before the first filed: one issue.
-    // A title with no product's prefix is no version, the default product's neither: the sample's Shop is one.
     [Fact]
     public async Task AMilestoneTitledWithNoProductGetsNoReleaseIssue()
     {
@@ -333,60 +343,9 @@ public partial class ReleaseIssueTests
         Assert.Empty(board.WearingAsked);
     }
 
-    // Two machines read the milestone bare. The second one's pass runs while the first holds the lock, its
-    // issue filed and not yet in the milestone's list, and again once the list shows it: one issue.
+    // While another harness holds the milestone's lock it is that one's to keep.
     [Fact]
-    public async Task TwoMachinesPassesFileOneReleaseIssue()
-    {
-        var board = new MemoryBoard { ListsLate = true };
-        board.Plan(M13);
-        var locks = new PairLocks();
-        var stale = await Unfiled(board);
-        var during = new List<int>();
-
-        await Keep(board, locks, "box1", stale, pause: async _ =>
-        {
-            await Keep(board, locks, "box2", stale);
-            during.Add(board.Cards.Count);
-            board.Unlisted.Clear();
-        });
-        await Keep(board, locks, "box2", stale);
-        await Keep(board, locks, "box1", stale);
-
-        Assert.Equal([1], during);
-        Assert.Equal("Release shop/v1.3", Assert.Single(board.Cards).Value.Title);
-        Assert.Empty(await locks.Named());
-    }
-
-    // The list never shows the issue: the lock is let go after a bounded number of asks, the column write
-    // refused or not.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheLockOfAFiledIssueTheListNeverShowsIsLetGoAfterABoundedNumberOfAsks(bool refused)
-    {
-        var board = new MemoryBoard { ListsLate = true };
-        var plan = board.Plan(M13);
-        var locks = new PairLocks();
-        var pauses = 0;
-        var held = new List<bool>();
-        if (refused) board.NextSetStageThrows = new ProviderException("the board refused the column", 502);
-
-        await Keep(board, locks, "box1", await Unfiled(board), pause: async _ =>
-        {
-            pauses++;
-            held.Add((await locks.Named()).ContainsKey($"milestone-{plan.Number}"));
-        });
-
-        Assert.Equal(ReleasePairs.ShownAsks - 1, pauses);
-        Assert.DoesNotContain(false, held);
-        Assert.Single(board.Cards);
-        Assert.Empty(await locks.Named());
-    }
-
-    // While another harness holds the milestone's lock it is that one's to file.
-    [Fact]
-    public async Task AMilestoneAnotherMachineIsFilingForIsLeftToIt()
+    public async Task AMilestoneAnotherMachineHoldsIsLeftToIt()
     {
         var board = new MemoryBoard();
         var plan = board.Plan(M13);
@@ -399,25 +358,67 @@ public partial class ReleaseIssueTests
         Assert.Empty(board.WearingAsked);
     }
 
-    // A release issue closes with its version walked, or by a hand: its milestone is closed then, and no
-    // issue is filed for a milestone that had one.
-    [Fact]
-    public async Task WhenAReleaseIssueClosesItsMilestoneIsClosedAndNoOtherIssueIsFiled()
+    // A hand closes a release issue. One that published closes its milestone with it. One that never did
+    // gives its version back: the milestone stays open and is being filled again, asked about once, and the
+    // release issue a person creates for it next is its one release — the closed one is no second issue.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyAReleaseIssueThatPublishedClosesItsMilestone(bool published)
     {
         var board = new MemoryBoard();
         var plan = board.Plan(M13);
-        var release = board.Add(7, "Release shop/v1.3", stage: Stages.Qa, labels: ["release", "area:shop"]);
+        var release = board.Add(7, "Shop 1.3", stage: published ? Stages.Qa : Stages.Ready, labels: ["release", "area:shop"]);
         release.Milestone = plan.Number;
-        board.Add(41, "walked", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow).Milestone = plan.Number;
+        if (published) release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
+        board.Add(41, "of the version", stage: Stages.Merged).Milestone = plan.Number;
         var open = await Unfiled(board);
         release.ClosedAt = DateTimeOffset.UtcNow;
+        var settled = new HashSet<int>();
 
-        await Keep(board, new PairLocks(), "box1", await Unfiled(board));
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), settled);
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), settled);
 
         Assert.Empty(open);
-        Assert.False(board.Plans[plan.Number].Open);
+        Assert.Equal(!published, board.Plans[plan.Number].Open);
         Assert.Equal([7, 41], board.Cards.Keys.Order());
-        Assert.Empty(await Unfiled(board));
+        Assert.Equal([plan.Number], board.WearingAsked);
+        if (published) return;
+
+        var again = board.Add(9, "Shop 1.3, sent again", labels: ["release", "area:shop"]);
+        again.Milestone = plan.Number;
+        var sent = await Read(board);
+        var read = WorkerPlanner.Released(sent, sent.Issues, SampleWorkers.Workers, Asking);
+        await Keep(board, new PairLocks(), "box1", read.Unfiled(), settled);
+        again.ClosedAt = DateTimeOffset.UtcNow;
+        again.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), settled);
+
+        Assert.Empty(read.Unfiled());
+        Assert.Null(read.Mispaired(sent.Issues.Single(i => i.Number == 9)));
+        Assert.False(board.Plans[plan.Number].Open);
+        Assert.Equal([plan.Number, plan.Number], board.WearingAsked);
+    }
+
+    // The board refuses the close of a milestone whose release published: the milestone is not settled by
+    // the call that failed, and the next pass closes it.
+    [Fact]
+    public async Task AMilestoneWhoseCloseTheBoardRefusedIsClosedByTheNextPass()
+    {
+        var board = new MemoryBoard { RefusedCloses = 1 };
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Shop 1.3", stage: Stages.Qa, closedAt: DateTimeOffset.UtcNow, labels: ["release", "area:shop"]);
+        release.Milestone = plan.Number;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
+        board.Add(41, "of the version", stage: Stages.Merged).Milestone = plan.Number;
+        var settled = new HashSet<int>();
+
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), settled);
+        var refused = board.Plans[plan.Number].Open;
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), settled);
+
+        Assert.True(refused);
+        Assert.False(board.Plans[plan.Number].Open);
     }
 
     // The pass whose keeper closes a walked release closes its milestone with it, and leaves the milestone
@@ -513,6 +514,19 @@ public partial class ReleaseIssueTests
         Assert.Equal([41], board.Cards.Keys);
         Assert.True(board.Plans[stamp.Number].Open);
         Assert.Equal([stamp.Number, newest.Number], board.WearingAsked);
+    }
+
+    // An older harness of the fleet files a release issue in Backlog for a milestone a person sent one
+    // for: the pair is refused as two issues of one milestone are, and the refusal of each names the one
+    // in Backlog as the one to close.
+    [Fact]
+    public void OfTwoReleaseIssuesOfAMilestoneTheOneInBacklogIsNamedAsTheOneToClose()
+    {
+        var plan = Plan(new Fixture().Story(41, "Merged").Wears(41, M13).Story(7, "Ready", Release, title: "Shop 1.3").Wears(7, M13).Story(8, "Backlog", Release, title: "Release shop/v1.3").Wears(8, M13));
+
+        Assert.DoesNotContain(plan.Items, i => i.Kind == WorkKind.Release);
+        Assert.Contains("release #7 (Shop 1.3): #8 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue: #8 stands in Backlog, and is the one to close if it is a spare — no release job takes it until a person fixes it", plan.Notes);
+        Assert.Contains("release #8 (Release shop/v1.3): #7 is a release of the milestone `shop/v1.3` too, and a milestone has one release issue: #8 stands in Backlog, and is the one to close if it is a spare — no release job takes it until a person fixes it", plan.Notes);
     }
 
     // A pair no release job can cut is a person's to fix: said in the plan, cut by nobody, and the keeper
@@ -634,7 +648,7 @@ public partial class ReleaseIssueTests
 
         Assert.Single(named);
         Assert.Empty(unfiled);
-        Assert.Contains("milestone `shop/v1.3` reads as Shop 1.3.0, and Harness:Products names no label of Shop — no release issue is filed for it", plan.Notes);
+        Assert.Contains("milestone `shop/v1.3` reads as Shop 1.3.0, and Harness:Products names no label of Shop — a release issue of it would be no product's", plan.Notes);
         Assert.DoesNotContain(SampleWorkers.Plan(await Read(board), Asking).Notes, n => n.StartsWith("milestone ", StringComparison.Ordinal));
         Assert.Empty(board.Cards);
         Assert.Empty(board.WearingAsked);
@@ -696,6 +710,7 @@ public partial class ReleaseIssueTests
         var plan = board.Plan(M13);
         var release = board.Add(7, "Release shop/v1.3", stage: Stages.Closed, labels: ["release", "area:shop"], closedAt: DateTimeOffset.UtcNow);
         release.Milestone = plan.Number;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
         var stale = await Unfiled(board);
         var settled = new HashSet<int>();
         var locks = new PairLocks();
@@ -947,5 +962,163 @@ public partial class ReleaseIssueTests
         Assert.Empty(named);
         Assert.Empty(none);
         Assert.Equal(["shop/v"], asked);
+    }
+
+    static async Task<IReadOnlyList<(int Release, IReadOnlyList<int> Joined)>> Regrown(MemoryBoard board, SnapshotReader reader)
+    {
+        var snapshot = await Read(board) with { AnalyzedScopes = await reader.ReadAnalyzed(await board.Stories()) };
+        return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Regrown();
+    }
+
+    static Task Return(MemoryBoard board, IStoryLock locks, IReadOnlyList<(int Release, IReadOnlyList<int> Joined)> grown, Dictionary<int, (string Joined, DateTimeOffset Since)> seen, DateTimeOffset now)
+    {
+        return ReleasePairs.Return(board, locks, Box("box1"), new Markers("review"), _ => Task.FromResult(board.Actor), grown, new HarnessTexts(), seen, now, NullLogger.Instance, CancellationToken.None);
+    }
+
+    // A few stories added in a row to a release in Ready cost one analysis: it goes back to Analyze, said
+    // once with their numbers, once its scope has stood the same for ReleasePairs.Still — a story that
+    // joins meanwhile starts the wait again. The analysis that follows records them, and nothing sends the
+    // release back after it.
+    [Fact]
+    public async Task AReleaseInReadyGoesBackToItsAnalysisOnceTheStoriesThatJoinedItStandStill()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]);
+        release.Milestone = plan;
+        board.Add(3, "read by the analysis", stage: Stages.Merged).Milestone = plan;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        var reader = Passes(board, "shop/v1.2.0");
+        var locks = new PairLocks();
+        var seen = new Dictionary<int, (string Joined, DateTimeOffset Since)>();
+        var at = DateTimeOffset.UtcNow;
+
+        await Return(board, locks, await Regrown(board, reader), seen, at);
+        board.Add(4, "added by a person", stage: Stages.Ready).Milestone = plan;
+        await Return(board, locks, await Regrown(board, reader), seen, at);
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddMinutes(6));
+        board.Add(5, "added a little later", stage: Stages.Merged).Milestone = plan;
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddMinutes(8));
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddMinutes(8) + ReleasePairs.Still - TimeSpan.FromSeconds(1));
+        var early = release.Stage;
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddMinutes(8) + ReleasePairs.Still);
+
+        Assert.Equal(Stages.Ready, early);
+        Assert.Equal(Stages.Analyze, release.Stage);
+        var said = Assert.Single(release.Comments, c => c.Body.Contains("harness:release-joined", StringComparison.Ordinal)).Body;
+        Assert.StartsWith("#4, #5 joined this release's scope after its analysis read it: nothing is cut, and it goes back to Analyze.", said);
+        Assert.EndsWith(Markers.ReleaseJoined([4, 5]), said);
+        Assert.Empty(seen);
+        Assert.Empty(await locks.Named());
+
+        release.Stage = Stages.Ready;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready again.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3, 4, 5])}", board.Actor));
+        release.TouchedAt = DateTimeOffset.UtcNow;
+
+        Assert.Empty(await Regrown(board, reader));
+    }
+
+    // A release goes back to its analysis once for a set of stories, whatever the analysis that follows
+    // records: sent back for #4 and armed again by an analysis whose record lacks it, it is neither held
+    // nor sent back for #4 again — by the pass that reads the board, or by one that still carries the
+    // older reading. A story that joins after that is a new set, and sends it back.
+    [Fact]
+    public async Task AReleaseIsNotSentBackTwiceForTheSameStoriesWhateverItsAnalysisRecords()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]);
+        release.Milestone = plan;
+        board.Add(3, "read by the analysis", stage: Stages.Merged).Milestone = plan;
+        board.Add(4, "added by a person", stage: Stages.Merged).Milestone = plan;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        var reader = Passes(board, "shop/v1.2.0");
+        var locks = new PairLocks();
+        var seen = new Dictionary<int, (string Joined, DateTimeOffset Since)>();
+        var at = DateTimeOffset.UtcNow;
+        var stale = await Regrown(board, reader);
+        await Return(board, locks, stale, seen, at);
+        await Return(board, locks, stale, seen, at + ReleasePairs.Still);
+        var sent = release.Stage;
+        release.Stage = Stages.Ready;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready again.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        release.TouchedAt = DateTimeOffset.UtcNow.AddSeconds(1);
+
+        var again = await Regrown(board, reader);
+        await Return(board, locks, stale, seen, at.AddHours(1));
+        await Return(board, locks, stale, seen, at.AddHours(1) + ReleasePairs.Still);
+        var held = release.Stage;
+        board.Add(5, "added after it came back", stage: Stages.Merged).Milestone = plan;
+        var grown = await Regrown(board, reader);
+        await Return(board, locks, grown, seen, at.AddHours(2));
+        await Return(board, locks, grown, seen, at.AddHours(2) + ReleasePairs.Still);
+
+        Assert.Equal([4], Assert.Single(stale).Joined);
+        Assert.Equal(Stages.Analyze, sent);
+        Assert.Empty(again);
+        Assert.Equal(Stages.Ready, held);
+        Assert.Equal([5], Assert.Single(grown).Joined);
+        Assert.Equal(Stages.Analyze, release.Stage);
+        Assert.Equal([Markers.ReleaseJoined([4]), Markers.ReleaseJoined([5])], release.Comments.Where(c => c.Body.Contains("harness:release-joined", StringComparison.Ordinal)).Select(c => c.Body[c.Body.IndexOf("<!--", StringComparison.Ordinal)..]));
+    }
+
+    // The board refuses the move back to Analyze: nothing is said on the issue, so the stories that joined
+    // are not counted as read by a release that never left Ready, and a later pass sends it back.
+    [Fact]
+    public async Task AReleaseTheBoardDidNotMoveIsNotSaidToHaveGoneBack()
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]);
+        release.Milestone = plan;
+        board.Add(3, "read by the analysis", stage: Stages.Merged).Milestone = plan;
+        board.Add(4, "added by a person", stage: Stages.Merged).Milestone = plan;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        var reader = Passes(board, "shop/v1.2.0");
+        var locks = new PairLocks();
+        var seen = new Dictionary<int, (string Joined, DateTimeOffset Since)>();
+        var at = DateTimeOffset.UtcNow;
+
+        await Return(board, locks, await Regrown(board, reader), seen, at);
+        board.NextSetStageThrows = new ProviderException("the board refused the move", 502);
+        await Return(board, locks, await Regrown(board, reader), seen, at + ReleasePairs.Still);
+        var refused = (release.Stage, release.Comments.Count);
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddHours(1));
+        await Return(board, locks, await Regrown(board, reader), seen, at.AddHours(1) + ReleasePairs.Still);
+
+        Assert.Equal((Stages.Ready, 1), refused);
+        Assert.Equal(Stages.Analyze, release.Stage);
+        Assert.Single(release.Comments, c => c.Body.Contains(Markers.ReleaseJoined([4]), StringComparison.Ordinal));
+        Assert.Empty(await locks.Named());
+    }
+
+    // The release was moved, or began its cut, while its scope stood still: it is left where it stands.
+    // One whose last analysis recorded no scope — an older harness's — is left as it is, whatever an
+    // earlier analysis recorded.
+    [Theory]
+    [InlineData("moved")]
+    [InlineData("older")]
+    public async Task AReleaseAPersonMovedOrAnOlderHarnessAnalyzedIsNotSentBack(string how)
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(M13).Number;
+        var release = board.Add(7, "Shop 1.3", labels: ["release", "area:shop"]);
+        release.Milestone = plan;
+        board.Add(3, "read by the analysis", stage: Stages.Merged).Milestone = plan;
+        board.Add(4, "added by a person", stage: Stages.Merged).Milestone = plan;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready.\n\n{Markers.ReleaseAnalyzed("1.3.0")}\n{Markers.ReleaseScope([3])}", board.Actor));
+        if (how == "older") release.Comments.Add(new(DateTimeOffset.UtcNow, $"Ready, by an older harness.\n\n{Markers.ReleaseAnalyzed("1.3.0")}", board.Actor));
+        var reader = Passes(board, "shop/v1.2.0");
+        var seen = new Dictionary<int, (string Joined, DateTimeOffset Since)>();
+        var at = DateTimeOffset.UtcNow;
+
+        var grown = await Regrown(board, reader);
+        await Return(board, new PairLocks(), grown, seen, at);
+        if (how == "moved") release.Stage = Stages.InProgress;
+        await Return(board, new PairLocks(), grown, seen, at + ReleasePairs.Still);
+
+        Assert.Equal(how == "older" ? 0 : 1, grown.Count);
+        Assert.Equal(how == "moved" ? Stages.InProgress : Stages.Ready, release.Stage);
+        Assert.DoesNotContain(release.Comments, c => c.Body.Contains("harness:release-joined", StringComparison.Ordinal));
     }
 }

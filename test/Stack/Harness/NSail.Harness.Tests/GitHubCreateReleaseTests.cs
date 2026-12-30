@@ -97,6 +97,20 @@ public class GitHubCreateReleaseTests
         Assert.Equal(("/repos/o/r/releases", """{"tag_name":"shop/v1.4.0","name":"shop/v1.4.0","generate_release_notes":true}"""), Assert.Single(handler.Posts));
     }
 
+    // A build published before its version is a pre-release, and never the repository's latest.
+    [Theory]
+    [InlineData(null, """{"tag_name":"shop/v1.4.0-rc.1","name":"shop/v1.4.0-rc.1","generate_release_notes":true,"prerelease":true,"make_latest":"false"}""")]
+    [InlineData("shop/v1.3.0", """{"tag_name":"shop/v1.4.0-rc.1","name":"shop/v1.4.0-rc.1","body":"What changed since 1.3.1","prerelease":true,"make_latest":"false"}""")]
+    public async Task ABuildWithASuffixIsPublishedAsAPreRelease(string? previous, string page)
+    {
+        var handler = new Notes();
+        var (repo, _) = Repo(handler);
+
+        await repo.CreateRelease("shop/v1.4.0-rc.1", previous: previous);
+
+        Assert.Equal(page, handler.Posts[^1].Body);
+    }
+
     [Fact]
     public async Task ATagThatNeverAppearsFailsTheCut()
     {

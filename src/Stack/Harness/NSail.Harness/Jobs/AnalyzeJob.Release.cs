@@ -12,7 +12,9 @@ namespace NSail.Harness.Jobs;
 // The analysis of a release issue (ReleaseIssues): the same seat and prompt read `release.md` — what the
 // release would cut — and end `ready`, which arms it, or `ruling`. Beside its comment and labels the seat
 // may name blockers (`blockers.txt`) and stories to give the release's milestone (`scope.txt`), one issue
-// a line (`#123`, `{key}#123`); a story's outputs mean nothing here and are left where they lie.
+// a line (`#123`, `{key}#123`); a story's outputs mean nothing here and are left where they lie. Its word
+// records what the issue asked for and the scope it read, with what its own `scope.txt` added: a story that
+// joins the scope of a release in Ready after that sends it back here (ReleasePairs.Return).
 public sealed partial class AnalyzeJob
 {
     // What a story's analysis writes and a release's does not use.
@@ -27,6 +29,10 @@ public sealed partial class AnalyzeJob
     // What the release asked for when its seat's `release.md` was laid (ReleaseBrief.Asks).
     string? _asks;
 
+    // The stories of the release's scope when its seat's `release.md` was laid, and the ones its
+    // `scope.txt` gave the milestone since (Markers.ReleaseScope).
+    HashSet<int>? _scope;
+
     bool IsRelease(IReadOnlySet<string> labels)
     {
         return ctx.Options.Board.ReleaseLabel is { Length: > 0 } label && labels.Contains(label);
@@ -39,6 +45,20 @@ public sealed partial class AnalyzeJob
     // branch carries beyond both since the last release, which ships and is walked with the rest, and the
     // epics the cut would ship half done, each with its stories that go in this cut and the ones still
     // open out of this release. Titles are the board's text: laid fenced, a line each under its reference.
+    // What the seat is told of a release that comes back to its analysis: that an earlier one stands on
+    // the issue, and what the scope took or lost since that one read it. Null on a first analysis.
+    async Task<string?> Earlier(int n, CancellationToken ct)
+    {
+        var comments = await ctx.Board.Comments(n, ct);
+        var login = await ctx.Repo.Login(ct);
+        if (!comments.Any(c => ctx.Markers.Wrote(c, login) && Markers.ReleaseAnalyzedOf(c.Body) is not null)) return null;
+        const string again = "Earlier analysis: this release was analyzed before and came back — its last analysis is a comment on the issue; read it, and say what changes.";
+        if (ReleaseIssues.Analysis(comments, ctx.Markers, login) is not { } read) return $"{again} It recorded no scope: what joined since is not known.";
+        var joined = _scope!.Except(read).Order().Select(ctx.Names.Ref).ToList();
+        var left = read.Except(_scope!).Order().Select(ctx.Names.Ref).ToList();
+        return $"{again} Joined the scope since it read it: {(joined.Count == 0 ? "nothing" : string.Join(", ", joined))}. Left it: {(left.Count == 0 ? "nothing" : string.Join(", ", left))}.";
+    }
+
     async Task<string> ReleaseDossier(int n, string dir, CancellationToken ct)
     {
         if (await ReleaseBrief.Read(ctx, n, ct) is not { } brief)
@@ -46,6 +66,7 @@ public sealed partial class AnalyzeJob
             return "Product: none — it wears the label of no one product, or no release worker cuts the one it names. Nothing cuts it until it wears exactly one product's label.\n";
         }
         _asks = brief.Asks;
+        _scope = [.. brief.Tree.InScope(brief.Issue)];
         var last = (await ctx.Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
         var lines = new List<string> { $"Product: {brief.Product}" };
         var fenced = new List<string>();
@@ -69,6 +90,7 @@ public sealed partial class AnalyzeJob
             lines.Add($"Milestone: {(brief.Tag is null ? "the one below" : $"`{plan.Title.Trim()}`")}, worn by {plan.Issues} issue(s), this one among them{due}{(plan.Open ? "" : ", closed")}.");
         }
         lines.Add($"Last published: {(last is null ? "none" : $"`{last}`")}");
+        if (await Earlier(n, ct) is { } earlier) lines.Add(earlier);
 
         async Task Hang(FamilyStory story, int depth, string strays = "")
         {
@@ -89,8 +111,13 @@ public sealed partial class AnalyzeJob
         }
         else
         {
-            lines.Add(brief.Members.Count == 0 ? "The milestone's issues: none but this one." : "The milestone's issues, the release's scope:");
+            // What a closed release issue or a closed red of the milestone left open under it is placed by
+            // that milestone, and is scope as the pass reads it.
+            var listed = brief.Members.SelectMany(m => brief.Under(m.Number).Select(u => u.Number).Prepend(m.Number)).ToHashSet();
+            var left = brief.Below.Select(b => b.Story).Where(s => s.Open && _scope.Contains(s.Number) && !listed.Contains(s.Number)).DistinctBy(s => s.Number).ToList();
+            lines.Add(brief.Members.Count == 0 && left.Count == 0 ? "The milestone's issues: none but this one." : "The milestone's issues, the release's scope:");
             foreach (var member in brief.Members) await Hang(member, 0);
+            foreach (var story in left) await Hang(story, 0, " — left open under a closed issue of this milestone");
         }
         lines.Add("");
         lines.Add(brief.Children.Count == 0 ? "What hangs from it: nothing." : "What hangs from it (the reds of its cut; its scope is its milestone's issues):");
@@ -209,11 +236,13 @@ public sealed partial class AnalyzeJob
                 if (story.Milestone is { } worn)
                 {
                     if (worn.Number != milestone.Number) throw new ProviderException("it wears another", 422);
+                    _scope?.Add(number);
                     continue;
                 }
                 var its = products.Where(p => p.Value.Any(story.Has)).Select(p => p.Key).ToList();
                 if (its.Count > 0 && (product is null || !its.Contains(product, StringComparer.OrdinalIgnoreCase))) throw new ProviderException("it is another product's", 422);
                 await ctx.Board.SetMilestone(number, milestone.Number, ct);
+                _scope?.Add(number);
             }
             catch (ProviderException)
             {
@@ -252,6 +281,6 @@ public sealed partial class AnalyzeJob
         }
         var left = StoryOutputs.Where(o => File.Exists(Path.Combine(outDir, o)) || Directory.Exists(Path.Combine(outDir, o))).ToList();
         if (left.Count > 0) await File.AppendAllTextAsync(logPath, $"== {ctx.Names.Ref(n)}: {string.Join(", ", left)} are a story's outputs, a release has none — ignored\n", ct);
-        return _asks is null ? comment : $"{comment.TrimEnd()}\n\n{Markers.ReleaseAnalyzed(_asks)}";
+        return _asks is null ? comment : $"{comment.TrimEnd()}\n\n{Markers.ReleaseAnalyzed(_asks)}{(_scope is null ? "" : $"\n{Markers.ReleaseScope(_scope)}")}";
     }
 }

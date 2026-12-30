@@ -40,6 +40,9 @@ sealed class RedRig : IDisposable
     public HarnessOptions Options { get; }
     public JobContext Ctx { get; private set; } = null!;
 
+    // The fleet's locks as the jobs reach them, where a test holds any.
+    public IStoryLock? Locks { get; init; }
+
     public RedRig(int builds = 1)
     {
         Repo = new Host(Remote, Path.Combine(Root, "host"));
@@ -125,6 +128,7 @@ sealed class RedRig : IDisposable
             Seats, Options, dotnet is null ? [] : [dotnet], NullLoggerFactory.Instance, Leases)
         {
             Builder = Builders.For(Options.Repositories[0].Build, () => Options.BuildNodes),
+            Locks = Locks,
         };
         Seats.Leases = Leases;
         await Write("shop.paths", "shop/\ntests/\n");
@@ -225,7 +229,8 @@ sealed class RedRig : IDisposable
     public async Task Released(string tag, string sha)
     {
         await Shell.Git(Remote, "tag", tag, sha);
-        Repo.Newest = new Release(tag, DateTimeOffset.UtcNow);
+        if (ReleaseVersion.PreRelease(tag)) Repo.Builds.Add(new Release(tag, DateTimeOffset.UtcNow));
+        else Repo.Newest = new Release(tag, DateTimeOffset.UtcNow);
     }
 
     public Task Push(string sha, string branch)
@@ -296,6 +301,14 @@ sealed class RedRig : IDisposable
 
         // The releases published before the newest, newest first.
         public List<Release> Older { get; } = [];
+
+        // The pre-releases, which no list of the releases shows.
+        public List<Release> Builds { get; } = [];
+
+        public async Task<Release?> ReleaseAt(string tag, CancellationToken ct = default)
+        {
+            return (await Releases(ct)).Concat(Builds).FirstOrDefault(r => r.Tag == tag);
+        }
 
         public List<(string Workflow, string Inputs)> Dispatched { get; } = [];
 
@@ -382,6 +395,11 @@ sealed class RedRig : IDisposable
         // What a PR's description says, for the ones that say anything.
         public Dictionary<int, string> Bodies { get; } = [];
 
+        public override Task<IReadOnlyList<MergedPr>> MergedPrs(CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<MergedPr>>([.. Merged.Select(pr => new MergedPr(pr, Bodies.GetValueOrDefault(pr.Number, "")))]);
+        }
+
         // What happens on the code host when a status of this context is written.
         public Action<string>? Marking { get; set; }
 
@@ -461,6 +479,19 @@ sealed class RedRig : IDisposable
         public new Task<bool> Holds(string reference, string sha, CancellationToken ct = default)
         {
             return Task.FromResult(reference == "v1.0.1");
+        }
+
+        public new Task<IReadOnlyList<PrRef>> PrsOf(int story, string state, CancellationToken ct = default)
+        {
+            return Task.FromResult<IReadOnlyList<PrRef>>([.. (state == "open" ? Open : state == "merged" ? Merged : []).Where(p => p.Head != "leo/part")]);
+        }
+
+        // What it answers of a commit where it is not Holds: null, it knows no such commit or reference.
+        public Func<string, bool?>? Knows { get; set; }
+
+        public async Task<bool?> Reaches(string reference, string sha, CancellationToken ct = default)
+        {
+            return Knows is null ? await Holds(reference, sha, ct) : Knows(reference);
         }
     }
 

@@ -516,6 +516,129 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return ReleaseTagLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
     }
 
+    // On a release issue whose product's releases have rings: the address its ring answers at and the build it was
+    // given. The newest stands, and the release's stories are walked there (ReleaseRing). The walker's credentials go
+    // where it points: a harness reads the word of its own login alone (ReleaseRun), and says it again where another
+    // login of the fleet did.
+    public static string ReleaseRing(string url, string tag)
+    {
+        return $"<!-- harness:ring {url} {tag} -->";
+    }
+
+    // The release issue said that its walked builds lack this story's fix of an earlier line.
+    public static string ReleaseWithout(int story)
+    {
+        return $"<!-- harness:release-without {story} -->";
+    }
+
+    // The release issue said that this build is of what it asked for before its milestone was changed.
+    public static string ReleaseOther(string tag)
+    {
+        return $"<!-- harness:release-other {tag} -->";
+    }
+
+    // On a release issue whose product's releases have rings: a build published before its version, and the commit it
+    // is of. The newest of what the issue asks for is what its ring takes and, once walked, the commit its version is published at.
+    public static string ReleaseBuilt(string tag, string sha)
+    {
+        return $"<!-- harness:release-built {tag} {sha} -->";
+    }
+
+    static readonly Regex ReleaseBuiltLine = new(@"^<!-- harness:release-built ([^\s>]+) ([0-9a-f]{7,40}) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Tag, string Sha)? ReleaseBuiltOf(string body)
+    {
+        return ReleaseBuiltLine.Match(body) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Value) : null;
+    }
+
+    // The ship of a build is done: the stories it moved to Released or gave the release's milestone, whose walk is
+    // due since. With no such word the build is still to be shipped on the board, and nothing is said walked.
+    public static string BuildShipped(string tag, IEnumerable<int> stories)
+    {
+        return $"<!-- harness:build-shipped {tag} {string.Join(',', stories)} -->";
+    }
+
+    // A release said that it cannot be told whether this build carries these stories; 0 for what it carries at all.
+    public static string BuildUnsure(string tag, IEnumerable<int> stories)
+    {
+        return $"<!-- harness:build-unsure {tag} {string.Join(',', stories)} -->";
+    }
+
+    // A release said that these PRs are in a build of it and of no story.
+    public static string BuildStrays(IEnumerable<int> prs)
+    {
+        return $"<!-- harness:build-strays {string.Join(',', prs)} -->";
+    }
+
+    static readonly Regex BuildStraysLine = new(@"^<!-- harness:build-strays ([0-9,]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlyList<int> BuildStraysOf(string body)
+    {
+        return BuildStraysLine.Match(body) is { Success: true } m ? [.. m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(n => int.Parse(n, System.Globalization.CultureInfo.InvariantCulture))] : [];
+    }
+
+    // A release said that it waits for a story its build carries and no worker takes.
+    public static string BuildWaits(int story)
+    {
+        return $"<!-- harness:build-waits {story} -->";
+    }
+
+    static readonly Regex BuildShippedLine = new(@"^<!-- harness:build-shipped ([^\s>]+) ([0-9,]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Tag, IReadOnlyList<int> Stories)? BuildShippedOf(string body)
+    {
+        if (BuildShippedLine.Match(body) is not { Success: true } m) return null;
+        return (m.Groups[1].Value, [.. m.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(n => int.Parse(n, System.Globalization.CultureInfo.InvariantCulture))]);
+    }
+
+    // The release's ring was asked for at this build: how long it is waited for is counted from here.
+    public static string RingAsked(string tag)
+    {
+        return $"<!-- harness:ring-asked {tag} -->";
+    }
+
+    static readonly Regex RingAskedLine = new(@"^<!-- harness:ring-asked ([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? RingAskedOf(string body)
+    {
+        return RingAskedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // The ring failed at this build, and is asked for once more.
+    public static string RingFailed(string tag)
+    {
+        return $"<!-- harness:ring-failed {tag} -->";
+    }
+
+    static readonly Regex RingFailedLine = new(@"^<!-- harness:ring-failed ([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static string? RingFailedOf(string body)
+    {
+        return RingFailedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // The ring waits for a hand, and is asked for again once `hand` is lifted.
+    public const string RingHeld = "<!-- harness:ring-held -->";
+
+    // The issue said what its ring waits for, which ends by itself: said again only once the ring was up in between.
+    public const string RingWaits = "<!-- harness:ring-waits -->";
+
+    // The ring the issue said gone is still not removed: said once.
+    public const string RingStays = "<!-- harness:ring-stays -->";
+
+    // The release's ring is removed to be made anew: how long its removal is waited for is counted from here.
+    public const string RingAnew = "<!-- harness:ring-anew -->";
+
+    // The release has no ring any more.
+    public const string RingGone = "<!-- harness:ring-gone -->";
+
+    static readonly Regex ReleaseRingLine = new(@"^<!-- harness:ring (https?://[^\s>]+) ([^\s>]+) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static (string Url, string Tag)? ReleaseRingOf(string body)
+    {
+        return ReleaseRingLine.Match(body) is { Success: true } m && Uri.TryCreate(m.Groups[1].Value, UriKind.Absolute, out _) ? (m.Groups[1].Value, m.Groups[2].Value) : null;
+    }
+
     // Beside a release's analysis: what the issue asked for as the seat read it (ReleaseBrief.Asks). A cut
     // whose issue asks for something else by then is not made.
     public static string ReleaseAnalyzed(string asks)
@@ -528,6 +651,35 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     public static string? ReleaseAnalyzedOf(string body)
     {
         return ReleaseAnalyzedLine.Match(body) is { Success: true } m ? m.Groups[1].Value : null;
+    }
+
+    // Beside a release's analysis: the stories of its scope as the seat read them (ReleaseIssues.InScope),
+    // with the ones its own `scope.txt` gave the milestone. A story the scope holds later and this lacks
+    // joined after the analysis (ReleaseIssues.Joined).
+    public static string ReleaseScope(IEnumerable<int> stories)
+    {
+        return $"<!-- harness:release-scope:{string.Join(',', stories.Distinct().Order())} -->";
+    }
+
+    static readonly Regex ReleaseScopeLine = new(@"^<!-- harness:release-scope:([0-9,]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IReadOnlySet<int>? ReleaseScopeOf(string body)
+    {
+        return ReleaseScopeLine.Match(body) is { Success: true } m ? m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet() : null;
+    }
+
+    // On a release issue, once per set: these stories joined its scope after its analysis read it, so it is
+    // analyzed again.
+    public static string ReleaseJoined(IEnumerable<int> stories)
+    {
+        return $"<!-- harness:release-joined:{string.Join(',', stories.Distinct().Order())} -->";
+    }
+
+    static readonly Regex ReleaseJoinedLine = new(@"^<!-- harness:release-joined:([0-9,]*) -->[ \t]*\r?$", RegexOptions.Multiline);
+
+    public static IEnumerable<int> ReleaseJoinedOf(string body)
+    {
+        return ReleaseJoinedLine.Match(body) is { Success: true } m ? m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse) : [];
     }
 
     // On a release issue, once: its analysis read one thing and the issue asks for another, so it is

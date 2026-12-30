@@ -47,7 +47,7 @@ sealed class MemoryBoard : IBoard
     {
         StoriesReads++;
         IReadOnlyList<Issue> open = Cards.Where(c => c.Value.ClosedAt is null)
-            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, c.Value.Children.Count, c.Value.OpenBlockers.ToList(), -1, false,
+            .Select(c => new Issue(c.Key, c.Value.Title, c.Value.Labels.ToHashSet(), c.Value.Stage, c.Value.Children.Count, c.Value.OpenBlockers.ToList(), -1, c.Value.Milestone is not null,
                 Cards.Where(p => p.Value.Children.Contains(c.Key)).Select(p => p.Key).FirstOrDefault(), 0)
             {
                 TouchedAt = c.Value.TouchedAt,
@@ -228,9 +228,13 @@ sealed class MemoryBoard : IBoard
     // The stories whose thread was read, in order.
     public List<int> ThreadReads { get; } = [];
 
+    // The stories whose thread does not read.
+    public HashSet<int> Unreadable { get; } = [];
+
     public Task<IReadOnlyList<StoryComment>> Comments(int story, CancellationToken ct = default)
     {
         ThreadReads.Add(story);
+        if (Unreadable.Contains(story)) throw new ProviderException("the thread did not read", 502);
         return Task.FromResult<IReadOnlyList<StoryComment>>(Cards.TryGetValue(story, out var card) ? card.Comments.ToList() : []);
     }
 
@@ -408,22 +412,20 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    // How many closes of a milestone the board refuses before it takes one.
+    public int RefusedCloses { get; set; }
+
     public Task CloseMilestone(int milestone, CancellationToken ct = default)
     {
+        if (RefusedCloses-- > 0) throw new ProviderException("the board refused the close", 502);
         Plans[milestone] = Plans[milestone] with { Open = false };
         return Task.CompletedTask;
     }
 
-    // When set, a story created with a milestone is not in Wearing's answer until it is taken out of
-    // Unlisted: a list that lags behind the write.
-    public bool ListsLate { get; set; }
-
-    public HashSet<int> Unlisted { get; } = [];
-
     public Task<IReadOnlyList<FamilyStory>> Wearing(int milestone, string? label = null, CancellationToken ct = default)
     {
         WearingAsked.Add(milestone);
-        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards.Where(c => c.Value.Milestone == milestone && !Unlisted.Contains(c.Key) && (label is null || c.Value.Labels.Contains(label))).OrderBy(c => c.Key)
+        return Task.FromResult<IReadOnlyList<FamilyStory>>(Cards.Where(c => c.Value.Milestone == milestone && (label is null || c.Value.Labels.Contains(label))).OrderBy(c => c.Key)
             .Select(c => new FamilyStory(c.Key, c.Value.Title, c.Value.ClosedAt is null) { SubIssues = c.Value.Children.Count, Milestone = Worn(c.Value) }).ToList());
     }
 
@@ -431,7 +433,6 @@ sealed class MemoryBoard : IBoard
     {
         var n = await CreateStory(title, body, labels, ct);
         Cards[n].Milestone = milestone;
-        if (ListsLate) Unlisted.Add(n);
         return n;
     }
 

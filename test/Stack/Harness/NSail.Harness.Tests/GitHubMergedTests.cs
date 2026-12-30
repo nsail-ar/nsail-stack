@@ -91,6 +91,24 @@ public class GitHubMergedTests
         Assert.DoesNotContain(hub.Sent, s => s.Contains("/search/", StringComparison.Ordinal));
     }
 
+    // The list a build is read against leaves none out: neither one that names no story nor one from outside the crew, each
+    // with its description.
+    [Fact]
+    public async Task EveryMergedPrIsListedWithItsDescriptionWhoeverOpenedItAndWhateverItNames()
+    {
+        var hand = Node(9, 3, Now, author: "leo").Replace("\"app#3: x\"", "\"docs: the guide\",\"body\":\"Story: #3\"", StringComparison.Ordinal).Replace("story/app-3", "leo/guide", StringComparison.Ordinal);
+        var hub = new Hub([hand], [Node(8, 4, Now.AddHours(-1))]);
+        var repo = Repo(hub);
+
+        var prs = (await repo.MergedPrs()).OrderBy(p => p.Pr.Number).ToList();
+
+        Assert.Equal([(8, "app#4: x", ""), (9, "docs: the guide", "Story: #3")], prs.Select(p => (p.Pr.Number, p.Pr.Title, p.Body)));
+        Assert.Equal(("m9", "leo/guide", "main"), (prs[1].Pr.MergeSha, prs[1].Pr.Head, prs[1].Pr.Base));
+        await repo.MergedPrs();
+        Assert.Equal(2, hub.Listed);
+        Assert.Empty(await repo.PrsOf(3, "merged"));
+    }
+
     [Fact]
     public async Task TheStorysMergeIsItsNewest()
     {
