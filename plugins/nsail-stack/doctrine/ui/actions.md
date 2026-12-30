@@ -72,14 +72,15 @@ complaint the rule answers: a phone's title row came out three different heights
 - **Stated once, for every container.** A height that changed with what the face is drawn
   inside would be the per-caller branch [principles.md](../principles.md) refuses — one
   declaration in `ns-mud.css`, reaching the worded face wherever the house draws one
-  (`NsButton`, `NsLink`, `NsSubmit`, `NsClose`, `NsMenu`'s labelled trigger) and the link a
-  tapped `NsChip`'s bubble carries.
+  (`NsButton`, `NsLink`, `NsSubmit`, `NsClose`, `NsMenu`'s labelled trigger), an
+  `NsSegmentedControl`'s option and the link a tapped `NsChip`'s bubble carries.
 - **The icon-only square is the worded face's height under either pointer**
   ([styling.md](styling.md)): under a fine one it takes the worded face's height at its size
   (36px at `Md`), and under a coarse one it is already 44px by construction (its padding brings
   the vendor's glyph for its size to the floor), so the floor leaves
   it exactly as it is. It is a `min-height` for that reason — a square whose box this grew would
-  be the rectangle again.
+  be the rectangle again. An `NsSegmentedControl`'s option keeps the worded height too once its
+  word goes, but is no square: it keeps its side padding.
 - **The flat worded anchor gets its own box.** A bare `<a>` has none to grow, so `NsLink`'s
   Inline face wears `ns-link` (`ns-mud.css`) for exactly that — `inline-flex`, nothing a plain
   word needed to change — and the floor reaches it there instead of through `.mud-button`. It
@@ -320,13 +321,13 @@ breakpoint anyway. There is no second knob.
   `Icon` beside it (an `NsLink`'s glyph, an `NsMenu`'s `Content`) — which is a face the markup
   cannot tell from a worded one — and an `ActionItem` built by hand, whose `Name` is a literal
   the caller chose rather than a handler's identifier.
-- **The bubble's text is `data-ns-whisper`**, which `NsButton` and `NsLink` write from `Label`
-  (and the chord where there is one) on every `As`, beside the `aria-label` that stays the bare
-  name. A control handed no `Label` declares neither: a glyph-only face is a bare glyph to the
-  pointer and anonymous to a screen reader, and a boxed face with a word in its label span
-  whispers that span's words once they are cut or hidden, which still names it to the pointer
-  alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`** until it is
-  given a name it can restate.
+- **The bubble's text is `data-ns-whisper`**, which `NsButton`, `NsLink` and `NsSegmentedControl`'s
+  options write from `Label` (and the chord where there is one) on every `As`, beside the
+  `aria-label` that stays the bare name. A control handed no `Label` declares neither: a glyph-only
+  face is a bare glyph to the pointer and anonymous to a screen reader, and a boxed face with a
+  word in its label span whispers that span's words once they are cut or hidden, which still names
+  it to the pointer alone. **`NsSubmit` names itself with its CONTENT and must stay at `Always`**
+  until it is given a name it can restate.
 - **A worded button that answers a chord shows it after its word only where the page asks**:
   `KeyCap` on the control (`NsButton`, `NsSubmit`, the worded `NsClose`, the chromed face of `NsLink` and `NsPageLink`),
   off by default and chosen control by control, because a shortcut shown everywhere is noise —

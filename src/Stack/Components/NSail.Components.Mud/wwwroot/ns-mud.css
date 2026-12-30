@@ -895,10 +895,10 @@
    wherever the house draws one — NsButton, NsSubmit, NsClose, NsMenu's labelled trigger —
    through .mud-button, that face and nothing else wears, and NsLink's own Inline face too —
    a bare anchor that draws no `.mud-button` at all — through `.ns-link` beside it in the same
-   declaration, and the link a tapped chip's bubble carries (THE TAPPED BUBBLE), one floor
-   stated once for all three. */
+   declaration, an option of a segmented control (`.ns-segment`), and the link a tapped chip's
+   bubble carries (THE TAPPED BUBBLE), one floor stated once for all four. */
 @media (pointer: coarse) {
-    .mud-button, .ns-link, .ns-whisper-tap a {
+    .mud-button, .ns-link, .ns-segment, .ns-whisper-tap a {
         min-height: 44px;
     }
 }
@@ -3369,6 +3369,85 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-important.mud-button-filled:hover {
     background-color: var(--ns-accent-soft-hover);
+}
+
+/* THE SEGMENTED CONTROL (NsSegmentedControl): joined boxes in one frame, each border shared, so
+   neighbours touch and none is drawn twice. The type is the filled button's, and the height is
+   that button's too: one line of the text and 6px on either side, the border counted in. It is
+   stated and not left to the content, because an option whose word the container took away holds
+   a glyph shorter than the line, and the control would stand lower than the button beside it.
+
+   The picked option wears NsAs.Important's wash and the accent as ink, flat, and it is not
+   deepened under the pointer: pressing it does nothing. The line under it is the mark that is not
+   a colour, a border because forced colours drop backgrounds and shadows. It is drawn over the
+   box and the weight stays put, so a pick changes no width. */
+.ns-segmented {
+    display: inline-flex;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.ns-segment {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-width: 0;
+    block-size: calc(1lh + 12px);
+    padding: 0 15px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    background-color: transparent;
+    color: var(--mud-palette-text-primary);
+    font-family: var(--mud-typography-button-family);
+    font-size: var(--mud-typography-button-size);
+    font-weight: var(--mud-typography-button-weight);
+    line-height: var(--mud-typography-button-lineheight);
+    letter-spacing: var(--mud-typography-button-letterspacing);
+    text-transform: var(--mud-typography-button-text-transform);
+    cursor: pointer;
+}
+
+.ns-segment + .ns-segment {
+    border-inline-start-width: 0;
+}
+
+.ns-segment:first-child {
+    border-start-start-radius: var(--mud-default-borderradius);
+    border-end-start-radius: var(--mud-default-borderradius);
+}
+
+.ns-segment:last-child {
+    border-start-end-radius: var(--mud-default-borderradius);
+    border-end-end-radius: var(--mud-default-borderradius);
+}
+
+.ns-segment > .mud-icon-root {
+    flex: 0 0 auto;
+}
+
+.ns-segment:hover {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.ns-segment[aria-checked="true"] {
+    background-color: var(--ns-accent-soft);
+    color: var(--ns-accent-ink, var(--mud-palette-text-primary));
+    cursor: default;
+}
+
+.ns-segment[aria-checked="true"]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 8px;
+    inset-block-end: 0;
+    border-block-end: 2px solid var(--ns-accent-ink, var(--mud-palette-text-primary));
+}
+
+/* The focus ring stands outside the box, where the next option would paint over it. */
+.ns-segment:focus-visible {
+    z-index: 1;
 }
 
 /* THE REFUSED ACT, and it is not a rank. Its ink is answered a file away,
