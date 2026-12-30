@@ -37,25 +37,31 @@ public sealed class AfterCommit
     readonly List<Func<Task>> _registered = [];
     bool _open;
     readonly ILogger<AfterCommit>? _logger;
+    readonly IEnumerable<IAfterCommitCarrier> _carriers;
 
     // Optional: AddMessaging composes no logging, and a client host may compose none at all.
     // The drain below is the only thing here that has anything to say.
-    public AfterCommit(ILogger<AfterCommit>? logger = null)
+    public AfterCommit(ILogger<AfterCommit>? logger = null, IEnumerable<IAfterCommitCarrier>? carriers = null)
     {
         _logger = logger;
+        _carriers = carriers ?? [];
     }
 
     /// <summary>Registers <paramref name="work"/> to run right after the operation commits.
     /// Everything it needs it carries as a value: it runs with the transaction already closed,
     /// so reaching back into the handler's <c>DbContext</c> from inside it reads a change
-    /// tracker nobody will save again.</summary>
+    /// tracker nobody will save again. A send it makes is gated as the caller's own; one it marks
+    /// as delegated runs under the gate's verdict in force where the work was registered
+    /// (permissions.md, Evaluation).</summary>
     public void Register(Func<Task> work)
     {
         ArgumentNullException.ThrowIfNull(work);
 
+        var carried = Carried(work);
+
         lock (_gate)
         {
-            _registered.Add(work);
+            _registered.Add(carried);
         }
     }
 
@@ -74,13 +80,23 @@ public sealed class AfterCommit
         {
             if (_open)
             {
-                _registered.Add(() => work(CancellationToken.None));
+                _registered.Add(Carried(() => work(CancellationToken.None)));
 
                 return Task.CompletedTask;
             }
         }
 
         return work(cancellationToken);
+    }
+
+    Func<Task> Carried(Func<Task> work)
+    {
+        foreach (var carrier in _carriers)
+        {
+            work = carrier.Carry(work);
+        }
+
+        return work;
     }
 
     // Set by the outermost send while its operation can still commit; cleared before the drain,

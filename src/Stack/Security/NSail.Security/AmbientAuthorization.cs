@@ -26,6 +26,11 @@ public static class AmbientAuthorization
     // verdict of the send it is nested in.
     static readonly AsyncLocal<AmbientGrant?> Granted = new();
 
+    // The verdict after-commit work was registered under. Apart from Granted because only a
+    // delegation the work opens may read it: a publish the work makes, or a send it does not
+    // mark, keeps the verdict of the flow that drains it.
+    static readonly AsyncLocal<AmbientGrant?> AtRegistration = new();
+
     public static bool FieldsVetted
     {
         get { return Granted.Value?.FieldsVetted ?? true; }
@@ -36,9 +41,10 @@ public static class AmbientAuthorization
         get { return Granted.Value?.EveryOrganization ?? false; }
     }
 
-    internal static bool Answered
+    // What a delegation opened on this flow runs under; null where no caller was answered.
+    internal static AmbientGrant? InForce
     {
-        get { return Granted.Value is not null; }
+        get { return AtRegistration.Value ?? Granted.Value; }
     }
 
     internal static Task Vetting(AmbientGrant grant, Func<Task> send)
@@ -54,11 +60,14 @@ public static class AmbientAuthorization
     // The value is written, the send is STARTED, and the write is undone before this method ever
     // awaits: the flow that was started captured it, and the caller — which has not awaited yet —
     // must not keep it. Same order of operations as AmbientPublish.Run, for the same reason.
+    // The registration's verdict goes off the flow: behind this one, this one is in force.
     internal static Task<TResult> Vetting<TResult>(AmbientGrant grant, Func<Task<TResult>> send)
     {
         var previous = Granted.Value;
+        var previousAtRegistration = AtRegistration.Value;
 
         Granted.Value = grant;
+        AtRegistration.Value = null;
 
         try
         {
@@ -67,6 +76,23 @@ public static class AmbientAuthorization
         finally
         {
             Granted.Value = previous;
+            AtRegistration.Value = previousAtRegistration;
+        }
+    }
+
+    internal static Task Registered(AmbientGrant grant, Func<Task> work)
+    {
+        var previous = AtRegistration.Value;
+
+        AtRegistration.Value = grant;
+
+        try
+        {
+            return work();
+        }
+        finally
+        {
+            AtRegistration.Value = previous;
         }
     }
 }
