@@ -662,11 +662,11 @@ public sealed partial class ReleaseJob
 
     // One release cuts at a time, across products (ReleaseIssues.Turn): before its cut starts the issue
     // takes the fleet's turn — under the turn's lock, the board and the locks read again, it moves to
-    // In-Progress unless another release goes on in its cut, and then says which: nothing is cut. Two
+    // In-Progress unless another release holds the turn, and then says which: nothing is cut. Two
     // machines may choose two releases, each among those it could start: the first under the lock stands
-    // In-Progress with its job's lock on it, and the second sees it (ReleaseIssues.Ahead). One that
-    // stopped going on — its job's lock lapsed, its red landed and nobody took it — holds no turn
-    // (ReleaseIssues.GoesOn). The lock a job died holding is let go by its machine's sweep, or by
+    // In-Progress with its job's lock on it, and the second sees it. This job's own lock, on the issue or
+    // on the red it takes to its cut, holds the turn for its release as any job's does: of two that hold
+    // it the first in line cuts. The lock a job died holding is let go by its machine's sweep, or by
     // anyone's once it lapsed (HarnessLoop.SweepCutLocks).
     async Task<string?> OutOfTurn(ReleaseBrief release, CancellationToken ct)
     {
@@ -678,29 +678,21 @@ public sealed partial class ReleaseJob
             var stories = await ctx.Board.Stories(ct);
             if (stories.FirstOrDefault(i => i.Number == n) is not { } mine) return $"release #{n} is no open issue";
             var login = await Repo.Login(ct);
-            var products = ReleaseIssues.Products(ctx.Options);
             var unsettled = new HashSet<int>();
-            var pressed = new Dictionary<int, ReleaseDispatch>();
             foreach (var other in stories.Where(i => i.Number != n && i.Has(release.Label) && i.Stage == Stages.InProgress))
             {
-                var said = await ctx.Board.Comments(other.Number, ct);
-                if (said.Any(c => ctx.Markers.Says(c, Markers.ReleasePublished, login))) unsettled.Add(other.Number);
-                else if (ReleaseDispatch.Last(said, ctx.Markers, login) is { } press)
-                {
-                    pressed[other.Number] = ReleaseDispatch.WaitOf(ctx.Options, ReleaseIssues.ProductOf(other.Labels, products)) is { } wait ? press with { Wait = wait } : press;
-                }
+                if (await ReleaseIssues.SaysPublished(ctx.Board, other.Number, ctx.Markers, login, ct)) unsettled.Add(other.Number);
             }
             var now = DateTimeOffset.UtcNow;
             var held = ctx.Locks is { } fleet ? await fleet.Holders(ct) : new Dictionary<int, LockHolder>();
-            var turn = new ReleaseIssues(stories, release.Label, products, new HashSet<int>(), i => IsSuiteRed(ctx.Options, i.Title))
+            var turn = new ReleaseIssues(stories, release.Label, ReleaseIssues.Products(ctx.Options), new HashSet<int>(), i => IsSuiteRed(ctx.Options, i.Title))
             {
                 Unsettled = unsettled,
-                Dispatched = pressed,
-                Live = held.Where(h => h.Key != Item.Story && now - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
+                Live = held.Where(h => now - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
                 Now = now,
                 Prefixes = ReleaseIssues.PrefixesOf(ctx.Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
-            }.Ahead(n);
-            if (turn is not null) return $"release #{n} {ReleaseIssues.AwaitsTurn(turn)}";
+            }.Turn([mine]);
+            if (turn is not null && turn.Number != n) return $"release #{n} {ReleaseIssues.AwaitsTurn(turn)}";
             if (mine.Stage != Stages.InProgress) await ctx.Board.SetStage(n, Stages.InProgress, ct);
             return null;
         }

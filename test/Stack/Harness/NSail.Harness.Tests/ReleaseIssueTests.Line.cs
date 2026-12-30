@@ -549,6 +549,7 @@ public partial class ReleaseIssueTests
         await rig.Run(Asked());
 
         Assert.Equal("release #7 waits for #46: main does not hold yet the pin that carries its merge", waiting.Summary);
+        Assert.True(waiting.Idle);
         Assert.Single(rig.Repo.Dispatched);
     }
 

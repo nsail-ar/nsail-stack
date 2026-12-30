@@ -82,8 +82,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
 
-    // The stories a job of the fleet runs now: the ones whose lock a harness renewed within the lapse a lock
-    // stands (Markers.ClaimLapse). A lock left longer is no job's, whether or not a sweep took it off yet.
+    // The stories a job of the fleet runs now: the ones whose lock a harness renewed within the lapse
+    // (Markers.ClaimLapse). A lock left longer is no job's, whether or not a sweep took it off yet.
     public IReadOnlySet<int> Live { get; init; } = new HashSet<int>();
 
     // Whether the release job said on the issue that its cut published.
@@ -679,23 +679,15 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         return first;
     }
 
-    // One release cuts at a time, across products, and this is the one whose turn it is. A release in its
-    // cut (InItsCut) keeps the turn only while it goes on (GoesOn), or while the plan says it could cut now
-    // (`able`) and something touched it within the lapse a lock stands: one that waits, or that no machine
-    // took up in that time, gives the turn up, and takes its place again when it can cut. Of those that
-    // keep it — the ones that go on before the ones to take up again —, else of those this machine would
-    // start now (`startable`), the first: a fix of a line before a version that opens one and before a
-    // preview, then the milestone due first (the furthest past, then the nearest; one with no date last),
-    // then the lowest number. Null with none.
-    public Issue? Turn(IReadOnlyCollection<Issue> able, IEnumerable<Issue> startable)
+    // One release cuts at a time, across products, as a courtesy and no guarantee: two that cut at once are
+    // only slower. A release in its cut (InItsCut) holds the turn while a job runs it or the board moved
+    // it within the lapse (Holds), and gives it up past that, whatever it waits for. Of those that hold
+    // it, else of those that would start now (`startable`), the first: a fix of a line before a version
+    // that opens one and before a preview, then the milestone due first (the furthest past, then the
+    // nearest; one with no date last), then the lowest number. Null with none.
+    public Issue? Turn(IEnumerable<Issue> startable)
     {
-        var cutting = issues.Where(InItsCut).ToList();
-        return First(cutting.Where(GoesOn)) ?? First(cutting.Where(i => Keeps(i, able))) ?? First(startable);
-    }
-
-    bool Keeps(Issue release, IReadOnlyCollection<Issue> able)
-    {
-        return GoesOn(release) || able.Contains(release) && Recent(release.TouchedAt);
+        return First(issues.Where(i => InItsCut(i) && Holds(i))) ?? First(startable);
     }
 
     // Whether the release is in its cut: from its start (In-Progress) to its published word. One a person
@@ -706,33 +698,15 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             && !Labels.Held.Any(release.Has) && ProductOf(release.Labels, products) is not null;
     }
 
-    // Whether a release in its cut goes on by itself: a job runs it (Runs); the workflow it pressed is
-    // awaited, for as long as its job waits and the lapse after; or a red of it is in work — open, in no
-    // hold, and still to land, or landed within the lapse, the time a release worker has to take it to
-    // its cut.
-    bool GoesOn(Issue release)
+    // Whether a release in its cut holds the turn: a live job's lock is on it or on a red of its cut
+    // (`Live`), or the board moved it, or a red of its cut, within the lapse (Markers.ClaimLapse). A red in
+    // a hold, in Backlog or behind an open blocker is in nobody's work, and holds nothing however lately
+    // it moved.
+    bool Holds(Issue release)
     {
-        return Runs(release)
-            || Dispatched.GetValueOrDefault(release.Number) is { } pressed && (pressed.Tag is not null || !pressed.Said) && Now - pressed.At < pressed.Wait + Markers.ClaimLapse
-            || Children[release.Number].Any(c => red(c) && !Labels.Held.Any(c.Has) && (!Stages.Landed.Contains(c.Stage) || Recent(c.TouchedAt)));
-    }
-
-    // Whether a job holds the release's lock, or the lock of a red of it.
-    bool Runs(Issue release)
-    {
-        return Live.Contains(release.Number) || Children[release.Number].Any(c => red(c) && Live.Contains(c.Number));
-    }
-
-    // The release in its cut this one waits behind as its job asks for the turn, the fleet's lock held
-    // (ReleaseJob.OutOfTurn); null when the turn is its own. A job never takes the turn from one a job
-    // runs — `Live` here leaves this job's own lock out. Past those, of the ones that go on, this one
-    // among them where it goes on itself, the first has it (First).
-    public Issue? Ahead(int mine)
-    {
-        var others = issues.Where(i => i.Number != mine && InItsCut(i) && GoesOn(i)).ToList();
-        if (First(others.Where(Runs)) is { } running) return running;
-        var own = issues.FirstOrDefault(i => i.Number == mine && InItsCut(i) && GoesOn(i));
-        return First(own is null ? others : others.Append(own)) is { } first && first.Number != mine ? first : null;
+        var reds = Children[release.Number].Where(red).ToList();
+        return Live.Contains(release.Number) || reds.Any(c => Live.Contains(c.Number)) || Recent(release.TouchedAt)
+            || reds.Any(c => !Labels.Held.Any(c.Has) && c.Stage != Stages.Backlog && !c.OpenBlockers.Any(b => b != c.Number) && Recent(c.TouchedAt));
     }
 
     bool Recent(DateTimeOffset? touched)
@@ -784,8 +758,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         // with `hand` off, it is cut again as any armed release.
         if (Dispatched.TryGetValue(issue.Number, out var pressed) && (pressed.Tag is not null || !pressed.Said))
         {
-            var wait = worker?.Options.PublishWait ?? pressed.Wait;
-            return (ReleaseWait.Pressed, $"{name} waits for {worker?.Options.Workflow ?? "its workflow"} to bring its version out: pressed {(Now - pressed.At).TotalMinutes:0} min ago, said after {wait.TotalMinutes:0}");
+            var said = worker is null ? "" : $", said after {worker.Options.PublishWait.TotalMinutes:0}";
+            return (ReleaseWait.Pressed, $"{name} waits for {worker?.Options.Workflow ?? "its workflow"} to bring its version out: pressed {(Now - pressed.At).TotalMinutes:0} min ago{said}");
         }
         if (issue.Stage == Stages.Ready && Joined(issue, Analyzed.GetValueOrDefault(issue.Number)) is { Count: > 0 } joined)
         {
@@ -821,12 +795,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // Per release key, the armed issue its worker cuts now, and what the plan says of the armed ones
     // that wait. `holds`: the keys whose cut waits for the check it needs, and why. `may`: whether a worker
-    // may start a job on this machine now. Of those with nothing to wait for that this machine could start,
-    // only the one whose turn it is starts (Turn): what two machines choose apart is settled by the job,
-    // under the fleet's lock (ReleaseJob.OutOfTurn).
-    public (IReadOnlyDictionary<string, Issue> Due, IReadOnlyList<string> Notes) Plan(IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds, Func<Worker, bool>? may = null)
+    // may start the release's job on this machine now — a job that ended with nothing to do rests here a
+    // while, and its release is not one to start meanwhile. Of those with nothing to wait for that this
+    // machine could start, only the one whose turn it is starts (Turn): what two machines choose apart is
+    // settled by the job, under the fleet's lock (ReleaseJob.OutOfTurn).
+    public (IReadOnlyDictionary<string, Issue> Due, IReadOnlyList<string> Notes) Plan(IReadOnlyList<Worker> workers, IReadOnlyDictionary<string, string> holds, Func<Worker, Issue, bool>? may = null)
     {
-        may ??= _ => true;
+        may ??= (_, _) => true;
         var due = new Dictionary<string, Issue>();
         var notes = new List<string>();
         if (label is null) return (due, notes);
@@ -869,9 +844,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
                     : $"release #{issue.Number} ({Titled(issue.Title)}): {string.Join(", ", strays)} hang{one} from it and wear{one} another milestone or none — no scope of the release, which is the issues that wear its milestone");
             }
         }
-        var able = new List<Issue>();
         var startable = new List<(string Key, Issue Issue, string Name)>();
-        var passed = new List<(Issue Issue, string Name, bool Waits)>();
+        var passed = new List<(Issue Issue, string Name)>();
         foreach (var (issue, product) in releases)
         {
             // A cut that is out, or said so with steps still to do, is finished whatever holds the issue since.
@@ -888,23 +862,21 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             {
                 // What stops a release another machine cuts is said there.
                 if (here is not null || stop.Why is ReleaseWait.NoProduct or ReleaseWait.NoWorker or ReleaseWait.Elsewhere) notes.Add(stop.Note);
-                passed.Add((issue, name, true));
+                passed.Add((issue, name));
                 continue;
             }
-            able.Add(issue);
-            if (here is not null && may(here)) startable.Add((here.Options.ReleaseKey!, issue, name));
-            else passed.Add((issue, name, false));
+            if (here is not null && may(here, issue)) startable.Add((here.Options.ReleaseKey!, issue, name));
+            else passed.Add((issue, name));
         }
-        var turn = Turn(able, startable.Select(r => r.Issue));
+        var turn = Turn(startable.Select(r => r.Issue));
         foreach (var (key, issue, name) in startable)
         {
             if (turn is null || turn.Number == issue.Number) due.TryAdd(key, issue);
             else notes.Add($"{name} {AwaitsTurn(turn)}");
         }
-        // A release in its cut that neither goes on nor is waited for is passed over, and says so.
-        foreach (var (issue, name, waits) in passed.Where(p => InItsCut(p.Issue) && !Keeps(p.Issue, able)))
+        foreach (var (_, name) in passed.Where(p => InItsCut(p.Issue) && !Holds(p.Issue)))
         {
-            notes.Add(waits ? $"{name} gives the turn up while it cannot cut" : $"{name} gives the turn up: no job runs it, and none starts here now");
+            notes.Add($"{name} gives the turn up: no job runs it, and the board did not move it in {Markers.ClaimLapse.TotalMinutes:0} min");
         }
         return (due, notes);
     }

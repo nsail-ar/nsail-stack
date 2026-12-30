@@ -1348,32 +1348,37 @@ the files it leaves.
     milestone, or whose parent does, or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage
     does not read the board for its story's milestone, and a pass asks for the merges into lines only where the
     code host lists a line's branch.
-  - **One at a time** (`ReleaseIssues.Turn`). Across products one release cuts at a time. A release is in
-    its cut from its start (In-Progress) to its published word, and keeps the turn while it goes on: a job
-    holds its lock or its red's; the workflow it pressed is awaited, for its worker's `PublishMinutes` and
-    the lapse of a lock after; or a red of it is being mended — open, in no hold, until it lands and for
-    that lapse after, the time a release worker has to take it to its cut. It keeps the turn too while the
-    plan reads it as able to cut and the issue was touched within that lapse, the time a machine has to
-    take it up. Otherwise it gives the turn up — it waits for a story, a blocker, a lower version of its
-    product or a check; its red is in a person's hold; the only machine that runs its worker went off and
-    nobody took it — and says so (`release #N (title) gives the turn up ...`) in the plan's notes, as the
-    standup does (`cedió el turno`); once it can cut it stands in line as any other. Those clocks are the
-    board's and the lock's — when the issue or its red was last touched, when the lock was last renewed —,
-    so a restart resets none. With no release keeping the turn, it is the first of those with nothing left
-    to wait for that this machine could start now — its worker runs here and its `When` holds, so one
-    that cannot start here keeps no other from starting here — by: a fix of a line
+  - **One at a time** (`ReleaseIssues.Turn`). Across products one release cuts at a time — a courtesy,
+    never a guarantee: branches, tags and marks are each product's own, so two that cut at once are only
+    slower, and in doubt the other one starts. A release is in its cut from its start (In-Progress) to its
+    published word, and holds the turn only while a live job's lock is on it or on a red of its cut, or
+    while the board moved it, or a red of its cut, within the lapse a lock stands unrenewed — one clock
+    for both. A red in a person's hold, in Backlog or behind an open blocker is in nobody's work and holds
+    nothing, however lately it moved. Past that the release gives the turn up, whatever it waits for — a
+    red nobody takes, a story, a check, a press with no answer, a machine that went off — and where no job
+    of its own starts says so (`release #N (title) gives the turn up ...`) in the plan's notes, as the
+    standup does (`cedió el turno`); it stands in line as any other. Those clocks are the board's and the
+    lock's — when the issue or its red last moved, when the lock was last renewed —, so a restart resets
+    none. Of the releases that hold the turn, else of those this machine would start now, the first has
+    it, by: a fix of a line
     before a version that opens one and before a preview, then the milestone's date — the furthest past,
-    then the nearest, one with no date last —, then the issue's number. Each of the others says whose turn
+    then the nearest, one with no date last —, then the issue's number. A release is one to start here
+    when it has nothing left to wait for, its worker runs here and its `When` holds, the job that worker
+    would run next is the release's own — not its product's red, which does not hang from it — and that
+    job does not rest on this machine: a job that ended with nothing to do rests a while for a reason the
+    plan does not see (its suite already red at that head, a pin still to reach the default branch), and
+    its release keeps no other from starting meanwhile. Each of the others says whose turn
     it is (`release #N (title) waits its turn behind release #M (title): one release cuts at a time`), in the
     plan's notes and in the standup. One a person holds (`ruling`, `blocked`, `stalled`, `hand`,
     `unwalkable`) holds no turn, and stands in that order once lifted; one that wears no one
     product's label is nobody's to cut and holds none. Two machines read the plan
     apart and may choose two releases, so the job takes the turn itself before its cut starts: under the fleet's one lock
     (`releases-turn`) it reads the board and the locks again and moves its issue to In-Progress unless
-    another release goes on in its cut; else it cuts nothing and says which (`ReleaseIssues.Ahead`). The
-    first under the lock stands In-Progress with its job's lock on it, which the second sees: a job never
-    goes past a release a job runs, and of two that go on with no job — each with its red mended — the
-    first in that order is taken to its cut. The lock is held for that step alone: a job that dies in its
+    another release has the turn; else it cuts nothing and says which. The
+    first under the lock stands In-Progress with its job's lock on it, which the second sees. The job's own
+    lock — on the issue, or on the red it takes to its cut — holds the turn for its release as any job's
+    does, and a builder's lock on a red holds it for the release that red hangs from and for no other: of
+    two that hold it the first in that order cuts. The lock is held for that step alone: a job that dies in its
     cut leaves its own lock to lapse and the turn with it, and a lock a job died holding is let go by its
     machine's next sweep, or by any machine's once it
     lapsed. The order among a product's versions (*Version*) stands beside it. Only release issues take turns:

@@ -12,10 +12,6 @@ namespace NSail.Harness.Planning;
 // (Markers.ReleaseOverdue), and the release it came out as, once the code host shows one.
 public sealed record ReleaseDispatch(string Sha, string? Version, string? Before, DateTimeOffset At, bool Said = false, string? Tag = null)
 {
-    // How long the product's release worker waits for the press to bring its version out before it says
-    // nothing came of it (WorkerOptions.PublishWait), whichever machine runs that worker.
-    public TimeSpan Wait { get; init; } = TimeSpan.FromHours(1);
-
     // The milestone the issue wore when it said the press (Markers.ReleaseMilestone); none for a preview.
     public int? Milestone { get; init; }
 
@@ -30,13 +26,6 @@ public sealed record ReleaseDispatch(string Sha, string? Version, string? Before
             else if (last is not null && markers.Says(c, Markers.ReleaseOverdue(last.Sha), login)) last = last with { Said = true };
         }
         return last;
-    }
-
-    // The wait of the product's release worker as the fleet's settings name it; null where none cuts it.
-    public static TimeSpan? WaitOf(HarnessOptions options, string? product)
-    {
-        return product is null ? null : options.Workers.Values.FirstOrDefault(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(w.Product, product, StringComparison.OrdinalIgnoreCase))?.PublishWait;
     }
 
     // The releases that may be what the press brought out: the one tagged as the version asked for; with

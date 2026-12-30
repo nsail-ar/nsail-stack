@@ -1715,7 +1715,7 @@ public sealed class HarnessLoop(
             var conditions = workers.SelectMany(w => w.Options.When.Use.Select(u => o.Conditions[u]).Append(w.Options.When));
             var down = await Down(conditions.SelectMany(c => c.Reachable).Distinct(), stop);
             if (down.Count > 0) log.LogWarning("{Down} not answering: the workers that need it wait", string.Join(", ", down));
-            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, workers, PlannerOptionsOf(o), w => WhenHolds(w, o, down)), reading, o.Pressure);
+            var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, workers, PlannerOptionsOf(o), (w, item) => May(w, item, o, down)), reading, o.Pressure);
             if (limits.Builds < o.Builds) plan = plan with { Notes = [.. plan.Notes, $"memory holds {limits.Builds} of {o.Builds} build turns here"] };
             plan = await Live(plan, snapshot, stop);
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
@@ -2199,6 +2199,13 @@ public sealed class HarnessLoop(
             log.LogError("setup of {Workers} failed, they take no job until the next start — {Command}: {Failure}", names, command, failure);
         }
         return [.. _unready.Keys];
+    }
+
+    // Whether the plan may start a worker's job this pass: its When holds and, asked with an item, that
+    // item does not rest on this machine (BackedOff).
+    internal bool May(Worker w, WorkItem? item, HarnessOptions o, IReadOnlyCollection<string> down)
+    {
+        return WhenHolds(w, o, down) && (item is null || !BackedOff(item));
     }
 
     // Whether a worker may start this pass: every condition of its When, and of each named one it uses.
