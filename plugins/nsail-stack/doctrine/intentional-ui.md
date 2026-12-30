@@ -385,8 +385,8 @@ holds. The industry's own name for it is the companion pane.
 - **Query values come from the surface, never from `[SupplyParameterFromQuery]`** — a defect
   anywhere in a page, because a page in a named surface is not routed by the browser's query.
   Read with `GetQuery<T>("Name")`, write with `SetQuery("Name", value)`; a write always
-  *replaces* the history entry — a tab or a filter is a view of where the user is, not a place
-  Back owes them (cases).
+  *replaces* the history entry — a tab, a filter or the option of an `NsSegmentedControl`
+  ([ui/hosts.md](ui/hosts.md)) is a view of where the user is, not a place Back owes them (cases).
 - **Query is applied where it is read, in `OnParametersSet` — never copied into a field at
   initialization.**
 - **A same-page link is the opposite of a query write: it *pushes*.** A section of a document,

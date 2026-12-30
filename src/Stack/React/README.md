@@ -129,7 +129,7 @@ palette.
 | `NsList` + `NsListItem` | `primary`, `secondary?` (data, not sentences), `icon?`, `aside?`, `href?` or `onClick?` |
 | `NsAlert` | `text` (a key), `args?` (named arguments), `severity?` (`info`, `success`, `warning`, `error`; the last two are read out), `action?` |
 | `NsChip` | `text` (a key), `severity?`, `solid?` (the filled face) |
-| `NsRadioGroup` | `field` (an enum member), `value`, `onChange`: a segmented choice, one value always chosen |
+| `NsRadioGroup` | `field` (an enum member), `value`, `onChange`: a form's choice with every value in sight, one always chosen |
 | `NsEmpty` | `text` (a key), `icon?`, `action?`; what `NsTable` draws for no rows |
 
 **Strings.** `Strings` is `StringManager` for the browser: `translate`, `format` (named or

@@ -339,7 +339,8 @@ takes over the search zone and wears its width (`.ns-toolbar-search`, a comforta
 shrinks, and the whole row below the phone breakpoint — where it is alone on its line and a
 comfort width would leave the rest of that line to the row's spacer) — free text, or the scope
 selector a list is read through. `Lead` is for a control over
-what the screen is **showing** rather than over what it lists, and it stands before the search
+what the screen is **showing** rather than over what it lists (an `NsSegmentedControl` between its
+views, [hosts.md](hosts.md)), and it stands before the search
 zone at its own width, so a screen that wants both keeps both — on a phone the search takes a
 line of its own, so a header carrying both reads as three stacked lines: `Lead`, the search, the
 acts. A control that governs the subject

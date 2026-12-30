@@ -36,7 +36,8 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
 - **`NsRadioGroup` is for a closed, unchanging option set small enough to show whole** — the
   Items/ItemValue/ItemText projection is the same one `NsSelect` reads (an `IOption` sequence
   from `GetItems<TEnum>`, or a caller's own projection), so a screen swaps one for the other
-  without touching how the list is built. `MudRadioGroup` draws no floating label of its own,
+  without touching how the list is built. A choice of how a screen draws what it shows is no
+  form's value: that is `NsSegmentedControl` ([hosts.md](hosts.md)). `MudRadioGroup` draws no floating label of its own,
   so it composes `NsField` for that chrome rather than the raw vendor input `NsSelect` wraps.
 - **Masks**: `NsTextField` takes a `Mask` in NSail's own vocabulary (`0` digit, `a` letter,
   `*` either, everything else a literal), presentation only — the bound value stays raw. The

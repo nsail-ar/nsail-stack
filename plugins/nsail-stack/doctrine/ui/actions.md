@@ -72,8 +72,8 @@ complaint the rule answers: a phone's title row came out three different heights
 - **Stated once, for every container.** A height that changed with what the face is drawn
   inside would be the per-caller branch [principles.md](../principles.md) refuses — one
   declaration in `ns-mud.css`, reaching the worded face wherever the house draws one
-  (`NsButton`, `NsLink`, `NsSubmit`, `NsClose`, `NsMenu`'s labelled trigger) and the link a
-  tapped `NsChip`'s bubble carries.
+  (`NsButton`, `NsLink`, `NsSubmit`, `NsClose`, `NsMenu`'s labelled trigger), an
+  `NsSegmentedControl`'s option and the link a tapped `NsChip`'s bubble carries.
 - **The icon-only square is the worded face's height under either pointer**
   ([styling.md](styling.md)): under a fine one it takes the worded face's height at its size
   (36px at `Md`), and under a coarse one it is already 44px by construction (its padding brings
@@ -320,7 +320,7 @@ breakpoint anyway. There is no second knob.
   `Icon` beside it (an `NsLink`'s glyph, an `NsMenu`'s `Content`) — which is a face the markup
   cannot tell from a worded one — and an `ActionItem` built by hand, whose `Name` is a literal
   the caller chose rather than a handler's identifier.
-- **The bubble's text is `data-ns-whisper`**, which `NsButton` and `NsLink` write from `Label`
+- **The bubble's text is `data-ns-whisper`**, which `NsButton`, `NsLink` and `NsSegmentedControl`'s options write from `Label`
   (and the chord where there is one) on every `As`, beside the `aria-label` that stays the bare
   name. A control handed no `Label` declares neither: a glyph-only face is a bare glyph to the
   pointer and anonymous to a screen reader, and a boxed face with a word in its label span

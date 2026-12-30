@@ -497,6 +497,32 @@ Actualizar) are ordinary header actions, disabled while `Selection.IsEmpty`.
 
 ---
 
+## `NsSegmentedControl`
+
+Two to four joined options, one always picked: **views or scales of the same thing, changed in
+place** — a list and its timeline; a day, a week and a month.
+
+- **When it is another control.** The sections of a record are `NsTabs`: each holds different
+  content, where a segmented control draws the same content another way. The value of a form is a
+  field (`NsRadioGroup`, `NsSelect`, [fields.md](fields.md)): it is saved, and a view is not.
+  Another page is an `NsLink` ([intentional-ui.md](../intentional-ui.md), the golden rule). Past
+  four options it is an `NsSelect`.
+- **The caller holds the pick**: `Options` (`NsSegment`: a value, its word, an optional icon),
+  `Value` and `ValueChanged`, which reports another option and never the one already picked. A
+  view that belongs in the address is written with `SetQuery` ([surfaces.md](surfaces.md)).
+- **`Label` names the group** for a screen reader and is not drawn. In a page's header the control
+  stands in `Lead`.
+- **The picked option wears the soft accent with the accent as ink, and a line under it**: the
+  accent at full strength is the main act's, and colour is never the only signal
+  ([styling.md](styling.md)). Nothing about a pick changes a width, so the options stay where the
+  hand left them.
+- **The words stay unless the caller names a width** (`Breakpoint`, the container's): below it an
+  option with an icon draws the icon alone, its word still its name and its bubble, and one
+  without keeps its word. A word the surface cannot hold is cut in «…» and its bubble says it whole.
+- **The arrows move and do not pick** ([keyboard.md](keyboard.md)): each view costs a read.
+
+---
+
 ## `NsListEditor`
 
 The editable collection whose items are **heterogeneous** — a table promises homogeneous

@@ -17,7 +17,7 @@
         <div class="ns-container" style="width: @(Box)px">
             <button type="button">Before</button>
             <div style="padding: 8px">
-                <NsSegmentedControl Label="Vista" Options="_options" Value="_value" ValueChanged="Pick"
+                <NsSegmentedControl TValue="string" Label="Vista" Options="_options" Value="_value" ValueChanged="Pick"
                                     Breakpoint="@(Named ? NsBreakpoint.Sm : NsBreakpoint.Always)" />
             </div>
             <NsButton As="NsAs.Main" Label="Nuevo" />
