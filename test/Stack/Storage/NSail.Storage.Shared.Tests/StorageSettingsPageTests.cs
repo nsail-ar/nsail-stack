@@ -21,7 +21,7 @@ namespace NSail.Storage.Tests;
 // default under its own words, a kit's name under the words its kit supplies or as declared, and
 // each provider in the install's language; a store's form opens in the aside, and its save
 // reaches the list underneath through the real Mediator. Each header's help opens the
-// manual at the section that explains its screen.
+// guide at the section that explains its screen.
 public sealed class StorageSettingsPageTests : BunitContext, IAsyncLifetime
 {
     readonly StoresServer _server = new();
@@ -230,7 +230,7 @@ public sealed class StorageSettingsPageTests : BunitContext, IAsyncLifetime
         app.WaitForAssertion(() => Assert.Equal("/settings/storage?aside=guide%2Fstorage#los-almacenes", Assert.Single(Doors(app)).GetAttribute("href")));
     }
 
-    // The manual opens one surface further out than the form, so the aside keeps the form and
+    // The guide opens one surface further out than the form, so the aside keeps the form and
     // what was typed in it.
     [Fact]
     public async Task AFormsHelpOpensItsSectionOverWhatWasTyped()
@@ -258,7 +258,7 @@ public sealed class StorageSettingsPageTests : BunitContext, IAsyncLifetime
     }
 
     // Read off the doors the screens draw, so a renamed or removed section is caught here and
-    // not by a reader the manual leaves at its top.
+    // not by a reader the guide leaves at its top.
     [Fact]
     public void EveryTopicTheScreensNameIsASectionOfTheChapter()
     {
@@ -286,8 +286,8 @@ public sealed class StorageSettingsPageTests : BunitContext, IAsyncLifetime
     void WithGuide()
     {
         Services.AddGuide<Guide>();
-        Services.AddGuidePage<ManualPage>();
-        Services.AddSingleton(new RouteTable(typeof(StorageSettingsPage).Assembly, [typeof(ManualPage).Assembly]));
+        Services.AddGuidePage<ProbeGuidePage>();
+        Services.AddSingleton(new RouteTable(typeof(StorageSettingsPage).Assembly, [typeof(ProbeGuidePage).Assembly]));
     }
 
     static IReadOnlyList<AngleSharp.Dom.IElement> Doors<TComponent>(IRenderedComponent<TComponent> cut)
