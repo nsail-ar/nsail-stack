@@ -595,10 +595,19 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
 
             // The first and the last are cut by the range.
             var cut = await _page.EvaluateAsync<string[]>("""
-                () => [...document.querySelectorAll('.ns-timeline-month')].slice(1, -1).filter(m => {
-                    const name = m.firstElementChild;
-                    return name.getBoundingClientRect().width > m.clientWidth;
-                }).map(m => m.textContent.trim())
+                () => {
+                    const cut = [];
+                    for (const month of [...document.querySelectorAll('.ns-timeline-month')].slice(1, -1)) {
+                        const name = month.firstElementChild, english = name.textContent;
+                        const spanish = new Date(english.trim() + ' 1').toLocaleString('es', { month: 'long' }) + english.trim().slice(-5);
+                        for (const text of [english, spanish]) {
+                            name.textContent = text;
+                            if (name.getBoundingClientRect().width > month.clientWidth) cut.push(text);
+                        }
+                        name.textContent = english;
+                    }
+                    return cut;
+                }
                 """);
             Assert.Empty(cut);
         }
@@ -610,7 +619,8 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
     [Theory]
     [InlineData("Days", 14)]
     [InlineData("Weeks", 28)]
-    [InlineData("Months", 60)]
+    // Its last day holds the mark, which is wider than the day.
+    [InlineData("Months", 122)]
     public async Task ARangeThatFits_FillsItsSurface(string scale, int days)
     {
         await Open($"/?host=panel&scale={scale}&days={days}&now=2026-09-01");

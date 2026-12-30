@@ -597,7 +597,8 @@ never the one dropped.
 
 Rows of bars over a range of days, `From` through `To`; **knows no domain, computes no pixel in
 C#** — every position is a grid line counted in days and rows, and how wide a day of each scale and
-how tall a row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range wider than
+how tall a row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range
+wider than
 its surface scrolls sideways inside it, never the page, with the label column pinned; rows taller
 than the room its surface has left scroll down inside it, with the dates pinned, so no
 bar is left without its date. That room is a ceiling (rows that fit are the box's height) and what
@@ -646,7 +647,8 @@ first day now falls on, in whole days, measured by the browser (`nsapp.fractionA
 timeline moves nothing — the caller redraws with the new dates. A drop on the item's own first
 day, on another row or one the browser could not measure reports nothing, and an item not
 movable, or with nobody listening, does not drag. **In `Months` no item moves**, whatever its
-`Movable` says: a day is too narrow there to be dropped on, so the drag is the timeline's. A drop waits for the measure of its grab, a
+`Movable` says: a day is too narrow there to be dropped on, so the drag is the timeline's. A drop
+waits for the measure of its grab, a
 round trip away on a slow circuit, so a quick drag is not lost. The drag takes no tab stop and no
 key reports a day, so a listener offers its own keyboard path to the same move.
 
