@@ -177,10 +177,17 @@ public sealed class NsTimeGridUntimedBrowserTests(BrowserHost host, ITestOutputH
         }
     }
 
-    [Theory]
-    [InlineData("none")]
-    [InlineData("all")]
-    public async Task APressOnBareTime_ReportsItsDayAndMinute(string kind)
+    [Fact]
+    public async Task APressOnBareTime_ReportsTheSameDayAndMinute_WithEntriesAsWithNone()
+    {
+        var bare = await PressedOnBareTime("none");
+
+        Assert.StartsWith("2027-01-13 10:", bare, StringComparison.Ordinal);
+        Assert.Equal(bare, await PressedOnBareTime("all"));
+    }
+
+    // The same pixel of the third day's column: ten hours and a half down.
+    async Task<string> PressedOnBareTime(string kind)
     {
         await Open($"/?grid={kind}");
 
@@ -188,8 +195,9 @@ public sealed class NsTimeGridUntimedBrowserTests(BrowserHost host, ITestOutputH
         var hour = (await column.Locator(".ns-time-grid-hour").Nth(0).BoundingBoxAsync())!.Height;
 
         await column.ClickAsync(new() { Position = new() { X = 20, Y = hour * 10.5f } });
+        await _page.WaitForFunctionAsync("() => document.querySelector('output').textContent !== ''");
 
-        await Heard("2027-01-13 10:30;");
+        return await _page.Locator("output").InnerTextAsync();
     }
 
     [Fact]

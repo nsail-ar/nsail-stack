@@ -190,6 +190,19 @@ public sealed class NsTimeGridUntimedTests : BunitContext
         Assert.DoesNotContain("data-ns-pinned", cut.Markup, StringComparison.Ordinal);
     }
 
+    // A screen's read answers after the grid is already drawn.
+    [Fact]
+    public void EntriesHandedAfterTheFirstRender_AreDrawn()
+    {
+        var cut = Week(null);
+
+        cut.Render(p => p.Add(x => x.Items, Entries(Tuesday, 5)));
+
+        Assert.Equal(3, Days(cut)[1].Count);
+        Assert.Single(cut.FindAll("button.ns-time-grid-more"));
+        Assert.Contains("--ns-time-untimed-all: 4", cut.Find(".ns-time-grid").GetAttribute("style"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Entries_TakeNoLaneAndMoveNoHour()
     {
