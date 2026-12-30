@@ -7,9 +7,9 @@ namespace NSail.Security;
 /// every send behind them, run without asking the caller's grants again, and the session stays
 /// the caller's, so what they write still records who acted. Work the handler registers on
 /// <c>AfterCommit</c> may open one too: it runs under the verdict in force where the work was
-/// registered. Opened anywhere else — a page, a
-/// background job, a test body with no gated send in its flow — it opens nothing and the send
-/// is gated as the caller's (permissions.md, Evaluation).</summary>
+/// registered. Opened anywhere else — a page, a background job, a test body with no gated send in
+/// its flow — it opens nothing and the send is gated as the caller's (permissions.md,
+/// Evaluation).</summary>
 public static class DelegatedSend
 {
     // The flag rides the flow for the reason AmbientPublish does: the delegated send's own
@@ -33,9 +33,10 @@ public static class DelegatedSend
     }
 
     // The boundary is the gate's own verdict: AmbientAuthorization holds one only behind a send
-    // the gate passed, or in work registered on AfterCommit behind one, so a delegation cannot be opened where no caller was
-    // answered. The flag is written, the send is STARTED, and the write is undone before this
-    // method ever awaits — the same order of operations as AmbientPublish.Run.
+    // the gate passed, or in work registered on AfterCommit behind one, so a delegation cannot
+    // be opened where no caller was answered. The flag is written, the send is STARTED, and the
+    // write is undone before this method ever awaits — the same order of operations as
+    // AmbientPublish.Run.
     public static Task<TResult> Run<TResult>(Func<Task<TResult>> send)
     {
         if (AmbientAuthorization.InForce is not { } verdict)

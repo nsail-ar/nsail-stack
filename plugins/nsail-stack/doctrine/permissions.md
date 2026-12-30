@@ -467,16 +467,14 @@ Optical fixture with no overriding wildcard, so the preset itself answers).
      collecting her own session). The handler marks it, `DelegatedSend.Run(() => _mediator.Send(…))`,
      and the gate does not ask again for it or for anything behind it; the session is
      untouched, so it still records who acted, where `Session.System()` would erase her.
-     **It opens only inside the handler of a send the gate passed**: `Run` reads the gate's
+     **It opens only behind a send the gate passed**: `Run` reads the gate's
      verdict off the flow (`AmbientAuthorization`), so a page, a background job or a test body
      with no gated send in its flow opens nothing and the send is gated as the caller's.
-     Work that handler, or a reaction behind it, registers on `AfterCommit` opens one too:
-     **a delegation opened in registered work runs under the verdict in force where the work
-     was registered**, never the drain's, since the drain runs outside every gate. The mark is
-     still what opens it: an unmarked send from that work is the caller's own, even when a
-     reaction registered it. It
-     never crosses a process boundary — an `HttpSender`'s message is an ordinary send on the
-     other side. The boundary is code review of the handler that marks it, as a reaction's is
+     Work registered on `AfterCommit` behind that send may open one too: **a delegation opened
+     in registered work runs under the verdict in force where the work was registered**, never
+     the drain's. The mark is still what opens it: an unmarked send from that work is the
+     caller's own, even when a reaction registered it. A delegation never crosses a process
+     boundary — an `HttpSender`'s message is an ordinary send on the other side. The boundary is code review of the handler that marks it, as a reaction's is
      of its registration: the door the caller passed is what authorizes every write it marks.
      Behind it the org filter reads what it reads behind a reaction — the door's verdict, so
      reading wider than the caller's branch is still something a grant has to say — and a
