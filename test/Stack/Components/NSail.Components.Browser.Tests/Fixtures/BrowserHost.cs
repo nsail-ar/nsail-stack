@@ -43,6 +43,8 @@ public sealed class BrowserHost : IAsyncLifetime
         builder.Services.AddMessaging();
         builder.Services.AddComponentServices();
         builder.Services.AddScoped<INavMenuContributor, FrameMenu>();
+        builder.Services.AddRoutesFromAssembly(typeof(BrowserHost).Assembly);
+        builder.Services.AddGuidePage<GuidePage>();
         NSail.Localization.Setup.AddLocalization(builder.Services);
 
         _app = builder.Build();

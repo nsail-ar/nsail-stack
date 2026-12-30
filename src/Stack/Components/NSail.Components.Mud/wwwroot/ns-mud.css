@@ -2706,15 +2706,17 @@ div.mud-input-slot.mud-input-root::placeholder {
     height: 1.25rem;
 }
 
-/* The guide door (NsGuideLink) is the title row's own trailing edge — NsPageHeader
-   places it last, past every other utility — so its RIGHT edge is the one the toolbar row's own
-   last action (NUEVO) is measured against. Its Inline face is the vendor's unmodified medium
-   icon button (.mud-icon-button, 12px of padding on every side, uncancelled here — nothing else
-   asks for MudBlazor's own .mud-icon-button-edge-end), so the drawn glyph sits 12px short of the
-   button's own box, which is otherwise already flush with the row. Compensated on the icon-only
-   face alone: a screen that asks for the word (Breakpoint) renders a bare anchor with no vendor
-   padding to cancel, and the compound selector below simply does not match it. */
-.ns-guide-link.mud-icon-button {
+/* Where the guide door (NsGuideLink) is the last control of its row — NsPageHeader on a screen of
+   its own — its RIGHT edge is the one the toolbar row's own last action (NUEVO) is measured
+   against. Its Inline face is the vendor's unmodified medium icon button (.mud-icon-button, 12px
+   of padding on every side, uncancelled here — nothing else asks for MudBlazor's own
+   .mud-icon-button-edge-end), so the drawn glyph sits 12px short of the button's own box, which
+   is otherwise already flush with the row. Only the last control may be pulled past its box: with
+   another after it — an overlay's X, a page's own utility — the same 12px land on that one. What
+   is or is not last is the link's display:contents wrapper; the anchor inside is always its
+   wrapper's last child. Icon-only face alone: a screen that asks for the word (Breakpoint)
+   renders a bare anchor with no vendor padding to cancel, and the selector does not match it. */
+:is(.ns-link-intercept, .ns-link-leaves):last-child > .ns-guide-link.mud-icon-button {
     margin-inline-end: -12px;
 }
 

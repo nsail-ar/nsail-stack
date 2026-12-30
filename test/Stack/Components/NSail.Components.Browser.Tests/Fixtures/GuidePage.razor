@@ -1,0 +1,14 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@page "/guide/{chapter?}"
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@* The guide the host registers: without one, NsGuideLink draws nothing. *@
+<p>Guide</p>
+
+@code {
+
+    [Parameter]
+    public string? Chapter { get; set; }
+}
