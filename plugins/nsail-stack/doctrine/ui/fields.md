@@ -1145,6 +1145,16 @@ with partial matches, on empty results).
   `QuickAdd` escape hatch and the empty set's door below go together — one sentence, one gate,
   and no facade repeats it.
 - Its label is composed (`Common.CreateNew` + the concept), never written per entity.
+- **It can carry the text typed in the box**, so the create page opens with it. A facade asks by
+  overriding `NsLookupBase.GetCreateParameters(text)`, which answers its `CreateParameters` plus
+  the parameter that text is, and by passing `CreateRouteFor="GetCreateRoute"` beside
+  `CreateRoute`. What the text means (a name, a mail, a code) is the facade's answer, never the
+  Stack's; a facade that does not ask opens the plain route.
+  - It is **what the box shows** when the entry is taken, by click or by Enter, its ends trimmed:
+    not the term of the last search, which is an older text while the next one is still out. That
+    is why the field asks for the route, instead of the facade keeping `OnSearch`'s text.
+  - It carries **none** when the box is blank, or when it shows the reading of the value it holds,
+    which nobody typed.
 - Header fields and line-editor rows alike, zero per-row chrome.
 - **It is never smaller than the rows it follows** (cases).
 - **The `QuickAdd` entry reads in the list's type.** It stays a button, but the button's case,
@@ -1220,7 +1230,8 @@ is a place nobody opens (core doc's rule and its exception; cases). Contract:
   its own field. `StoreSelect` and `TenderMethodSelect` carry it today; any picker with a create
   route adopts it in three lines. A screen writes nothing.
 - **`CreateRoute` is the raw app route** and nothing else: the same shape
-  `NsAutocomplete.CreateRoute` takes, gated by the destination page's own attributes through the
+  `NsAutocomplete.CreateRoute` takes (there is no box here, so no typed text to carry),
+  gated by the destination page's own attributes through the
   same single gate, resolved at the anchor against the surface the field stands on.
 - **Both sentences are derived.** The concept is `Metadata.KeyFor(typeof(TItem))` — the same key
   the search prompt and the create entry read — and the act is `Common.CreateNew`; the fact is
