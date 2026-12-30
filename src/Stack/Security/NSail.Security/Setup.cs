@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using NSail.Messaging.Runtime;
 using NSail.Messaging.Runtime.Pipelines;
+using NSail.Messaging.Runtime.UnitOfWork;
 
 namespace NSail.Security;
 
@@ -46,6 +47,7 @@ public static class Setup
         services.AddSingleton<SecurityEnforcement>();
         services.AddScoped(typeof(IInterceptor<>), typeof(SecurityInterceptor<>));
         services.AddScoped(typeof(IInterceptor<,>), typeof(SecurityInterceptor<,>));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAfterCommitCarrier, VerdictCarrier>());
         services.TryAddSingleton(services);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SecurityProviderCheck>());
     }

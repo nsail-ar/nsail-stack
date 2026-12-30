@@ -140,7 +140,9 @@ declare the zero member or make the field nullable.
   on a fresh scope, since nothing of the caller's has run; one inside the handler, or a failed
   commit, reaches the caller, since a call the handler made to another system is not undone by
   the rollback. A `[Queue]` delivery's retry is the queue's own next attempt. `AfterCommit.Register(Func<Task>)` runs work right after the
-  commit and never after a rollback; `RegisterOrRun(work, token)` registers inside an operation and runs at once outside one. Parallel sends inside one operation are refused.
+  commit and never after a rollback; `RegisterOrRun(work, token)` registers inside an operation and runs at once outside one. A send the work
+  makes is gated as the caller's own; one it marks with `DelegatedSend.Run` runs under the gate's
+  verdict in force where the work was registered. Parallel sends inside one operation are refused.
   `SendApart(message, [headers], token)` is the one send that does not join: an operation of its
   own, committed where it returns, for a batch whose items are independent operations
   ([messaging.md](../../../plugins/nsail-stack/doctrine/messaging.md#the-ambient-unit-of-work)).

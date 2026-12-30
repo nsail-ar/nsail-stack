@@ -469,7 +469,12 @@ Optical fixture with no overriding wildcard, so the preset itself answers).
      untouched, so it still records who acted, where `Session.System()` would erase her.
      **It opens only inside the handler of a send the gate passed**: `Run` reads the gate's
      verdict off the flow (`AmbientAuthorization`), so a page, a background job or a test body
-     with no gated send in its flow opens nothing and the send is gated as the caller's. It
+     with no gated send in its flow opens nothing and the send is gated as the caller's.
+     Work that handler, or a reaction behind it, registers on `AfterCommit` opens one too:
+     **a delegation opened in registered work runs under the verdict in force where the work
+     was registered**, never the drain's, since the drain runs outside every gate. The mark is
+     still what opens it: an unmarked send from that work is the caller's own, even when a
+     reaction registered it. It
      never crosses a process boundary — an `HttpSender`'s message is an ordinary send on the
      other side. The boundary is code review of the handler that marks it, as a reaction's is
      of its registration: the door the caller passed is what authorizes every write it marks.
@@ -493,7 +498,8 @@ Optical fixture with no overriding wildcard, so the preset itself answers).
    `DelegatedSendGateTests` (`NSail.Security.Tests`) is the delegation's: the delegated send
    and the send behind it run as the caller, never a system session; the same message sent
    by the caller or unmarked by the handler is refused; one opened where no gated send runs
-   opens nothing; and the org filter's verdict behind it equals a reaction's.
+   opens nothing; the org filter's verdict behind it equals a reaction's; and all of it holds
+   for one opened in after-commit work.
 
 Graph questions go through a **provider** (`RelationProvider` — Provider family, lives in NSail.Security, covers both edges: `IsRelated(partyA, partyB, role)` over Relationships, `IsMember(party, org, role)` over Memberships, plus `GetAncestors`/`GetDescendants` over the chart — in-query always; post-query filtering is banned: paging, counts, existence leaks). Two implementations:
 - **Optimistic default** (TryAdd, returns true) — serves the WASM client AND apps without Iam (the Null pattern); a host with the gate on (`AddSecurityEnforcement`) refuses to start over it unless Iam replaced it or the host says `AcceptPermissiveProviders()`. Client flow for `relatedAs`: the one part the client decides without the graph is that the id is not the caller's own (`SecurityManager.Permits`, below); past that the handler passes optimistically → UI attempts → server 403 → Forbidden toast. Few cases, acceptable UX.
