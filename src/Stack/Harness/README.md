@@ -1215,7 +1215,7 @@ the files it leaves.
     with no label is said in the plan's notes: a release issue of it would be no product's. The harness opens no milestone a person plans with and removes
     none. It closes a milestone with the release issue that published its version — in the pass whose keeper
     closes the issue, or the next one for a published issue a hand closed, under a lock named for the
-    milestone, the board asked again under it — and never before. A release issue closed with nothing
+    milestone, the board asked again under it — and never before; a close the board refused is made again by the next pass. A release issue closed with nothing
     published gives its version back: the milestone stays open and is being filled again, the closed issue
     is no story of its scope, and the release issue a person creates for it next is its one release. An issue is closed before it is moved to
     Closed, by the release job and by a keeper's chores alike: one closed and left in its column is moved by

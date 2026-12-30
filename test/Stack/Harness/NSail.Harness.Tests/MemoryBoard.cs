@@ -408,8 +408,12 @@ sealed class MemoryBoard : IBoard
         return Task.CompletedTask;
     }
 
+    // How many closes of a milestone the board refuses before it takes one.
+    public int RefusedCloses { get; set; }
+
     public Task CloseMilestone(int milestone, CancellationToken ct = default)
     {
+        if (RefusedCloses-- > 0) throw new ProviderException("the board refused the close", 502);
         Plans[milestone] = Plans[milestone] with { Open = false };
         return Task.CompletedTask;
     }

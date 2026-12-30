@@ -180,10 +180,13 @@ public static class ReleasePairs
                 {
                     var releases = await board.Wearing(milestone.Number, label, ct);
                     if (releases.Any(r => r.Open)) continue;
+                    if (!bare || releases.Count > 0 && (passed || await Any(releases, published, ct)))
+                    {
+                        await board.CloseMilestone(milestone.Number, ct);
+                        log.LogInformation("milestone {Milestone}: the release issue that published it is closed — closed with it", milestone.Title);
+                    }
+                    // Settled once the board answered: a call it failed is made again next pass.
                     settled.Add(milestone.Number);
-                    if (bare && !(releases.Count > 0 && (passed || await Any(releases, published, ct)))) continue;
-                    await board.CloseMilestone(milestone.Number, ct);
-                    log.LogInformation("milestone {Milestone}: the release issue that published it is closed — closed with it", milestone.Title);
                 }
                 finally
                 {

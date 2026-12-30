@@ -397,6 +397,27 @@ public partial class ReleaseIssueTests
         Assert.Equal([plan.Number, plan.Number], board.WearingAsked);
     }
 
+    // The board refuses the close of a milestone whose release published: the milestone is not settled by
+    // the call that failed, and the next pass closes it.
+    [Fact]
+    public async Task AMilestoneWhoseCloseTheBoardRefusedIsClosedByTheNextPass()
+    {
+        var board = new MemoryBoard { RefusedCloses = 1 };
+        var plan = board.Plan(M13);
+        var release = board.Add(7, "Shop 1.3", stage: Stages.Qa, closedAt: DateTimeOffset.UtcNow, labels: ["release", "area:shop"]);
+        release.Milestone = plan.Number;
+        release.Comments.Add(new(DateTimeOffset.UtcNow, $"Published.\n{Markers.ReleasePublished}", board.Actor));
+        board.Add(41, "of the version", stage: Stages.Merged).Milestone = plan.Number;
+        var settled = new HashSet<int>();
+
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), settled);
+        var refused = board.Plans[plan.Number].Open;
+        await Keep(board, new PairLocks(), "box1", await Unfiled(board), settled);
+
+        Assert.True(refused);
+        Assert.False(board.Plans[plan.Number].Open);
+    }
+
     // The pass whose keeper closes a walked release closes its milestone with it, and leaves the milestone
     // open where the issue's close did not land.
     [Theory]
