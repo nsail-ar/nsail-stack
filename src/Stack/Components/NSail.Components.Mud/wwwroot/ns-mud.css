@@ -4051,8 +4051,8 @@ div.mud-input-slot.mud-input-root::placeholder {
    scroll of its own; ns.js (openTimeline) writes the surface's over it. Every row is the same
    height, which is what lets the links' SVG count rows in its own viewBox.
 
-   What is pinned wins over what scrolls under it: a shaded day's wash 0, links 1, bars, marks and the today line 2,
-   names 3, dates 4, the corner 5. */
+   What is pinned wins over what scrolls under it: a shaded day's wash 0, links 1, bars,
+   marks and the today line 2, names 3, dates 4, the corner 5. */
 .ns-timeline-seat {
     /* As a flex item it gives up width, never the timeline's height. */
     min-inline-size: 0;

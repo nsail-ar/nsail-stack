@@ -684,7 +684,8 @@ and under every line, bar and mark. It answers no pointer, so a bar is dragged o
 on it as on any other day, and **the name is on the date**: after the full date on hover, and in
 text a screen reader reads. Where the scale draws no date for the day, the nearest one says it: a
 week's date its own day and then each named day of the week, and in `Months` a month's name each
-named day of the month. A day outside the range draws nothing, and which days are shaded is the caller's.
+named day of the month. A day outside the range draws nothing, and which days are shaded is the
+caller's.
 
 **An item's `Color` and a tint's reach a `style` only through `NsColorText`**, as a block's does; an
 item without one wears the house's primary, and a tint without one draws no wash and keeps its name.
