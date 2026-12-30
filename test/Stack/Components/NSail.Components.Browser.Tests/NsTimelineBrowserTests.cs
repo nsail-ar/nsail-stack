@@ -9,7 +9,8 @@ namespace NSail.Components.Browser.Tests;
 /// <summary>How tall the timeline's box is, where it opens and what its pinned names cover, laid
 /// out and painted by a real browser: how much of a panel its header, filters and footer take,
 /// whether a tab's content has a size, and which of two things is drawn on top, is nothing the
-/// markup or the stylesheet says.</summary>
+/// markup or the stylesheet says. Nor are the width of a day in each scale, the day that stays in
+/// the middle when it changes, or what the mouse drags.</summary>
 public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<BrowserHost>, IAsyncLifetime
 {
     // The box, the scroller around it (the page where there is none) and what stands in the box.
@@ -40,7 +41,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
                 surfaceScrolls: surface.scrollHeight > surface.clientHeight,
                 surfaceEnd: surface.scrollTop + surface.clientHeight >= surface.scrollHeight - 1,
                 monthTop: rect(box.querySelector('.ns-timeline-month')).top,
-                dayBottom: rect(box.querySelector('.ns-timeline-day')).bottom,
+                dayBottom: rect(box.querySelector('.ns-timeline-day') ?? box.querySelector('.ns-timeline-week, .ns-timeline-month')).bottom,
                 rowHeight: rect(labels[0]).height,
                 lastTop: rect(labels[labels.length - 1]).top, lastBottom: rect(labels[labels.length - 1]).bottom,
                 below: line ? rect(line).bottom + parseFloat(getComputedStyle(line).marginBottom) - rect(box).bottom : 0,
@@ -526,6 +527,373 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
             Unevenness,
             new object[] { picture, groups.Select(n => new[] { n.BoxLeft, n.Top, n.BoxRight, n.Bottom }).ToArray() });
         Assert.All(uneven, count => Assert.Equal(0, count));
+    }
+
+    // The scales, on a range of 850 days that is wider than the box in the three.
+    const string Scaling = """
+        () => {
+            const box = document.querySelector('.ns-timeline');
+            const rect = e => e.getBoundingClientRect();
+            const corner = rect(box.querySelector('.ns-timeline-corner'));
+            const track = rect(box.querySelector('.ns-timeline-track'));
+            const day = track.width / 850;
+            const rtl = getComputedStyle(box).direction === 'rtl';
+            const middle = rtl
+                ? (rect(box).right - box.clientWidth + corner.left) / 2
+                : (corner.right + rect(box).left + box.clientWidth) / 2;
+            return {
+                day, left: box.scrollLeft, top: box.scrollTop,
+                middle: Math.floor((rtl ? track.right - middle : middle - track.left) / day),
+                nowDay: Math.round((new Date('2026-12-28') - new Date('2026-08-30')) / 864e5),
+            };
+        }
+        """;
+
+    public sealed record Scaled
+    {
+        public double Day { get; init; }
+        public double Left { get; init; }
+        public double Top { get; init; }
+        public int Middle { get; init; }
+        public int NowDay { get; init; }
+    }
+
+    Task<Scaled> Scale()
+    {
+        return _page.EvaluateAsync<Scaled>(Scaling);
+    }
+
+    async Task ChangeTo(string scale)
+    {
+        await Press(scale);
+        await Assertions.Expect(_page.Locator(scale == "Days" ? ".ns-timeline:not(.ns-timeline-weeks):not(.ns-timeline-months)" : $".ns-timeline-{scale.ToLowerInvariant()}")).ToHaveCountAsync(1);
+        await Settled();
+    }
+
+    async Task OpenScaled(string scale, string more = "", int width = 1280)
+    {
+        await Open($"/?host=panel&scale={scale}{more}", width);
+        await Until(r => r.NowInView);
+        await Settled();
+    }
+
+    async Task<LocatorBoundingBoxResult> Box(string selector)
+    {
+        return await _page.Locator(selector).First.BoundingBoxAsync() ?? throw new InvalidOperationException(selector);
+    }
+
+    [Fact]
+    public async Task ADay_IsNarrowerInWeeks_AndNarrowerStillInMonths_AndAWholeMonthsNameIsWhole()
+    {
+        await OpenScaled("Days");
+        var widths = new List<double>();
+
+        foreach (var scale in new[] { "Days", "Weeks", "Months" })
+        {
+            await ChangeTo(scale);
+            widths.Add((await Scale()).Day);
+
+            // The first and the last are cut by the range.
+            var cut = await _page.EvaluateAsync<string[]>("""
+                () => {
+                    const cut = [];
+                    for (const month of [...document.querySelectorAll('.ns-timeline-month')].slice(1, -1)) {
+                        const name = month.firstElementChild, english = name.textContent;
+                        const spanish = new Date(english.trim() + ' 1').toLocaleString('es', { month: 'long' }) + english.trim().slice(-5);
+                        for (const text of [english, spanish]) {
+                            name.textContent = text;
+                            if (name.getBoundingClientRect().width > month.clientWidth) cut.push(text);
+                        }
+                        name.textContent = english;
+                    }
+                    return cut;
+                }
+                """);
+            Assert.Empty(cut);
+        }
+
+        Assert.True(widths[0] > widths[1] * 1.5 && widths[1] > widths[2] * 1.5, string.Join(" ", widths));
+        Assert.Equal(4, widths[2], 0.1);
+    }
+
+    [Theory]
+    [InlineData("Days", 14)]
+    [InlineData("Weeks", 28)]
+    // Its last day holds the mark, which is wider than the day.
+    [InlineData("Months", 122)]
+    public async Task ARangeThatFits_FillsItsSurface(string scale, int days)
+    {
+        await Open($"/?host=panel&scale={scale}&days={days}&now=2026-09-01");
+        await Settled();
+
+        var over = await _page.EvaluateAsync<double[]>("""
+            () => {
+                const box = document.querySelector('.ns-timeline');
+                return [box.firstElementChild.getBoundingClientRect().width - box.clientWidth, box.scrollWidth - box.clientWidth];
+            }
+            """);
+        Assert.All(over, gap => Assert.InRange(gap, -1, 1));
+    }
+
+    [Theory]
+    [InlineData("Weeks")]
+    [InlineData("Months")]
+    public async Task InEveryScale_ALinkMeetsItsBars(string scale)
+    {
+        await OpenScaled(scale);
+
+        var off = await _page.EvaluateAsync<double[]>("""
+            () => {
+                const path = document.querySelector('.ns-timeline-link').getBoundingClientRect();
+                const [from, to] = [...document.querySelectorAll('.ns-timeline-bar')].map(b => b.getBoundingClientRect());
+                const middle = r => (r.top + r.bottom) / 2;
+                return [path.left - from.right, path.right - to.left, path.top - middle(from), path.bottom - middle(to)];
+            }
+            """);
+
+        Assert.All(off, gap => Assert.InRange(gap, -4, 4));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnotherScale_KeepsTheDayInTheMiddle_AndTheRows(bool rightToLeft)
+    {
+        await OpenScaled("Days");
+
+        if (rightToLeft)
+        {
+            await _page.EvaluateAsync("() => document.documentElement.dir = 'rtl'");
+            await Settled();
+        }
+
+        // Far enough in for the narrowest scale to centre it, and nowhere near today.
+        await _page.EvaluateAsync("by => document.querySelector('.ns-timeline').scrollTo(by, 100)", rightToLeft ? -12000 : 12000);
+        await Settled();
+        var first = await Scale();
+        Assert.Equal(100, first.Top);
+        Assert.True(first.Middle - first.NowDay > 100, first.ToString());
+
+        foreach (var scale in new[] { "Weeks", "Months", "Days", "Months", "Weeks", "Days" })
+        {
+            await ChangeTo(scale);
+            var read = await Scale();
+            Assert.Equal((first.Middle, first.Top), (read.Middle, read.Top));
+        }
+    }
+
+    [Fact]
+    public async Task ADayTheEndsDoNotLetReachTheMiddle_IsAsNearAsTheyAllow()
+    {
+        await OpenScaled("Days");
+        await _page.EvaluateAsync("() => document.querySelector('.ns-timeline').scrollLeft = 0");
+        await Settled();
+
+        await ChangeTo("Months");
+
+        Assert.Equal(0, (await Scale()).Left);
+    }
+
+    [Fact]
+    public async Task AScaleChangedInAClosedTab_KeepsTheDayInTheMiddle()
+    {
+        await Open("/?host=tab&scale=Days");
+        await Tab("Schedule");
+        await Until(r => r.NowInView);
+        await _page.EvaluateAsync("() => document.querySelector('.ns-timeline').scrollTo(12000, 100)");
+        await Settled();
+        var first = await Scale();
+
+        await Tab("Data");
+        await Assertions.Expect(_page.Locator(".ns-timeline")).ToBeHiddenAsync();
+        await ChangeTo("Weeks");
+        await Tab("Schedule");
+        await Settled();
+
+        var read = await Scale();
+        Assert.Equal((first.Middle, first.Top), (read.Middle, read.Top));
+    }
+
+    [Theory]
+    [InlineData("Days")]
+    [InlineData("Weeks")]
+    [InlineData("Months")]
+    public async Task ABarOfOneDay_IsAsWideAsAMark_OnItsDay_AndIsPressed(string scale)
+    {
+        await OpenScaled(scale);
+
+        // The bar's width, a mark's, and how far each one's middle is from its day's.
+        var read = await _page.EvaluateAsync<double[]>("""
+            () => {
+                const rect = e => e.getBoundingClientRect();
+                const middle = r => (r.left + r.right) / 2;
+                const track = rect(document.querySelector('.ns-timeline-track'));
+                const index = Math.round((new Date('2026-12-29') - new Date('2026-08-30')) / 864e5);
+                const day = track.left + (index + 0.5) * track.width / 850;
+                const bar = document.querySelector('.ns-timeline-bar[aria-label=Day]');
+                const mark = document.querySelector('.ns-timeline-mark');
+                return [rect(bar).width, mark.offsetWidth, middle(rect(bar)) - day, middle(rect(mark)) - day];
+            }
+            """);
+        Assert.True(read[0] >= read[1] - 0.01, string.Join(" ", read));
+        Assert.All(read[2..], off => Assert.InRange(off, -0.6, 0.6));
+
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Day", Exact = true }).ClickAsync();
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Mark", Exact = true }).ClickAsync();
+        await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("Day;Mark;");
+    }
+
+    async Task Drag(float x, float y, float byX, float byY)
+    {
+        await _page.Mouse.MoveAsync(x, y);
+        await _page.Mouse.DownAsync();
+        await _page.Mouse.MoveAsync(x + byX, y + byY, new() { Steps = 5 });
+        await _page.Mouse.UpAsync();
+        await Settled();
+    }
+
+    Task<string> Cursor(float x, float y)
+    {
+        return _page.EvaluateAsync<string>("at => getComputedStyle(document.elementFromPoint(at.x, at.y)).cursor", new { x = (double)x, y = (double)y });
+    }
+
+    // From the free days of a row, from a group's, from a bar that does not move and from a mark.
+    [Theory]
+    [InlineData("Days", ".ns-timeline-label:text-is('Fixed')", 300)]
+    [InlineData("Days", ".ns-timeline-group > span", 300)]
+    [InlineData("Days", ".ns-timeline-bar[aria-label=Fixed]", null)]
+    [InlineData("Weeks", ".ns-timeline-mark", null)]
+    [InlineData("Months", ".ns-timeline-movable, .ns-timeline-bar[aria-label=Movable]", null)]
+    public async Task TheMouse_DragsTheTimeline_AndReportsNoClickNorMove(string scale, string from, int? beside)
+    {
+        await OpenScaled(scale);
+        // Room to go both ways, with the group's row still in view.
+        await _page.EvaluateAsync("""
+            () => {
+                const box = document.querySelector('.ns-timeline');
+                box.scrollTo(Math.max(box.scrollLeft, 100), 10);
+            }
+            """);
+        await Settled();
+        var start = await Scale();
+
+        var box = await Box(from);
+        var x = box.X + (beside ?? box.Width / 2);
+        var y = box.Y + box.Height / 2;
+        Assert.Equal("grab", await Cursor(x, y));
+
+        await _page.Mouse.MoveAsync(x, y);
+        await _page.Mouse.DownAsync();
+        await _page.Mouse.MoveAsync(x - 90, y - 30, new() { Steps = 5 });
+        Assert.Equal("grabbing", await Cursor(x - 90, y - 30));
+
+        var read = await Scale();
+        Assert.Equal((start.Left + 90, start.Top + 30), (read.Left, read.Top));
+
+        // Back past where it began, and let go over the names.
+        await _page.Mouse.MoveAsync(x + 50, y + 10, new() { Steps = 5 });
+        await _page.Mouse.UpAsync();
+        await Settled();
+        read = await Scale();
+        Assert.Equal((start.Left - 50, start.Top - 10), (read.Left, read.Top));
+        Assert.NotEqual("grabbing", await Cursor(x, y));
+
+        await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("");
+        await Assertions.Expect(_page.Locator("output")).ToHaveTextAsync("");
+    }
+
+    [Theory]
+    [InlineData(".ns-timeline-label:text-is('Fixed')")]
+    [InlineData(".ns-timeline-group > span")]
+    [InlineData(".ns-timeline-day >> visible=true")]
+    [InlineData(".ns-timeline-month >> visible=true")]
+    public async Task TheNamesAndTheDates_StartNoDrag(string from)
+    {
+        await OpenScaled("Days");
+        var start = await Scale();
+        var name = await Box(".ns-timeline-corner");
+        var box = await Box(from);
+
+        // A date is pressed where it can be seen, beside the names.
+        var x = from.Contains("day") || from.Contains("month") ? name.X + name.Width + 200 : box.X + 20;
+        var y = box.Y + box.Height / 2;
+        Assert.DoesNotContain("grab", await Cursor(x, y));
+
+        await Drag(x, y, 80, 40);
+
+        Assert.Equal(start, await Scale());
+    }
+
+    [Fact]
+    public async Task AClickRightAfterADrag_ReportsItsItem_AndSoDoesAPressThatBarelyMoved()
+    {
+        await OpenScaled("Days");
+        var bar = await Box(".ns-timeline-bar[aria-label=Fixed]");
+        var x = bar.X + bar.Width / 2;
+        var y = bar.Y + bar.Height / 2;
+
+        await Drag(x, y, -60, 0);
+        await _page.Mouse.ClickAsync(x - 60, y);
+        await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("Fixed;");
+
+        var start = await Scale();
+        await Drag(x - 60, y, 3, 0);
+        await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("Fixed;Fixed;");
+        Assert.Equal(start, await Scale());
+
+        await Drag(x - 60, y, 4, 0);
+        Assert.Equal(start.Left - 4, (await Scale()).Left);
+        await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("Fixed;Fixed;");
+    }
+
+    // The finger's scroll is the browser's own, so the page's drag must leave its press alone; the
+    // same events from a mouse are taken, or the reading would prove nothing.
+    [Theory]
+    [InlineData("touch", 0)]
+    [InlineData("mouse", 60)]
+    public async Task AFingersPress_IsNotTakenByTheDrag(string pointer, int moved)
+    {
+        await OpenScaled("Days");
+        var start = await Scale();
+
+        await _page.EvaluateAsync("""
+            pointer => {
+                const track = document.querySelector('.ns-timeline-track');
+                // No pointer of the browser's stands behind these events to capture.
+                document.querySelector('.ns-timeline').setPointerCapture = () => { };
+                const fire = (type, x, buttons) => track.dispatchEvent(new PointerEvent(type, {
+                    bubbles: true, cancelable: true, pointerType: pointer, pointerId: 7, button: 0, buttons, clientX: x, clientY: 300,
+                }));
+                fire('pointerdown', 700, 1);
+                fire('pointermove', 670, 1);
+                fire('pointermove', 640, 1);
+                fire('pointerup', 640, 0);
+            }
+            """, pointer);
+        await Settled();
+
+        Assert.Equal(start.Left + moved, (await Scale()).Left);
+    }
+
+    [Theory]
+    [InlineData("Days")]
+    [InlineData("Weeks")]
+    public async Task AMovableBar_MovesAlone_InDaysAndInWeeks(string scale)
+    {
+        await OpenScaled(scale);
+        var start = await Scale();
+        var bar = await Box(".ns-timeline-movable");
+        var y = bar.Y + bar.Height / 2;
+
+        await _page.Mouse.MoveAsync(bar.X + 6, y);
+        await _page.Mouse.DownAsync();
+        await _page.Mouse.MoveAsync(bar.X + 16, y, new() { Steps = 4 });
+        await _page.Mouse.MoveAsync((float)(bar.X + 6 + 5 * start.Day), y, new() { Steps = 8 });
+        await _page.Mouse.UpAsync();
+
+        await Assertions.Expect(_page.Locator("output")).ToHaveTextAsync("2026-12-31");
+        await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("");
+        Assert.Equal(start, await Scale());
     }
 
     async Task OpenNamed(int width, int height, bool rightToLeft)

@@ -354,7 +354,7 @@ form submits*). What a screen puts BESIDE the face — a road to pick, a link ou
 the answer leaves by — rides the control's slot and stands before it: the act's place is one
 across every screen that sends. **A state act is not one of those**: a screen whose footer is a
 composer carries its one transition in the title row, not beside the send
-([intentional-ui.md](../intentional-ui.md), *The one exception*) — a verb wedged into this row
+([intentional-ui.md](../intentional-ui.md), *The two exceptions*) — a verb wedged into this row
 reads as part of the message.
 
 ---

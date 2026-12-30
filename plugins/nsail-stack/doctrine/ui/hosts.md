@@ -596,10 +596,10 @@ never the one dropped.
 ## `NsTimeline`
 
 Rows of bars over a range of days, `From` through `To`; **knows no domain, computes no pixel in
-C#** — every position is a grid line counted in days and rows, and how wide a day and how tall a
-row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range wider than
-its surface scrolls sideways inside it, never the page, with the label column pinned; rows taller
-than the room its surface has left scroll down inside it, with the months and days pinned, so no
+C#** — every position is a grid line counted in days and rows, and how wide a day of each scale and
+how tall a row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range
+wider than its surface scrolls sideways inside it, never the page, with the label column pinned;
+rows taller than the room its surface has left scroll down inside it, with the dates pinned, so no
 bar is left without its date. That room is a ceiling (rows that fit are the box's height) and what
 the surface has after everything else on it: `ns.js` measures it against the scroller around the
 timeline and follows it as that changes. Under the dates and five rows it stops giving way and the
@@ -609,6 +609,22 @@ under the app bar (cases).
 column at the row's full height, and over the rest of a group's name longer than it, which is
 never cut. Past the name, the lines cross the group's row.
 The caller computes every date: working days, holidays and scheduling are not the timeline's.
+
+**`Scale` says what the dates name, and the days get narrower with it**: `Days` (the default) names
+every day under its month, `Weeks` every week by its first day, a Monday, under its month, and
+`Months` the months alone. A week the range cuts at its start is named by its first day drawn: its
+Monday is a day the timeline does not draw. The name of a whole month reads whole in the three, and
+a range that fits its surface fills it. Only the width of a day changes: a bar, a mark, a link and
+the today line stand on the same days. **A bar is never narrower than a mark**, centred on its days,
+so one of a single day is still seen and pressed. The control that picks the scale is the screen's.
+**A new scale leaves the day in the middle in the middle**, or as near as the ends of the range
+allow, and the rows where they were scrolled (cases).
+
+**A mouse drags the timeline from its rows**, on both axes: from an empty part, or from a bar or a
+mark that does not move. The pointer is an open hand there, closed while it drags. The names and the
+dates start no drag, so a name can be selected. A press that moved less than the threshold in
+`ns.js` is a click; past it, the release clicks nothing. A finger scrolls the timeline natively, and
+the scrollbars stay as the way without a drag.
 
 **It opens on `Now`**, centred beside the labels, or on `From` when `Now` is null or outside the
 range, when it first has a size: one drawn in a tab nobody has opened waits for the tab. It opens
@@ -629,7 +645,9 @@ hears a movable item (`Movable`) dragged along its row and dropped**: the item a
 first day now falls on, in whole days, measured by the browser (`nsapp.fractionAcross`). The
 timeline moves nothing — the caller redraws with the new dates. A drop on the item's own first
 day, on another row or one the browser could not measure reports nothing, and an item not
-movable, or with nobody listening, does not drag. A drop waits for the measure of its grab, a
+movable, or with nobody listening, does not drag. **In `Months` no item moves**, whatever its
+`Movable` says: a day is too narrow there to be dropped on, so the drag is the timeline's. A drop
+waits for the measure of its grab, a
 round trip away on a slow circuit, so a quick drag is not lost. The drag takes no tab stop and no
 key reports a day, so a listener offers its own keyboard path to the same move.
 
