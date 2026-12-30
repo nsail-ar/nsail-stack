@@ -20,6 +20,10 @@
 
             <div class="ns-timeline-corner"></div>
 
+            @* What a drag is measured against: every row spans the same days, and a row's own
+               element may go, or become another's, when a group folds. *@
+            <div class="ns-timeline-span" @ref="_span"></div>
+
             @foreach (var month in _months)
             {
                 // Above days or weeks the names are theirs to say, and would be read twice.
@@ -53,20 +57,40 @@
             {
                 if (row.Item is not { } item)
                 {
-                    <div class="ns-timeline-group" style="@Row(row.Index)">
-                        <span>@row.Label</span>
+                    var group = row.Group!;
+
+                    <div class="ns-timeline-group" style="@Row(row)">
+                        <span>
+                            @if (CanFold(group))
+                            {
+                                <button type="button" aria-expanded="@(row.Folded ? "false" : "true")" @onclick="() => OnFold.InvokeAsync(group)">
+                                    <NsIcon Icon="@NsIcons.DropDown" Class="ns-timeline-arrow" />@group.Label
+                                </button>
+                            }
+                            else
+                            {
+                                @group.Label
+                            }
+                        </span>
                     </div>
+
+                    @* Straight after its group: ns.js finds the name by it. The name is the
+                       keyboard's and the screen reader's way to the same press. *@
+                    @if (row.Drawn)
+                    {
+                        <button type="button" class="@BarClasses(row)" style="@BarStyle(row)" title="@(group.Tooltip ?? group.Label)"
+                                tabindex="-1" aria-hidden="true" @onclick="() => OnFold.InvokeAsync(group)"></button>
+                    }
+
                     continue;
                 }
 
                 var index = row.Index;
                 var movable = IsMovable(item);
 
-                <div class="ns-timeline-label" style="@Row(index)" title="@item.Label">@item.Label</div>
+                <div class="@LabelClasses(row)" style="@Row(row)" title="@item.Label">@item.Label</div>
 
-                @* Captured by position, as NsTimeGrid's columns are: a @ref runs only when its
-                   element is inserted, so a capture by item would keep the first render's. *@
-                <div class="ns-timeline-track" style="@Row(index)" @ref="_tracks[index]"
+                <div class="ns-timeline-track" style="@Row(row)"
                      @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></div>
 
                 @if (row.Drawn)
@@ -123,6 +147,10 @@
     // the same ones in --ns-timeline-scales.
     int ScaleRows => Scale == NsTimelineScale.Months ? 1 : 2;
 
+    // How tall a group's row is, in rows: the links count it. ns-mud.css writes the same one in
+    // --ns-timeline-header.
+    const double HeaderHeight = 1.5;
+
     // How far a link runs out of its source before it turns, in days.
     const double LinkElbow = 0.3;
 
@@ -131,7 +159,8 @@
     List<Span> _weeks = [];
     List<RowLayout> _rows = [];
     List<LinkLayout> _links = [];
-    readonly Dictionary<int, ElementReference> _tracks = [];
+    double _height;
+    ElementReference _span;
     ElementReference _scroll;
     DateOnly? _opened;
     NsTimelineItem? _dragged;
@@ -153,7 +182,9 @@
     public IReadOnlyList<NsTimelineGroup>? Groups { get; set; }
 
     /// <summary>Lines between items. One whose either end is not drawn — an id not handed, an
-    /// end or start outside the range — draws nothing.</summary>
+    /// end or start outside the range — draws nothing. An item inside a folded group is reached at
+    /// the group's bar; a link inside one folded group draws nothing, and several between the same
+    /// two bars in the same direction are one line, solid if any is.</summary>
     [Parameter]
     public IReadOnlyList<NsTimelineLink>? Links { get; set; }
 
@@ -178,6 +209,13 @@
     /// <summary>A click on an item, which makes every bar and mark a native button.</summary>
     [Parameter]
     public EventCallback<NsTimelineItem> OnClick { get; set; }
+
+    /// <summary>A group asked to fold, or to open when it is Folded, by a press on its name or its
+    /// folded bar. Listening makes the name of every group with items a native button and lets
+    /// Folded count; with no listener every row is drawn. Nothing folds until the caller hands the
+    /// group back changed.</summary>
+    [Parameter]
+    public EventCallback<NsTimelineGroup> OnFold { get; set; }
 
     /// <summary>A movable item dropped on another day of its row: the item and the day its
     /// first day now falls on. Nothing moves until the caller hands the timeline new dates; a
@@ -205,40 +243,44 @@
         _weeks = Spans(date => date.DayOfWeek == DayOfWeek.Monday);
 
         _rows = [];
+        var top = 0d;
 
         foreach (var group in Groups ?? [])
         {
-            if (!string.IsNullOrWhiteSpace(group.Label))
+            var named = !string.IsNullOrWhiteSpace(group.Label);
+            var folded = group.Folded && CanFold(group);
+
+            if (named)
             {
-                _rows.Add(new RowLayout { Index = _rows.Count, Label = group.Label });
+                Add(LayHeader(group, folded));
+            }
+
+            if (folded)
+            {
+                continue;
             }
 
             foreach (var item in group.Items)
             {
-                _rows.Add(Lay(item, _rows.Count));
+                Add(LayItem(item, named));
             }
         }
 
-        var drawn = new Dictionary<string, RowLayout>();
+        _height = top;
+        _links = LayLinks();
 
-        foreach (var row in _rows)
+        void Add(RowLayout row)
         {
-            if (row is { Item: { } item, Drawn: true })
-            {
-                drawn.TryAdd(item.Id, row);
-            }
+            row.Index = _rows.Count;
+            row.Top = top;
+            top += row.Height;
+            _rows.Add(row);
         }
+    }
 
-        _links = [];
-
-        foreach (var link in Links ?? [])
-        {
-            if (drawn.TryGetValue(link.From, out var from) && drawn.TryGetValue(link.To, out var to)
-                && !from.CutEnd && !to.CutStart)
-            {
-                _links.Add(new LinkLayout(Path(from, to), link.Style));
-            }
-        }
+    bool CanFold(NsTimelineGroup group)
+    {
+        return OnFold.HasDelegate && group.Items.Count > 0 && !string.IsNullOrWhiteSpace(group.Label);
     }
 
     // Opens once per first day: a caller's filter or reload hands new rows over the same days,
@@ -277,38 +319,106 @@
         return spans;
     }
 
-    RowLayout Lay(NsTimelineItem item, int index)
+    RowLayout LayItem(NsTimelineItem item, bool nested)
     {
-        var last = item.Mark || item.End < item.Start ? item.Start : item.End;
-        var first = _dates[0];
-        var end = _dates[^1];
+        var row = new RowLayout { Item = item, Nested = nested };
 
-        if (last < first || item.Start > end)
+        if (InRange(item))
         {
-            return new RowLayout { Index = index, Item = item };
+            Draw(row, item.Start, LastDay(item));
         }
 
-        return new RowLayout
-        {
-            Index = index,
-            Item = item,
-            Drawn = true,
-            First = Math.Max(0, item.Start.DayNumber - first.DayNumber),
-            Last = Math.Min(_dates.Count - 1, last.DayNumber - first.DayNumber),
-            CutStart = item.Start < first,
-            CutEnd = last > end,
-        };
+        return row;
     }
 
-    // In the links' own units: one day across, one row down, origin at the first body row's
-    // first day. A bar's end is its last day's far edge and its start its first day's near
+    // Its area runs over its items' rows, which is as far as its name stays pinned.
+    RowLayout LayHeader(NsTimelineGroup group, bool folded)
+    {
+        var row = new RowLayout
+        {
+            Group = group,
+            Folded = folded,
+            Height = HeaderHeight,
+            Span = folded ? 1 : group.Items.Count + 1,
+        };
+
+        // Items on both sides of the range and none in it draw no bar.
+        if (folded && group.Items.Any(InRange))
+        {
+            Draw(row, group.Items.Min(item => item.Start), group.Items.Max(LastDay));
+        }
+
+        return row;
+    }
+
+    void Draw(RowLayout row, DateOnly start, DateOnly end)
+    {
+        var first = _dates[0];
+        var last = _dates[^1];
+
+        row.Drawn = true;
+        row.First = Math.Max(0, start.DayNumber - first.DayNumber);
+        row.Last = Math.Min(_dates.Count - 1, end.DayNumber - first.DayNumber);
+        row.CutStart = start < first;
+        row.CutEnd = end > last;
+    }
+
+    bool InRange(NsTimelineItem item)
+    {
+        return LastDay(item) >= _dates[0] && item.Start <= _dates[^1];
+    }
+
+    static DateOnly LastDay(NsTimelineItem item)
+    {
+        return item.Mark || item.End < item.Start ? item.Start : item.End;
+    }
+
+    List<LinkLayout> LayLinks()
+    {
+        var drawn = new Dictionary<string, RowLayout>();
+
+        foreach (var row in _rows.Where(row => row.Drawn))
+        {
+            foreach (var item in row.Item is { } own ? [own] : row.Group!.Items)
+            {
+                drawn.TryAdd(item.Id, row);
+            }
+        }
+
+        var links = new List<LinkLayout>();
+        var placed = new Dictionary<(int From, int To), int>();
+
+        foreach (var link in Links ?? [])
+        {
+            if (!drawn.TryGetValue(link.From, out var from) || !drawn.TryGetValue(link.To, out var to)
+                || from.CutEnd || to.CutStart || (from.Folded && from == to))
+            {
+                continue;
+            }
+
+            if (placed.TryAdd((from.Index, to.Index), links.Count))
+            {
+                links.Add(new LinkLayout(Path(from, to), link.Style));
+            }
+            else if (link.Style == NsTimelineLinkStyle.Solid)
+            {
+                var same = placed[(from.Index, to.Index)];
+                links[same] = links[same] with { Style = NsTimelineLinkStyle.Solid };
+            }
+        }
+
+        return links;
+    }
+
+    // In the links' own units: one day across, one item's row down, origin at the first body
+    // row's first day. A bar's end is its last day's far edge and its start its first day's near
     // edge; a mark is joined at its middle.
     static string Path(RowLayout from, RowLayout to)
     {
-        var x1 = from.Item!.Mark ? from.Last + 0.5 : from.Last + 1;
-        var x2 = to.Item!.Mark ? to.First + 0.5 : to.First;
-        var y1 = from.Index + 0.5;
-        var y2 = to.Index + 0.5;
+        var x1 = from.IsMark ? from.Last + 0.5 : from.Last + 1;
+        var x2 = to.IsMark ? to.First + 0.5 : to.First;
+        var y1 = from.Top + from.Height / 2;
+        var y2 = to.Top + to.Height / 2;
         var turn = x2 - LinkElbow >= x1 ? x2 - LinkElbow : x1 + LinkElbow;
 
         return string.Create(
@@ -349,7 +459,7 @@
     Task Grab(int index, DragEventArgs e)
     {
         _dragged = _rows[index].Item;
-        _grabbed = DayAt(index, e);
+        _grabbed = DayAt(e);
 
         return _grabbed;
     }
@@ -367,7 +477,7 @@
             return;
         }
 
-        if (await DayAt(index, e) is not { } day || await grabbed is not { } from || day == from)
+        if (await DayAt(e) is not { } day || await grabbed is not { } from || day == from)
         {
             return;
         }
@@ -375,20 +485,15 @@
         await OnMove.InvokeAsync(new NsTimelineMove(dragged, dragged.Start.AddDays(day - from)));
     }
 
-    // The column under the pointer, read against the row's track, which spans every day: how
-    // wide a day is on this screen is the one thing C# cannot answer.
-    async Task<int?> DayAt(int index, DragEventArgs e)
+    // The column under the pointer: how wide a day is on this screen is the one thing C# cannot
+    // answer.
+    async Task<int?> DayAt(DragEventArgs e)
     {
-        if (!_tracks.TryGetValue(index, out var track))
-        {
-            return null;
-        }
-
         double fraction;
 
         try
         {
-            fraction = await JS.InvokeAsync<double>("nsapp.fractionAcross", track, e.ClientX);
+            fraction = await JS.InvokeAsync<double>("nsapp.fractionAcross", _span, e.ClientX);
         }
         catch (JSException)
         {
@@ -472,11 +577,38 @@
             .ToString();
     }
 
+    // The rows as the grid's own tracks, a run of items at a time.
     string GridStyle()
     {
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"--ns-timeline-days: {_dates.Count}; --ns-timeline-rows: {Math.Max(1, _rows.Count)}");
+        var rows = new List<string>();
+        var items = 0;
+
+        foreach (var row in _rows)
+        {
+            if (row.Item is not null)
+            {
+                items++;
+                continue;
+            }
+
+            Close();
+            rows.Add("var(--ns-timeline-header)");
+        }
+
+        Close();
+
+        var tracks = rows.Count == 0 ? "var(--ns-timeline-row)" : string.Join(' ', rows);
+
+        return string.Create(CultureInfo.InvariantCulture, $"--ns-timeline-days: {_dates.Count}; --ns-timeline-rows: {tracks}");
+
+        void Close()
+        {
+            if (items > 0)
+            {
+                rows.Add(string.Create(CultureInfo.InvariantCulture, $"repeat({items}, var(--ns-timeline-row))"));
+                items = 0;
+            }
+        }
     }
 
     // Grid lines: the label column is line 1 to 2, so day i starts at line i + 2.
@@ -490,16 +622,25 @@
         return string.Create(CultureInfo.InvariantCulture, $"grid-column: {first + 2} / {last + 3}");
     }
 
-    string Row(int index)
+    string Row(RowLayout row)
     {
-        return string.Create(CultureInfo.InvariantCulture, $"grid-row: {index + ScaleRows + 1}");
+        var line = string.Create(CultureInfo.InvariantCulture, $"grid-row: {row.Index + ScaleRows + 1}");
+
+        return row.Span == 1 ? line : string.Create(CultureInfo.InvariantCulture, $"{line} / span {row.Span}");
+    }
+
+    static string LabelClasses(RowLayout row)
+    {
+        return new NsClassBuilder("ns-timeline-label")
+            .Add("ns-timeline-nested", row.Nested)
+            .ToString();
     }
 
     string BarStyle(RowLayout row)
     {
-        var style = $"{Columns(row.First, row.Last)}; {Row(row.Index)}";
+        var style = $"{Columns(row.First, row.Last)}; {Row(row)}";
 
-        var color = NsColorText.Safe(row.Item!.Color);
+        var color = NsColorText.Safe(row.Item is { } item ? item.Color : row.Group!.Color);
         if (color is null)
         {
             return style;
@@ -510,10 +651,10 @@
 
     string BarClasses(RowLayout row)
     {
-        return new NsClassBuilder(row.Item!.Mark ? "ns-timeline-mark" : "ns-timeline-bar")
+        return new NsClassBuilder(row.IsMark ? "ns-timeline-mark" : "ns-timeline-bar")
             .Add("ns-timeline-cut-start", row.CutStart)
             .Add("ns-timeline-cut-end", row.CutEnd)
-            .Add("ns-timeline-movable", IsMovable(row.Item))
+            .Add("ns-timeline-movable", row.Item is { } item && IsMovable(item))
             .ToString();
     }
 
@@ -524,7 +665,7 @@
 
     string ViewBox()
     {
-        return string.Create(CultureInfo.InvariantCulture, $"0 0 {_dates.Count} {_rows.Count}");
+        return string.Create(CultureInfo.InvariantCulture, $"0 0 {_dates.Count} {_height:0.###}");
     }
 
     static string LinkClasses(NsTimelineLinkStyle style)
@@ -540,20 +681,35 @@
 
     sealed class RowLayout
     {
-        public required int Index { get; init; }
+        public int Index { get; set; }
 
-        public string? Label { get; init; }
+        // In the links' units, as Height.
+        public double Top { get; set; }
 
+        public double Height { get; init; } = 1;
+
+        // How many rows its area runs over.
+        public int Span { get; init; } = 1;
+
+        // A row is an item's, or the header of a group.
         public NsTimelineItem? Item { get; init; }
 
-        public bool Drawn { get; init; }
+        public NsTimelineGroup? Group { get; init; }
 
-        public int First { get; init; }
+        public bool Nested { get; init; }
 
-        public int Last { get; init; }
+        public bool Folded { get; init; }
 
-        public bool CutStart { get; init; }
+        public bool IsMark => Item is { Mark: true };
 
-        public bool CutEnd { get; init; }
+        public bool Drawn { get; set; }
+
+        public int First { get; set; }
+
+        public int Last { get; set; }
+
+        public bool CutStart { get; set; }
+
+        public bool CutEnd { get; set; }
     }
 }

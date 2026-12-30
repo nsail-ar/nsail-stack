@@ -460,6 +460,7 @@
             timeline.sized.disconnect();
             timeline.added.disconnect();
             timeline.scaled.disconnect();
+            timeline.folded.disconnect();
             timelines.delete(box);
         });
     }
@@ -519,6 +520,21 @@
         readTimeline(timeline);
     }
 
+    // The group whose fold a person asked for stays in view: its name may have been pinned with
+    // its rows scrolled, and with them gone its own row is above what is seen. Answered as the
+    // caller's change is drawn, before it is painted; the days are not touched.
+    function settleFold(timeline, changes) {
+        var name = timeline.folding;
+        if (!name || !changes.some(function (change) { return change.target === name; }))
+            return;
+        timeline.folding = null;
+        var box = timeline.box;
+        var top = name.closest(".ns-timeline-group").offsetTop - box.querySelector(".ns-timeline-corner").offsetHeight;
+        if (box.scrollTop > top)
+            box.scrollTop = top;
+        readTimeline(timeline);
+    }
+
     // Opens a timeline (NsTimeline's box) as on arrival: now, or when it is first shown.
     function openTimeline(box) {
         if (!box)
@@ -544,6 +560,8 @@
             });
             timeline.scale = box.className;
             timeline.scaled.observe(box, { attributeFilter: ["class"] });
+            timeline.folded = new MutationObserver(function (changes) { settleFold(timeline, changes); });
+            timeline.folded.observe(box, { subtree: true, attributeFilter: ["aria-expanded"] });
             box.addEventListener("scroll", function () { readTimeline(timeline); }, { passive: true });
             timelines.set(box, timeline);
             watchTimeline(timeline, []);
@@ -557,7 +575,7 @@
 
     // A timeline is dragged by the mouse from its rows and from what does not move on them. A
     // finger scrolls it natively, a movable bar has the browser's own drag, and the names stay
-    // text to select. Under the threshold the press is still a click.
+    // text to select, or the button that folds their group. Under the threshold the press is still a click.
     var TIMELINE_PAN_FROM = ".ns-timeline-track, .ns-timeline-group, .ns-timeline-bar, .ns-timeline-mark";
     var TIMELINE_PAN_NEVER = ".ns-timeline-movable, .ns-timeline-group > span";
     var TIMELINE_PAN_THRESHOLD = 4;
@@ -626,6 +644,19 @@
         timelinePanned = false;
         e.preventDefault();
         e.stopPropagation();
+    }, true);
+
+    // The press that asks for a fold keeps the focus on the name: a folded bar goes when its group opens, and not every
+    // browser focuses a button it clicks.
+    document.addEventListener("click", function (e) {
+        var pressed = e.target instanceof Element && !e.defaultPrevented
+            && e.target.closest(".ns-timeline-group > span > button, .ns-timeline-group + .ns-timeline-bar");
+        var timeline = pressed && timelines.get(pressed.closest(".ns-timeline"));
+        if (!timeline)
+            return;
+        var name = pressed.closest(".ns-timeline-group") ? pressed : pressed.previousElementSibling.querySelector("button");
+        timeline.folding = name;
+        name.focus({ preventScroll: true });
     }, true);
 
     // Firefox starts no drag that carries no data, and Blazor's dragstart sets none: a

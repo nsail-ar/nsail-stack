@@ -67,7 +67,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
             return [...box.querySelectorAll('.ns-timeline-group, .ns-timeline-label')].map(row => {
                 const group = row.matches('.ns-timeline-group');
                 const name = rect(group ? row.firstElementChild : row);
-                const top = Math.max(rect(row).top, corner.bottom), bottom = Math.min(rect(row).bottom, floor);
+                const top = Math.max(name.top, corner.bottom), bottom = Math.min(name.bottom, floor);
                 const left = Math.max(start, Math.min(corner.left, name.left));
                 const right = Math.min(end, Math.max(corner.right, name.right));
                 return {
@@ -409,7 +409,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         await DragFiveDays();
     }
 
-    async Task DragFiveDays()
+    async Task DragFiveDays(string to = "2026-12-31")
     {
         var day = await _page.Locator(".ns-timeline-day").First.EvaluateAsync<double>("e => e.getBoundingClientRect().width");
         var bar = await _page.Locator(".ns-timeline-movable").BoundingBoxAsync() ?? throw new InvalidOperationException("no bar");
@@ -421,7 +421,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         await _page.Mouse.MoveAsync((float)(bar.X + 8 + 5 * day), y, new() { Steps = 8 });
         await _page.Mouse.UpAsync();
 
-        await Assertions.Expect(_page.Locator("output")).ToHaveTextAsync("2026-12-31");
+        await Assertions.Expect(_page.Locator("output")).ToHaveTextAsync(to);
     }
 
     // The path counts days and rows in its own box; what it joins is read on screen.
@@ -765,9 +765,12 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
     [InlineData("Days", ".ns-timeline-bar[aria-label=Fixed]", null)]
     [InlineData("Weeks", ".ns-timeline-mark", null)]
     [InlineData("Months", ".ns-timeline-movable, .ns-timeline-bar[aria-label=Movable]", null)]
-    public async Task TheMouse_DragsTheTimeline_AndReportsNoClickNorMove(string scale, string from, int? beside)
+    [InlineData("Days", ".ns-timeline-group > span", 300, "&fold=none")]
+    [InlineData("Days", ".ns-timeline-group + .ns-timeline-bar", null, "&fold=Walls")]
+    public async Task TheMouse_DragsTheTimeline_AndReportsNoClickNorMove(string scale, string from, int? beside, string more = "")
     {
-        await OpenScaled(scale);
+        await OpenScaled(scale, more);
+        var folded = await _page.Locator("[aria-expanded=false]").CountAsync();
         // Room to go both ways, with the group's row still in view.
         await _page.EvaluateAsync("""
             () => {
@@ -798,6 +801,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         read = await Scale();
         Assert.Equal((start.Left - 50, start.Top - 10), (read.Left, read.Top));
         Assert.NotEqual("grabbing", await Cursor(x, y));
+        Assert.Equal(folded, await _page.Locator("[aria-expanded=false]").CountAsync());
 
         await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("");
         await Assertions.Expect(_page.Locator("output")).ToHaveTextAsync("");
@@ -808,9 +812,10 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
     [InlineData(".ns-timeline-group > span")]
     [InlineData(".ns-timeline-day >> visible=true")]
     [InlineData(".ns-timeline-month >> visible=true")]
-    public async Task TheNamesAndTheDates_StartNoDrag(string from)
+    [InlineData(".ns-timeline-group > span > button", "&fold=none")]
+    public async Task TheNamesAndTheDates_StartNoDrag(string from, string more = "")
     {
-        await OpenScaled("Days");
+        await OpenScaled("Days", more);
         var start = await Scale();
         var name = await Box(".ns-timeline-corner");
         var box = await Box(from);
@@ -900,6 +905,317 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         Assert.Equal(start, await Scale());
     }
 
+    public sealed record Look
+    {
+        public double NameFont { get; init; }
+        public double RowFont { get; init; }
+        public double NameHeight { get; init; }
+        public double RowHeight { get; init; }
+        public string NameGround { get; init; } = "";
+        public string RowGround { get; init; } = "";
+        public double NameText { get; init; }
+        public double RowText { get; init; }
+        public double? LooseText { get; init; }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("&fold=none")]
+    public async Task AGroupsName_StandsOut_AndItsRowsNamesAreIndentedUnderIt(string more)
+    {
+        await OpenScaled("Days", more);
+
+        var look = await _page.EvaluateAsync<Look>("""
+            () => {
+                const text = e => {
+                    const walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+                    while (walker.nextNode())
+                        if (walker.currentNode.data.trim()) {
+                            const range = document.createRange();
+                            const start = walker.currentNode.data.search(/\S/);
+                            range.setStart(walker.currentNode, start);
+                            range.setEnd(walker.currentNode, start + 1);
+                            return range.getBoundingClientRect().left;
+                        }
+                };
+                const labels = [...document.querySelectorAll('.ns-timeline-label')];
+                const loose = labels.find(l => l.textContent === 'Loose');
+                const name = document.querySelector('.ns-timeline-group > span'), row = labels.find(l => l !== loose);
+                const style = getComputedStyle(name.querySelector('button') ?? name), plain = getComputedStyle(row);
+                return {
+                    nameFont: parseFloat(style.fontSize), rowFont: parseFloat(plain.fontSize),
+                    nameHeight: name.getBoundingClientRect().height, rowHeight: row.getBoundingClientRect().height,
+                    nameGround: getComputedStyle(name).backgroundColor, rowGround: plain.backgroundColor,
+                    nameText: text(name), rowText: text(row), looseText: loose ? text(loose) : null,
+                };
+            }
+            """);
+
+        Assert.True(look.NameFont > look.RowFont && look.NameHeight > look.RowHeight, look.ToString());
+        Assert.NotEqual(look.RowGround, look.NameGround);
+        Assert.True(look.RowText > look.NameText, look.ToString());
+        Assert.True(more == "" ? look.LooseText is null : look.LooseText < look.NameText, look.ToString());
+    }
+
+    // The names in the box, each with where it stands under the dates, and what the scroll holds.
+    const string Pinned = """
+        () => {
+            const box = document.querySelector('.ns-timeline');
+            const rect = e => e.getBoundingClientRect();
+            const dates = rect(box.querySelector('.ns-timeline-corner')).bottom, floor = rect(box).top + box.clientHeight;
+            return [...box.querySelectorAll('.ns-timeline-group > span')]
+                .filter(n => rect(n).bottom > dates + 1 && rect(n).top < floor - 1)
+                .map(n => ({
+                    text: n.textContent.trim(), under: rect(n).top - dates, whole: rect(n).top >= dates - 0.6 && rect(n).bottom <= floor + 0.6,
+                    focused: n.contains(document.activeElement), left: box.scrollLeft,
+                }));
+        }
+        """;
+
+    public sealed record Pin
+    {
+        public string Text { get; init; } = "";
+        public double Under { get; init; }
+        public bool Whole { get; init; }
+        public bool Focused { get; init; }
+        public double Left { get; init; }
+    }
+
+    async Task<Pin[]> Pins()
+    {
+        await Settled();
+
+        return await _page.EvaluateAsync<Pin[]>(Pinned);
+    }
+
+    // So many pixels past the top of the group's own row.
+    Task ScrollInto(string group, int past)
+    {
+        return _page.EvaluateAsync("""
+            ([group, past]) => {
+                const row = [...document.querySelectorAll('.ns-timeline-group')].find(g => g.textContent.trim() === group);
+                document.querySelector('.ns-timeline').scrollTop = row.offsetTop + past;
+            }
+            """, new object[] { group, past });
+    }
+
+    async Task RightToLeft()
+    {
+        await _page.EvaluateAsync("() => document.documentElement.dir = 'rtl'");
+        await Press("Earlier");
+        await Until(r => r.NowInView);
+    }
+
+    [Theory]
+    [InlineData("Days", false)]
+    [InlineData("Weeks", false)]
+    [InlineData("Months", false)]
+    [InlineData("Days", true)]
+    public async Task AGroupsName_StaysUnderTheDates_UntilTheNextTakesItsPlace(string scale, bool rightToLeft)
+    {
+        await OpenScaled(scale, "&fold=none");
+
+        if (rightToLeft)
+        {
+            await RightToLeft();
+        }
+
+        foreach (var (group, past) in new[] { ("Walls", 200), ("Walls", 500), ("Garden", 60), ("Garden", 300) })
+        {
+            await ScrollInto(group, past);
+            var pin = Assert.Single(await Pins(), p => p.Under < 1);
+            Assert.Equal(group, pin.Text);
+            Assert.InRange(pin.Under, -0.6, 0.6);
+        }
+
+        // The next one pushes the first out as it arrives.
+        await ScrollInto("Roof", -70);
+        var pins = await Pins();
+        Assert.Equal(["Walls", "Roof"], pins.Take(2).Select(p => p.Text));
+        Assert.True(pins[0].Under < -1 && pins[1].Under > 1, string.Join<Pin>(" ", pins));
+    }
+
+    // Both ways through every stop: what has the focus is what is seen where it stands.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatTabReaches_IsNotUnderAPinnedName(bool rightToLeft)
+    {
+        await OpenScaled("Days", "&fold=none&rows=14");
+
+        if (rightToLeft)
+        {
+            await RightToLeft();
+        }
+
+        await _page.EvaluateAsync("() => document.querySelector('.ns-timeline button').focus()");
+        var stops = await _page.Locator(".ns-timeline button").CountAsync();
+        Assert.Equal(1 + 4 + 15 + 2 + 1 + 14, stops);
+
+        foreach (var key in new[] { "Tab", "Shift+Tab" })
+        {
+            for (var i = 1; i < stops; i++)
+            {
+                var left = (await Now()).Left;
+                await _page.Keyboard.PressAsync(key);
+                await Settled();
+                var read = await _page.EvaluateAsync<string[]>("""
+                    () => {
+                        const at = document.activeElement, box = at.closest('.ns-timeline');
+                        if (!box) return ['outside', '', ''];
+                        const r = at.getBoundingClientRect(), x = (r.left + r.right) / 2;
+                        const seen = [r.top + 1, (r.top + r.bottom) / 2, r.bottom - 1].every(y => at.contains(document.elementFromPoint(x, y)));
+                        return [at.getAttribute('aria-label') ?? at.textContent.trim(), String(seen), at.closest('.ns-timeline-group') ? 'name' : 'bar'];
+                    }
+                    """);
+                Assert.True(read[1] == "true", $"{key} {i}: {string.Join(" ", read)}");
+
+                if (read[2] == "name")
+                {
+                    Assert.Equal(left, (await Now()).Left);
+                }
+            }
+        }
+    }
+
+    ILocator Named(string group)
+    {
+        return _page.GetByRole(AriaRole.Button, new() { Name = group, Exact = true });
+    }
+
+    [Theory]
+    [InlineData("Enter")]
+    [InlineData("Space")]
+    public async Task AKey_FoldsAndOpensAGroup(string key)
+    {
+        await OpenScaled("Days", "&fold=none");
+        var rows = await _page.Locator(".ns-timeline-label").CountAsync();
+
+        await Named("Roof").FocusAsync();
+        await _page.Keyboard.PressAsync(key);
+        await Assertions.Expect(Named("Roof")).ToHaveAttributeAsync("aria-expanded", "false");
+        await Assertions.Expect(_page.Locator(".ns-timeline-label")).ToHaveCountAsync(rows - 2);
+        await Assertions.Expect(Named("Roof")).ToBeFocusedAsync();
+
+        await _page.Keyboard.PressAsync(key);
+        await Assertions.Expect(Named("Roof")).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(_page.Locator(".ns-timeline-label")).ToHaveCountAsync(rows);
+        await Assertions.Expect(Named("Roof")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task AFinger_FoldsAGroupByItsName_AndOpensItByItsBar()
+    {
+        await Open("/?host=panel&scale=Days&rows=3&fold=none", 390, 844, touch: true);
+        await Until(r => r.NowInView);
+
+        await Named("Roof").TapAsync();
+        await Assertions.Expect(Named("Roof")).ToHaveAttributeAsync("aria-expanded", "false");
+
+        await _page.Locator(".ns-timeline-group + .ns-timeline-bar").TapAsync();
+        await Assertions.Expect(Named("Roof")).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(_page.Locator("data")).ToHaveTextAsync("");
+    }
+
+    // Pressed with its own row scrolled away, first of all and last of all, and back.
+    [Theory]
+    [InlineData("Walls", "click")]
+    [InlineData("Garden", "click")]
+    [InlineData("Walls", "Space")]
+    [InlineData("Garden", "bar")]
+    public async Task AGroupFoldedOrOpened_StaysInView_WithTheFocus_AndTheDaysDoNotMove(string group, string by)
+    {
+        await OpenScaled("Days", "&fold=none");
+        await _page.EvaluateAsync("() => document.querySelector('.ns-timeline').scrollLeft += 37");
+        await ScrollInto(group, 400);
+        var before = Assert.Single(await Pins(), p => p.Under < 1);
+        Assert.Equal(group, before.Text);
+
+        foreach (var expanded in new[] { "false", "true" })
+        {
+            if (by == "Space")
+            {
+                await Named(group).FocusAsync();
+                await _page.Keyboard.PressAsync("Space");
+            }
+            else
+            {
+                var target = by == "bar" && expanded == "true" ? _page.Locator(".ns-timeline-group + .ns-timeline-bar") : Named(group);
+                await target.ClickAsync();
+            }
+
+            await Assertions.Expect(Named(group)).ToHaveAttributeAsync("aria-expanded", expanded);
+            var pin = Assert.Single(await Pins(), p => p.Text == group);
+            Assert.True(pin is { Whole: true, Focused: true }, pin.ToString());
+            Assert.Equal(before.Left, pin.Left);
+        }
+    }
+
+    [Fact]
+    public async Task AMovableBar_StillDrags_WithAGroupAboveItFolded()
+    {
+        await OpenScaled("Days", "&fold=none");
+        await Named("Walls").ClickAsync();
+        await Assertions.Expect(Named("Walls")).ToHaveAttributeAsync("aria-expanded", "false");
+        await Settled();
+        await _page.Locator(".ns-timeline-movable").ScrollIntoViewIfNeededAsync();
+
+        await DragFiveDays("2027-01-15");
+    }
+
+    // Each end is read off the path itself: a bar's far edge and the next one's near edge, at the
+    // middle of each.
+    [Theory]
+    [InlineData("Days", "none")]
+    [InlineData("Weeks", "none")]
+    [InlineData("Months", "none")]
+    [InlineData("Days", "Roof")]
+    [InlineData("Weeks", "Roof")]
+    [InlineData("Months", "Roof")]
+    public async Task ALink_MeetsItsBars_WhateverGroupsStandBetween(string scale, string fold)
+    {
+        await OpenScaled(scale, $"&rows=4&fold={fold}");
+
+        var off = await _page.EvaluateAsync<double[]>("""
+            () => {
+                const roof = document.querySelector('.ns-timeline-group + .ns-timeline-bar');
+                const bar = label => (document.querySelector(`.ns-timeline-bar[aria-label=${label}]`) ?? roof).getBoundingClientRect();
+                const ends = [['First', 'Coat'], ['First', 'Tiles'], ['Gutter', 'Coat']];
+                return [...document.querySelectorAll('.ns-timeline-link')].flatMap((path, i) => {
+                    const at = length => path.getPointAtLength(length).matrixTransform(path.getScreenCTM());
+                    const start = at(0), end = at(path.getTotalLength()), [from, to] = ends[i].map(bar);
+                    return [start.x - from.right, end.x - to.left, start.y - (from.top + from.bottom) / 2, end.y - (to.top + to.bottom) / 2];
+                });
+            }
+            """);
+
+        Assert.Equal(12, off.Length);
+        Assert.All(off, gap => Assert.InRange(gap, -4, 4));
+    }
+
+    // The surface is the panel, at the width where the column changes and on each side of it.
+    [Fact]
+    public async Task TheNamesColumn_IsWiderFrom960PixelsOfSurface()
+    {
+        await Open("/?host=panel", 1280);
+        const string widths = """
+            () => {
+                const box = document.querySelector('.ns-timeline');
+                return [box.closest('.ns-container').getBoundingClientRect().width, box.querySelector('.ns-timeline-corner').getBoundingClientRect().width];
+            }
+            """;
+        var around = 1280 - (await _page.EvaluateAsync<double[]>(widths))[0];
+
+        foreach (var (window, wide) in new[] { (1366, true), (1280, true), (960 + (int)around, true), (959 + (int)around, false), (390, false) })
+        {
+            await _page.SetViewportSizeAsync(window, 720);
+            await Settled();
+            var read = await _page.EvaluateAsync<double[]>(widths);
+            Assert.Equal(wide, read[0] >= 960);
+            Assert.True(wide ? read[1] > 160 : read[1] == 160, $"{window}: {string.Join(" ", read)}");
+        }
+    }
+
     // Read from the picture, as the lines are: what changes when the washes are taken away is what
     // they paint.
     [Theory]
@@ -941,6 +1257,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
                 const middle = r => [(r.left + r.right) / 2 - 2, (r.top + r.bottom) / 2 - 2, (r.left + r.right) / 2 + 2, (r.top + r.bottom) / 2 + 2];
                 const view = box.getBoundingClientRect(), corner = rect('.ns-timeline-corner');
                 const track = box.querySelectorAll('.ns-timeline-track')[1].getBoundingClientRect(), group = rect('.ns-timeline-group');
+                const ground = group.top + rect('.ns-timeline-group > span').height;
                 const floor = view.top + box.clientHeight;
                 const bar = rect('.ns-timeline-bar[aria-label=Fixed]'), now = rect('.ns-timeline-now');
                 const rtl = getComputedStyle(box).direction === 'rtl';
@@ -952,7 +1269,7 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
                     middle(rect('.ns-timeline-mark')),
                     [Math.ceil(now.left), corner.bottom + 1, Math.floor(now.right), floor - 1],
                     [free[0], track.top + 1, free[1], track.top + 3],
-                    [free[0], Math.max(group.top, corner.bottom) + 1, free[1], group.bottom - 2],
+                    [free[0], Math.max(group.top, corner.bottom) + 1, free[1], ground - 2],
                 ];
             }
             """);
@@ -1054,9 +1371,9 @@ public sealed class NsTimelineBrowserTests(BrowserHost host) : IClassFixture<Bro
         return Convert.ToBase64String(await _page.ScreenshotAsync());
     }
 
-    async Task Open(string address, int width = 1280, int height = 720)
+    async Task Open(string address, int width = 1280, int height = 720, bool touch = false)
     {
-        _page = await host.Open(address, width, height);
+        _page = await host.Open(address, width, height, touch: touch);
         await _page.Locator(".ns-timeline").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await Settled();
     }
