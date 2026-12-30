@@ -25,6 +25,7 @@ public sealed class NsTimelineTests : BunitContext
         Services.AddMudServices();
         Services.AddSingleton<LanguageProvider>();
         JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.GetRequiredService<LanguageProvider>().Current = "en";
     }
 
     static NsTimelineItem Item(string id, int from, int to)
@@ -263,6 +264,126 @@ public sealed class NsTimelineTests : BunitContext
         cut.Render(p => p.Add(x => x.Now, Last.AddDays(1)));
 
         Assert.Empty(cut.FindAll(".ns-timeline-now"));
+    }
+
+    IRenderedComponent<NsTimeline> Tinted(NsTimelineScale scale, DateOnly to, params (DateOnly Day, NsTimeTint Tint)[] tints)
+    {
+        return Render<NsTimeline>(p => p
+            .Add(x => x.Scale, scale)
+            .Add(x => x.From, new DateOnly(2026, 12, 28))
+            .Add(x => x.To, to)
+            .Add(x => x.Groups, [new NsTimelineGroup("Obra", [new NsTimelineItem("a", "A", new(2026, 12, 29), new(2027, 1, 2))])])
+            .Add(x => x.Tints, tints.ToDictionary(t => t.Day, t => t.Tint)));
+    }
+
+    static readonly DateOnly NewYear = new(2027, 1, 1);
+
+    [Theory]
+    [InlineData(NsTimelineScale.Days)]
+    [InlineData(NsTimelineScale.Weeks)]
+    [InlineData(NsTimelineScale.Months)]
+    public void ATintedDay_WearsItsColourInItsColumn_AndOneOutsideTheRangeDrawsNothing(NsTimelineScale scale)
+    {
+        var cut = Tinted(scale, new(2027, 1, 6),
+            (NewYear, new("#7986cb", "New Year")),
+            (new(2027, 1, 3), new("grey")),
+            (new(2026, 12, 27), new("grey", "Before")),
+            (new(2027, 1, 7), new("grey", "After")));
+
+        Assert.Equal(
+            ["grid-column: 6; --ns-timeline-tint: #7986cb", "grid-column: 8; --ns-timeline-tint: grey"],
+            cut.FindAll(".ns-timeline-tint").Select(t => t.GetAttribute("style")));
+        Assert.DoesNotContain("Before", cut.Markup);
+        Assert.DoesNotContain("After", cut.Markup);
+    }
+
+    /// <summary>The wash and the groups' ground share a layer, where the later one is on top.</summary>
+    [Fact]
+    public void ATintedDay_IsDrawnAfterTheRows()
+    {
+        var cut = Tinted(NsTimelineScale.Days, new(2027, 1, 6), (NewYear, new("grey")));
+
+        var drawn = cut.Find(".ns-timeline-grid").Children.Select(e => e.ClassName).ToList();
+
+        Assert.True(drawn.IndexOf("ns-timeline-tint") > drawn.LastIndexOf("ns-timeline-group"));
+        Assert.True(drawn.IndexOf("ns-timeline-tint") > drawn.LastIndexOf("ns-timeline-track"));
+    }
+
+    [Fact]
+    public void ATintedDaysName_IsSaidAfterItsFullDate_OnHoverAndToAScreenReader()
+    {
+        var cut = Tinted(NsTimelineScale.Days, new(2027, 1, 6),
+            (NewYear, new("grey", "New Year")),
+            (new(2027, 1, 2), new("grey")),
+            (new(2027, 1, 3), new("grey", " ")));
+
+        var days = cut.FindAll(".ns-timeline-day");
+
+        Assert.Equal("Friday, January 1, 2027 · New Year", days[4].GetAttribute("title"));
+        Assert.Equal("Friday, January 1, 2027 · New Year", days[4].QuerySelector(".ns-timeline-spoken")!.TextContent);
+        Assert.Equal("1", days[4].QuerySelector("[aria-hidden=true]")!.TextContent);
+
+        // A day with no name, or a blank one, is written as one with no tint.
+        Assert.Equal("Thursday, December 31, 2026", days[3].GetAttribute("title"));
+        Assert.Equal("Saturday, January 2, 2027", days[5].GetAttribute("title"));
+        Assert.Equal("Sunday, January 3, 2027", days[6].GetAttribute("title"));
+        Assert.All([days[3], days[5], days[6]], day => Assert.Empty(day.Children));
+        Assert.Single(cut.FindAll(".ns-timeline-spoken"));
+        Assert.All(cut.FindAll(".ns-timeline-month"), month => Assert.Null(month.GetAttribute("title")));
+    }
+
+    /// <summary>Weeks draw no date for the day itself, so its week's says it, once when the day is
+    /// the one that names the week.</summary>
+    [Fact]
+    public void InWeeks_TheWeeksDateSaysItsNamedDays()
+    {
+        var cut = Tinted(NsTimelineScale.Weeks, new(2027, 1, 12),
+            (NewYear, new("grey", "New Year")), (new(2027, 1, 4), new("grey", "Closed")));
+
+        var weeks = cut.FindAll(".ns-timeline-week");
+        string[] said =
+        [
+            "Monday, December 28, 2026\nFriday, January 1, 2027 · New Year",
+            "Monday, January 4, 2027 · Closed",
+            "Monday, January 11, 2027",
+        ];
+
+        Assert.Equal(said, weeks.Select(w => w.GetAttribute("title")));
+        Assert.Equal(said[..2], cut.FindAll(".ns-timeline-week .ns-timeline-spoken").Select(s => s.TextContent));
+        Assert.Equal("11", weeks[2].TextContent);
+    }
+
+    [Fact]
+    public void InMonths_TheMonthSaysItsNamedDays()
+    {
+        var cut = Tinted(NsTimelineScale.Months, new(2027, 1, 12), (NewYear, new("grey", "New Year")));
+
+        var months = cut.FindAll(".ns-timeline-month");
+
+        Assert.Equal([null, "Friday, January 1, 2027 · New Year"], months.Select(m => m.GetAttribute("title")));
+        Assert.Equal("Friday, January 1, 2027 · New Year", cut.Find(".ns-timeline-spoken").TextContent);
+        Assert.Equal("January 2027", months[1].QuerySelector("span")!.TextContent);
+    }
+
+    [Fact]
+    public void ATintsColour_ReachesTheStyleOnlyThroughNsColorText_AndTheDayStillSaysItsName()
+    {
+        var cut = Tinted(NsTimelineScale.Days, new(2027, 1, 6), (NewYear, new("red;background:url(//x)", "New Year")));
+
+        Assert.DoesNotContain("url(", cut.Markup);
+        Assert.DoesNotContain("--ns-timeline-tint", cut.Markup);
+        Assert.Equal("Friday, January 1, 2027 · New Year", cut.FindAll(".ns-timeline-day")[4].GetAttribute("title"));
+    }
+
+    [Fact]
+    public void WithNoTints_NoDayWearsAWash_AndEachSaysItsDateAlone()
+    {
+        var cut = Timeline([new("Obra", [Item("a", 0, 2)])]);
+
+        Assert.Empty(cut.FindAll(".ns-timeline-tint"));
+        Assert.Empty(cut.FindAll(".ns-timeline-spoken"));
+        Assert.Null(cut.Find(".ns-timeline-month").GetAttribute("title"));
+        Assert.Equal("Tuesday, December 1, 2026", cut.Find(".ns-timeline-day").GetAttribute("title"));
     }
 
     async Task Drag(IRenderedComponent<NsTimeline> cut, double grabX, double dropX, string drop = ".ns-timeline-track")

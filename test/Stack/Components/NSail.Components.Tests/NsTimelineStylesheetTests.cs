@@ -71,6 +71,7 @@ public sealed class NsTimelineStylesheetTests
     [InlineData(".ns-timeline-mark")]
     [InlineData(".ns-timeline-links")]
     [InlineData(".ns-timeline-now")]
+    [InlineData(".ns-timeline-tint")]
     [InlineData(".ns-timeline-group")]
     [InlineData(".ns-timeline-group > span")]
     public void TheDates_StackAboveWhatScrollsUnderThem(string selector)
@@ -86,8 +87,25 @@ public sealed class NsTimelineStylesheetTests
     public void TheNames_StackAboveWhatScrollsBehindThem(string selector)
     {
         Assert.All(
-            [".ns-timeline-links", ".ns-timeline-now", ".ns-timeline-bar", ".ns-timeline-mark"],
+            [".ns-timeline-links", ".ns-timeline-now", ".ns-timeline-bar", ".ns-timeline-mark", ".ns-timeline-tint"],
             behind => Assert.True(Layer(selector) > Layer(behind), behind));
+    }
+
+    [Theory]
+    [InlineData(".ns-timeline-links")]
+    [InlineData(".ns-timeline-now")]
+    [InlineData(".ns-timeline-bar")]
+    [InlineData(".ns-timeline-mark")]
+    public void AShadedDay_IsUnderWhatIsDrawnOnIt(string selector)
+    {
+        Assert.True(Layer(selector) > Layer(".ns-timeline-tint"));
+    }
+
+    [Fact]
+    public void AShadedDay_RunsFromUnderTheDatesToTheLastRow_AndTakesNoPointer()
+    {
+        Assert.Equal("calc(var(--ns-timeline-scales) + 1) / -1", Value(".ns-timeline-tint", "grid-row"));
+        Assert.Equal("none", Value(".ns-timeline-tint", "pointer-events"));
     }
 
     // Any overflow but visible and clip makes a box the scroller its sticky content answers to.
