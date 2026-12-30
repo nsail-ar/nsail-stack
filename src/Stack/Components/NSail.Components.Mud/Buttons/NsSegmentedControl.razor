@@ -1,0 +1,71 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components
+@typeparam TValue
+
+@* The WAI-ARIA radio group in its toolbar variant. The arrows, and the one Tab stop while the
+   cursor stands on an option not picked, are ns.js's (THE SEGMENTED CONTROL); the press is the
+   native button's own. *@
+<div class="ns-segmented" role="radiogroup" aria-label="@Label">
+    @for (var i = 0; i < Options.Count; i++)
+    {
+        var option = Options[i];
+
+        <button type="button" class="ns-segment" role="radio"
+                aria-checked="@(IsPicked(option) ? "true" : "false")"
+                aria-label="@option.Label"
+                data-ns-whisper="@option.Label"
+                tabindex="@(i == TabStop ? "0" : "-1")"
+                @onclick="() => Pick(option)">
+            @if (option.Icon is not null)
+            {
+                <NsIcon Icon="@option.Icon" />
+            }
+            <span class="@NsResponsive.LabelClasses(option.Icon, Breakpoint)">@(IsWordless(option) ? null : option.Label)</span>
+        </button>
+    }
+</div>
+
+@code {
+
+    /// <summary>What the options are views of, already translated: the group's accessible name,
+    /// never drawn.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Two to four, in the order drawn.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NsSegment<TValue>> Options { get; set; } = [];
+
+    /// <summary>The value of the option that is picked.</summary>
+    [Parameter]
+    public TValue? Value { get; set; }
+
+    /// <summary>Another option was pressed. Pressing the picked one reports nothing.</summary>
+    [Parameter]
+    public EventCallback<TValue> ValueChanged { get; set; }
+
+    /// <summary>Container width from which the words show beside the icons; below it an option
+    /// with an icon is its icon alone. Unset, the words show at every width.</summary>
+    [Parameter]
+    public NsBreakpoint Breakpoint { get; set; } = NsBreakpoint.Always;
+
+    // A value no option holds leaves the first one as the way in, or no key would reach the group.
+    int TabStop => Math.Max(0, Options.ToList().FindIndex(IsPicked));
+
+    bool IsPicked(NsSegment<TValue> option)
+    {
+        return EqualityComparer<TValue>.Default.Equals(option.Value, Value);
+    }
+
+    bool IsWordless(NsSegment<TValue> option)
+    {
+        return option.Icon is not null && Breakpoint == NsBreakpoint.Never;
+    }
+
+    Task Pick(NsSegment<TValue> option)
+    {
+        return IsPicked(option) ? Task.CompletedTask : ValueChanged.InvokeAsync(option.Value);
+    }
+}

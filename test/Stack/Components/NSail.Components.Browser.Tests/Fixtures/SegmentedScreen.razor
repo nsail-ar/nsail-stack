@@ -1,0 +1,63 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Web
+@using MudBlazor
+@using NSail.Components
+
+@* A segmented control on a surface of a given width, between two other stops and beside a
+   screen's main act. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Content>
+        <div class="ns-container" style="width: @(Box)px">
+            <button type="button">Before</button>
+            <div style="padding: 8px">
+                <NsSegmentedControl Label="Vista" Options="_options" Value="_value" ValueChanged="Pick"
+                                    Breakpoint="@(Named ? NsBreakpoint.Sm : NsBreakpoint.Always)" />
+            </div>
+            <NsButton As="NsAs.Main" Label="Nuevo" />
+            <output>@string.Join(",", _reports)</output>
+            <div style="height: 3000px"></div>
+        </div>
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    readonly Brand _brand = new();
+    readonly List<string> _reports = [];
+    NsSegment<string>[] _options = [];
+    string _value = "list";
+
+    /// <summary>icons: three options with one each. mixed: the last has none. long: words wider
+    /// than a phone.</summary>
+    [Parameter]
+    public string Kind { get; set; } = "";
+
+    [Parameter]
+    public int Box { get; set; }
+
+    [Parameter]
+    public bool Named { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _options =
+        [
+            new("list", "Lista") { Icon = NsIcons.Menu },
+            new("timeline", Kind == "long" ? "Cronograma de todas las etapas del proyecto" : "Cronograma") { Icon = NsIcons.Calendar },
+            new("board", "Tablero") { Icon = Kind == "mixed" ? null : NsIcons.Home },
+        ];
+    }
+
+    void Pick(string value)
+    {
+        _value = value;
+        _reports.Add(value);
+    }
+}

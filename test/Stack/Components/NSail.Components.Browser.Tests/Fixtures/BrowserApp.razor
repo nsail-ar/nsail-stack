@@ -15,7 +15,12 @@
         <NsAssets />
     </Head>
     <Body>
-        @if (Table is not null)
+        @if (Segmented is not null)
+        {
+            <SegmentedScreen Kind="@Segmented" Box="@(Box ?? 800)" Named="Named"
+                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Table is not null)
         {
             <TableScreen Cell="@Table" Whole="Whole" Link="Link"
                          @rendermode="new InteractiveServerRenderMode(prerender: false)" />
@@ -51,4 +56,12 @@
 
     [SupplyParameterFromQuery]
     bool Link { get; set; }
+
+    /// <summary>Opens the segmented control's screen, and says which options it is handed.</summary>
+    [SupplyParameterFromQuery]
+    string? Segmented { get; set; }
+
+    /// <summary>How wide the surface around the segmented control is, in pixels.</summary>
+    [SupplyParameterFromQuery]
+    int? Box { get; set; }
 }
