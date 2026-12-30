@@ -138,28 +138,30 @@ public sealed class NsLookupCreateTextTests : BunitContext, IAsyncLifetime
         cut.WaitForElement(".ns-lookup-none");
     }
 
-    static Task Press(IRenderedComponent<TypedCreateHost> cut, string key)
+    // One dispatcher turn from the first key to the last: a debounced search beginning between the
+    // arrow and the Enter would take the arrow's place off the entry.
+    static Task Take(IRenderedComponent<TypedCreateHost> cut, bool byEnter)
     {
-        return cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = key }));
+        return cut.InvokeAsync(() => TakeNow(cut, byEnter));
     }
 
-    static async Task Take(IRenderedComponent<TypedCreateHost> cut, bool byEnter)
+    static void TakeNow(IRenderedComponent<TypedCreateHost> cut, bool byEnter)
     {
         if (!byEnter)
         {
-            await cut.InvokeAsync(() => cut.Find(".ns-lookup-create a").Click());
+            cut.Find(".ns-lookup-create a").Click();
 
             return;
         }
 
         for (var i = 0; i < 4 && cut.FindAll(".ns-lookup-create-active").Count == 0; i++)
         {
-            await Press(cut, "ArrowDown");
+            cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "ArrowDown" });
         }
 
         Assert.Single(cut.FindAll(".ns-lookup-create-active"));
 
-        await Press(cut, "Enter");
+        cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "Enter" });
     }
 
     [Theory]
@@ -263,10 +265,12 @@ public sealed class NsLookupCreateTextTests : BunitContext, IAsyncLifetime
         Assert.Equal("Armando Paredes", Carried);
     }
 
-    // One dispatcher turn from the last key to the click, so the vendor's interval cannot end
-    // between them.
-    [Fact]
-    public async Task ASearchNotYetAskedDoesNotLeaveThePreviousTerm()
+    // One dispatcher turn from the last key typed to the entry taken, so the vendor's interval
+    // cannot end between them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASearchNotYetAskedDoesNotLeaveThePreviousTerm(bool byEnter)
     {
         var cut = await Open();
 
@@ -279,7 +283,7 @@ public sealed class NsLookupCreateTextTests : BunitContext, IAsyncLifetime
         await cut.InvokeAsync(() =>
         {
             cut.Find("input").Input(new ChangeEventArgs { Value = "Armando Paredes" });
-            cut.Find(".ns-lookup-create a").Click();
+            TakeNow(cut, byEnter);
 
             asked = _store.Searches;
         });
