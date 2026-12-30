@@ -196,13 +196,14 @@ public sealed class NsScrollShadowBrowserTests(BrowserHost host) : IClassFixture
         }
     }
 
+    // A mean over dithered pixels is off by as much as half a level.
     static void AssertSoft(double[][] rows, bool dithered = false)
     {
         for (var row = 1; row < rows.Length; row++)
         {
             for (var channel = 0; channel < 3; channel++)
             {
-                Assert.True(Math.Abs(rows[row][channel] - rows[row - 1][channel]) <= (dithered ? 1.1 : 1), $"row {row}: {Hex(rows[row - 1])} to {Hex(rows[row])}");
+                Assert.True(Math.Abs(rows[row][channel] - rows[row - 1][channel]) <= (dithered ? 1.5 : 1), $"row {row}: {Hex(rows[row - 1])} to {Hex(rows[row])}");
             }
         }
     }
@@ -219,7 +220,6 @@ public sealed class NsScrollShadowBrowserTests(BrowserHost host) : IClassFixture
         Assert.True(height is >= 24 and <= Tallest, $"{height}px {read}");
         Assert.True(drops.Zip(drops.Skip(1)).All(pair => pair.First >= pair.Second - (dithered ? 0.5 : 0)), read);
 
-        // A mean over dithered pixels is off by as much as half a level.
         Assert.True(drops[height / 2] <= drops[0] / 3 + (dithered ? 0.5 : 0), read);
 
         foreach (var row in rows.Take(height))
