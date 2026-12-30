@@ -7,7 +7,11 @@
 
 <NsField Label="@GetLabel()" Helper="@Helper" Disabled="IsDisabled" ErrorText="@GetFieldError()">
     <NsStack Gap="NsSize.Sm" Class="ns-upload">
-        @if (Preview)
+        @if (Content is not null)
+        {
+            @Content
+        }
+        else if (Preview)
         {
             <MudDropContainer @ref="_container" T="Guid" Items="Current" ItemsSelector="@((_, _) => true)"
                               ItemDropped="OnDropped" Class="ns-upload-cards">
@@ -57,6 +61,17 @@
     [Parameter]
     public long MaxTotalSize { get; set; } = 25 * 1024 * 1024;
 
+    /// <summary>What the page draws in place of the files held, with <c>Ns*</c> pieces; the field
+    /// then draws none of its own, no empty state either, and <c>Preview</c> has no effect. Picking,
+    /// checking and refusing stay the field's; removing or reordering is the page's, on the same
+    /// value.</summary>
+    [Parameter]
+    public RenderFragment? Content { get; set; }
+
+    /// <summary>The upload button's name, drawn and announced; the house's word when blank.</summary>
+    [Parameter]
+    public string? UploadLabel { get; set; }
+
     const string Zone = "files";
 
     IReadOnlyList<Guid> Current => Value ?? [];
@@ -69,6 +84,11 @@
     protected override bool IsValueEmpty()
     {
         return Current.Count == 0;
+    }
+
+    string GetUploadLabel()
+    {
+        return string.IsNullOrWhiteSpace(UploadLabel) ? GetTriggerLabel() : UploadLabel;
     }
 
     RenderFragment Empty =>
@@ -84,7 +104,7 @@
     @<span class="ns-upload-trigger">
         <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="Pick" Accept="@Accept" Disabled="@IsTriggerDisabled()" MaximumFileCount="100">
             <CustomContent Context="upload">
-                <NsButton Label="@GetTriggerLabel()" Disabled="@IsTriggerDisabled()" OnClick="@(() => upload.OpenFilePickerAsync())" />
+                <NsButton Label="@GetUploadLabel()" Disabled="@IsTriggerDisabled()" OnClick="@(() => upload.OpenFilePickerAsync())" />
             </CustomContent>
             <SelectedTemplate></SelectedTemplate>
         </MudFileUpload>

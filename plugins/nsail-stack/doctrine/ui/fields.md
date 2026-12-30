@@ -1246,8 +1246,9 @@ is a place nobody opens (core doc's rule and its exception; cases). Contract:
 
 **One file is one field; a set of them is a different field.** `NsFileUpload` holds ONE value
 (`@bind-Value`, `Guid?`); `NsMultiFileUpload` holds an ordered set (`IReadOnlyList<Guid>`).
-They take **the same parameters** (the list field adds `MaxTotalSize`) — the list field's `Value` is simply the list — and `Preview`
-decides whether what is held is shown. **No parameter turns one into the other** (cases).
+They take **the same parameters** (the list field adds `MaxTotalSize`, `Content` and
+`UploadLabel`) — the list field's `Value` is simply the list — and `Preview` decides whether what
+is held is shown. **No parameter turns one into the other** (cases).
 
 - **A field line carries exactly ONE action icon.** Without a preview it is the upload trigger
   while empty and the **clear** once filled (replacing is clear-then-browse). **With a preview
@@ -1255,20 +1256,31 @@ decides whether what is held is shown. **No parameter turns one into the other**
   keeps the trigger, so replacing is in-place.
 - **Picking over a value REPLACES it.** The single field never holds two, never lists, never
   shows a second clear.
-- **The presentation is the house's, all of it.** The vendor is the picker and nothing else;
-  its selected-files template is suppressed. Reference case for **no `Mud*` chrome leaking
-  through an `Ns*` component**, pinned by class name in the component tests.
-- **Multi always shows the trigger.** Without a preview the files are a list, each line with
-  its own clear; with one they are thumbnail cards, each with its own clear. One selection is
-  one edit.
+- **No vendor chrome in the presentation, whoever draws it.** The vendor is the picker and
+  nothing else; its selected-files template is suppressed. Reference case for **no `Mud*` chrome
+  leaking through an `Ns*` component**, pinned by class name in the component tests. The house
+  draws the files, or the page does with `Ns*` pieces (`Content`, below).
+- **A page draws the files itself (`Content`, list field only) when lines or cards are not how it
+  shows them** — photos in a grid beside documents in a list — because drawing them outside the
+  field would show each one twice. The field then draws none of its own, no empty state either,
+  and `Preview` has no effect; the button, the picking, the checks and the refusals stay the
+  field's. **Removing a file is then the page's gesture on the same value**: a new list without
+  the id, and reordering likewise. The field does not see that edit, so the component that makes
+  it reports it, `SurfaceContext.SetDirty(this)` ([forms.md](forms.md)), and offers it only while
+  the field is writable.
+- **`UploadLabel` names the list field's button** where «Subir» does not say enough («Subir
+  archivos»): the text drawn and the name announced. Blank keeps the house's word.
+- **Multi always shows the trigger.** Unless the page draws them, the files without a preview are
+  a list, each line with its own clear; with one they are thumbnail cards, each with its own
+  clear. One selection is one edit.
 - **The order IS the value.** A multi field with a preview reorders by drag and drop and raises
   `ValueChanged` with the new order. **The cover is `Value[0]` — there is no cover flag, ever.**
 - **The list field is founded by its consumers, never in advance.**
 - **Deletion rides the SAVE.** Clearing removes an id from the value and nothing else; the
   submit carries the final set and its handler diffs. *Accepted debt: an abandoned form leaves
   an orphan asset; no sweep exists.*
-- **Empty states show the shape of what will land there** plus the trigger, so the box does not
-  change size when the first file arrives — the dashed frame carries `NsIcons.Image` as an
+- **The house's empty states show the shape of what will land there** plus the trigger, so the box
+  does not change size when the first file arrives — the dashed frame carries `NsIcons.Image` as an
   **illustration**, the one case `ns-mud.css` sizes a glyph outside the three steps.
 - **`MaxSize` defaults to 5 MB and is per control**; `NsMultiFileUpload` also caps one selection
   with `MaxTotalSize`. A file over either is refused *on the field*, named, with the limit in
