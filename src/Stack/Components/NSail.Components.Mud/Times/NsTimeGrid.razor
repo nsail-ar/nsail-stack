@@ -34,6 +34,12 @@
 
         <div class="ns-time-grid-gutter">
             <div class="ns-time-grid-head"></div>
+            @if (_untimed.Count > 0)
+            {
+                @* As tall as the days' entries beside it, and told apart for ns.js: what is
+                   pinned here is no part of the track the grid opens on. *@
+                <div class="ns-time-grid-untimed" data-ns-pinned></div>
+            }
             @foreach (var hour in Hours)
             {
                 <div class="ns-time-grid-hour">
@@ -57,6 +63,39 @@
                     </div>
                 }
             </div>
+
+            @if (_untimed.Count > 0)
+            {
+                <div class="ns-time-grid-untimed d-flex">
+                    @foreach (var date in _dates)
+                    {
+                        var items = ItemsOf(date);
+
+                        <div class="@GetColumnClasses(date)">
+                            @foreach (var item in Unfolded(date) ? items : items.Take(Shown))
+                            {
+                                @if (OnClick.HasDelegate)
+                                {
+                                    <button type="button" class="ns-time-grid-entry cursor-pointer" style="@ItemStyle(item)" title="@(item.Tooltip ?? item.Label)"
+                                            @onclick="() => OnClick.InvokeAsync(item)">@item.Label</button>
+                                }
+                                else
+                                {
+                                    <div class="ns-time-grid-entry" style="@ItemStyle(item)" title="@(item.Tooltip ?? item.Label)">@item.Label</div>
+                                }
+                            }
+                            @if (items.Count > Shown)
+                            {
+                                var text = Unfolded(date) ? FewerText() : MoreText(items.Count - Shown);
+
+                                <button type="button" class="ns-time-grid-more cursor-pointer" aria-expanded="@(Unfolded(date) ? "true" : "false")"
+                                        aria-label="@($"{text}, {date.ToString("D", Culture)}")"
+                                        @onclick="() => Toggle(date)">@text</button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
 
             <div class="d-flex flex-1">
                 @for (var i = 0; i < _dates.Count; i++)
@@ -120,6 +159,8 @@
     static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 
     List<DateOnly> _dates = [];
+    Dictionary<DateOnly, List<NsTimeGridItem>> _untimed = [];
+    readonly HashSet<DateOnly> _unfolded = [];
     readonly Dictionary<int, ElementReference> _columns = [];
     readonly Dictionary<int, EventCallback<MouseEventArgs>> _clicks = [];
     ElementReference _scroll;
@@ -189,6 +230,20 @@
     [Parameter]
     public IReadOnlyDictionary<DateOnly, NsTimeTint>? Tints { get; set; }
 
+    /// <summary>The untimed entries, each drawn at the head of its day, above the hours and in
+    /// view with the day names, in the order handed. One outside the range shows nowhere.</summary>
+    [Parameter]
+    public IReadOnlyList<NsTimeGridItem>? Items { get; set; }
+
+    /// <summary>How many untimed entries a day shows before it says how many are left, which a
+    /// press unfolds in place.</summary>
+    [Parameter]
+    public int Limit { get; set; } = 3;
+
+    /// <summary>A press on an untimed entry, which makes every one a native button.</summary>
+    [Parameter]
+    public EventCallback<NsTimeGridItem> OnClick { get; set; }
+
     /// <summary>A click on a column's bare time, told the column's date plus the time of day
     /// at the click's height, floored to the minute. A click a block takes never reaches it,
     /// and neither does one the browser could not measure — a keyboard activation or a failed
@@ -216,6 +271,12 @@
         {
             _dates.Add(From);
         }
+
+        // Only the days drawn: an entry outside the range must cost the head no room.
+        _untimed = (Items ?? [])
+            .Where(item => _dates.Contains(item.Day))
+            .GroupBy(item => item.Day)
+            .ToDictionary(day => day.Key, day => day.ToList());
 
         // A new clock from the consumer wins over whatever the timer had advanced to; the
         // timer's own ticks are not parameters and never come through here.
@@ -321,8 +382,60 @@
         return new NsClassBuilder("ns-time-grid")
             .Add("ns-time-dense", Dense)
             .Add("ns-time-fits", Fits)
+            .Add("ns-time-untimed", _untimed.Count > 0)
             .Add(_dates.Count > 1 ? NsResponsive.ColumnsClass(Breakpoint) : null)
             .ToString();
+    }
+
+    int Shown => Math.Max(0, Limit);
+
+    IReadOnlyList<NsTimeGridItem> ItemsOf(DateOnly date)
+    {
+        return _untimed.TryGetValue(date, out var items) ? items : [];
+    }
+
+    bool Unfolded(DateOnly date)
+    {
+        return _unfolded.Contains(date) && ItemsOf(date).Count > Shown;
+    }
+
+    void Toggle(DateOnly date)
+    {
+        if (!_unfolded.Remove(date))
+        {
+            _unfolded.Add(date);
+        }
+    }
+
+    // The lines a day's head takes: its entries shown, plus the count's or the fold's.
+    int LinesOf(DateOnly date)
+    {
+        var count = ItemsOf(date).Count;
+
+        if (count <= Shown)
+        {
+            return count;
+        }
+
+        return (Unfolded(date) ? count : Shown) + 1;
+    }
+
+    static string? ItemStyle(NsTimeGridItem item)
+    {
+        return NsColorText.Safe(item.Color) is { } color ? $"--ns-time-entry-color: {color}" : null;
+    }
+
+    string MoreText(int count)
+    {
+        return Strings.Translate(count == 1 ? "Common.MonthGridMore" : "Common.MonthGridMore.Plural", new Dictionary<string, string>
+        {
+            ["count"] = count.ToString(CultureInfo.InvariantCulture),
+        });
+    }
+
+    string FewerText()
+    {
+        return Strings.Translate("Common.TimeGridFewer");
     }
 
     // The visible frame in hours, spent by ns-mud.css against the same hour unit the rows are
@@ -330,7 +443,18 @@
     // scrollport taller than the card it sits in.
     string GetStyle()
     {
-        return string.Create(CultureInfo.InvariantCulture, $"--ns-time-window: {_window}");
+        var window = string.Create(CultureInfo.InvariantCulture, $"--ns-time-window: {_window}");
+
+        if (_untimed.Count == 0)
+        {
+            return window;
+        }
+
+        // Lines, never a height: the gutter and the frame are sized from them in ns-mud.css,
+        // which alone knows whether every day or only the standing one is on screen.
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{window}; --ns-time-untimed-all: {_dates.Max(LinesOf)}; --ns-time-untimed-standing: {LinesOf(Focused())}");
     }
 
     // Centred on the clock when the range holds today and the clock stands inside the framed

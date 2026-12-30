@@ -1,0 +1,74 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using System.Globalization
+@using MudBlazor
+@using NSail.Components
+
+@* A week with blocks on it, handed its untimed entries from the start or on a press, and saying
+   back what was pressed. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Content>
+        <button type="button" @onclick="() => _items = Entries()">Arrive</button>
+        <output>@_heard</output>
+        <NsTimeGrid From="Monday" To="Monday.AddDays(6)" Day="Monday.AddDays(1)" Now="Clock" Fits="Fits" Items="_items"
+                    OnClick="@(item => _heard += item.Label + ";")"
+                    OnClickAt="@(at => _heard += at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + ";")">
+            <NsTimeBlock Starts="@Monday.AddDays(1).ToDateTime(new TimeOnly(9, 0))" Duration="TimeSpan.FromHours(1)">First</NsTimeBlock>
+            <NsTimeBlock Starts="@Monday.AddDays(3).ToDateTime(new TimeOnly(10, 0))" Duration="TimeSpan.FromHours(2)">Second</NsTimeBlock>
+        </NsTimeGrid>
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    static readonly DateOnly Monday = new(2027, 1, 11);
+
+    readonly Brand _brand = new();
+    NsTimeGridItem[]? _items;
+    string _heard = "";
+
+    /// <summary>"all" hands the entries from the start, "many" forty of them on the standing
+    /// day, anything else none until the press.</summary>
+    [Parameter]
+    public string Kind { get; set; } = "";
+
+    /// <summary>The wall clock the grid is handed.</summary>
+    [Parameter]
+    public DateTime Clock { get; set; }
+
+    [Parameter]
+    public bool Fits { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _items = Kind switch
+        {
+            "all" => Entries(),
+            "many" => [.. Enumerable.Range(1, 40).Select(i => new NsTimeGridItem(Monday.AddDays(1), $"Entry {i}"))],
+            _ => null,
+        };
+    }
+
+    // Five on the standing day, one with a text no column holds, and one on each of two others.
+    static NsTimeGridItem[] Entries()
+    {
+        var tuesday = Monday.AddDays(1);
+
+        return
+        [
+            new(tuesday, "Painting of the whole second floor, stairs and the landing included, until the walls are done"),
+            new(tuesday, "Audit") { Color = "#2e7d32" },
+            new(tuesday, "Inventory"),
+            new(tuesday, "Training"),
+            new(tuesday, "Deliveries"),
+            new(Monday, "Holiday cover"),
+            new(Monday.AddDays(3), "On call"),
+        ];
+    }
+}

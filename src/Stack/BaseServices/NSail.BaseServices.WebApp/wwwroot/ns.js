@@ -293,11 +293,15 @@
     // it is framed at (bias 0, at the top) without the C# side ever knowing how tall an hour
     // is. The target is an element or a selector: a component with an @ref hands the element
     // it already holds, a page that only knows its own class hands the class.
+    // What a box pins above its content is marked data-ns-pinned: it takes room in the box and in
+    // what the box scrolls, and is no part of either for the fraction.
     function scrollToFraction(target, fraction, bias) {
         var el = typeof target === "string" ? document.querySelector(target) : target;
         if (!el)
             return;
-        var top = fraction * el.scrollHeight - el.clientHeight * (bias ?? 0.3);
+        var mark = el.querySelector("[data-ns-pinned]");
+        var pinned = mark ? mark.offsetHeight : 0;
+        var top = fraction * (el.scrollHeight - pinned) - (el.clientHeight - pinned) * (bias ?? 0.3);
         el.scrollTop = Math.max(0, top);
     }
 
