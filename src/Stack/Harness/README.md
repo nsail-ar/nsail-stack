@@ -1351,14 +1351,14 @@ the files it leaves.
   - **One at a time** (`ReleaseIssues.Turn`). Across products one release cuts at a time — a courtesy,
     never a guarantee: branches, tags and marks are each product's own, so two that cut at once are only
     slower, and in doubt the other one starts. A release is in its cut from its start (In-Progress) to its
-    published word, and holds the turn only while a live job's lock is on it or on a red of its cut, or
-    while the board moved it, or a red of its cut, within the lapse a lock stands unrenewed — one clock
-    for both. A red in a person's hold, in Backlog or behind an open blocker is in nobody's work and holds
-    nothing, however lately it moved. Past that the release gives the turn up, whatever it waits for — a
-    red nobody takes, a story, a check, a press with no answer, a machine that went off — and where no job
+    published word, and holds the turn only while a live job's lock is on the issue, or while the board
+    moved the issue within the lapse a lock stands unrenewed — one clock for both. A red of its cut
+    reserves nothing, by its lock or by its moves, in work or not: builders that take a red and leave it
+    without end would hold the turn for good. Past that the release gives the turn up, whatever it waits
+    for — its red, a story, a check, a press with no answer, a machine that went off — and where no job
     of its own starts says so (`release #N (title) gives the turn up ...`) in the plan's notes, as the
     standup does (`cedió el turno`); it stands in line as any other. Those clocks are the board's and the
-    lock's — when the issue or its red last moved, when the lock was last renewed —, so a restart resets
+    lock's — when the issue last moved, when its lock was last renewed —, so a restart resets
     none. Of the releases that hold the turn, else of those this machine would start now, the first has
     it, by: a fix of a line
     before a version that opens one and before a preview, then the milestone's date — the furthest past,
@@ -1376,8 +1376,8 @@ the files it leaves.
     (`releases-turn`) it reads the board and the locks again and moves its issue to In-Progress unless
     another release has the turn; else it cuts nothing and says which. The
     first under the lock stands In-Progress with its job's lock on it, which the second sees. The job's own
-    lock — on the issue, or on the red it takes to its cut — holds the turn for its release as any job's
-    does, and a builder's lock on a red holds it for the release that red hangs from and for no other: of
+    lock on the issue — the job that takes a red to its cut takes the issue's too — holds the turn for its
+    release as any job's does, and no lock on a red holds it for anyone: of
     two that hold it the first in that order cuts. The lock is held for that step alone: a job that dies in its
     cut leaves its own lock to lapse and the turn with it, and a lock a job died holding is let go by its
     machine's next sweep, or by any machine's once it

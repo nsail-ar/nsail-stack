@@ -698,15 +698,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             && !Labels.Held.Any(release.Has) && ProductOf(release.Labels, products) is not null;
     }
 
-    // Whether a release in its cut holds the turn: a live job's lock is on it or on a red of its cut
-    // (`Live`), or the board moved it, or a red of its cut, within the lapse (Markers.ClaimLapse). A red in
-    // a hold, in Backlog or behind an open blocker is in nobody's work, and holds nothing however lately
-    // it moved.
+    // Whether a release in its cut holds the turn: a live job's lock is on it (`Live`), or the board moved
+    // it within the lapse (Markers.ClaimLapse). A red of its cut reserves nothing, by its lock or by its
+    // moves: one that builders take and leave without end would hold the turn for good.
     bool Holds(Issue release)
     {
-        var reds = Children[release.Number].Where(red).ToList();
-        return Live.Contains(release.Number) || reds.Any(c => Live.Contains(c.Number)) || Recent(release.TouchedAt)
-            || reds.Any(c => !Labels.Held.Any(c.Has) && c.Stage != Stages.Backlog && !c.OpenBlockers.Any(b => b != c.Number) && Recent(c.TouchedAt));
+        return Live.Contains(release.Number) || Recent(release.TouchedAt);
     }
 
     bool Recent(DateTimeOffset? touched)

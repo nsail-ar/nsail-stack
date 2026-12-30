@@ -664,9 +664,9 @@ public sealed partial class ReleaseJob
     // takes the fleet's turn — under the turn's lock, the board and the locks read again, it moves to
     // In-Progress unless another release holds the turn, and then says which: nothing is cut. Two
     // machines may choose two releases, each among those it could start: the first under the lock stands
-    // In-Progress with its job's lock on it, and the second sees it. This job's own lock, on the issue or
-    // on the red it takes to its cut, holds the turn for its release as any job's does: of two that hold
-    // it the first in line cuts. The lock a job died holding is let go by its machine's sweep, or by
+    // In-Progress with its job's lock on it, and the second sees it. This job's own lock on the issue
+    // holds the turn for its release as any job's does: of two that hold it the first in line cuts. The
+    // lock a job died holding is let go by its machine's sweep, or by
     // anyone's once it lapsed (HarnessLoop.SweepCutLocks).
     async Task<string?> OutOfTurn(ReleaseBrief release, CancellationToken ct)
     {

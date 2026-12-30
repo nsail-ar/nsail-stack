@@ -883,17 +883,17 @@ public partial class ReleaseIssueTests
     }
 
     // Two releases stand in their cut, each with a red: the job that takes one's mended red to its cut
-    // holds the turn for its release by its own lock, on that red. A builder's lock on the other's red
-    // holds it for the other and for no one else, as a move of that red within the lapse does: of two
-    // that hold the turn the first in line cuts, so the job waits only where the other is before it. A
-    // red nobody works on holds nothing, whoever is first.
+    // holds the issue's lock, and with it the turn for its release. The other's red reserves nothing for
+    // the other, moved a moment ago or with a builder's lock on it, whoever is first in line; the job
+    // waits only where the other release itself holds the turn and is before it.
     [TheoryOn("linux")]
-    [InlineData(9, "mended", null)]
+    [InlineData(9, "red mended", null)]
+    [InlineData(9, "red touched", null)]
+    [InlineData(6, "red mended", null)]
+    [InlineData(6, "red touched", null)]
     [InlineData(9, "touched", null)]
-    [InlineData(6, "mended", 6)]
     [InlineData(6, "touched", 6)]
-    [InlineData(6, "left", null)]
-    public async Task OfTwoReleasesWhoseRedsAreInWorkTheJobOfTheFirstInLineCuts(int other, string how, int? behind)
+    public async Task TheJobThatTakesAMendedRedToItsCutWaitsOnlyBehindAReleaseThatHoldsTheTurn(int other, string how, int? behind)
     {
         var now = DateTimeOffset.UtcNow;
         var locks = new PairLocks();
@@ -905,10 +905,12 @@ public partial class ReleaseIssueTests
         var issue = Issue(rig, M13, stage: Stages.InProgress, scope: 41);
         issue.Children.Add(5);
         issue.Comments.Add(new StoryComment(now, $"Its suite went red.\n{Markers.ReleaseRed(5)}", "harness"));
-        rig.Board.Add(other, "Clinic 2.0", stage: Stages.InProgress, labels: ["release", "area:clinic"]).Children.Add(15);
-        rig.Board.Add(15, ShopRed, stage: Stages.Analyze, labels: ["p1"]).TouchedAt = how == "touched" ? now.AddMinutes(-5) : now.AddHours(-72);
-        if (how == "mended") locks.Stories[15] = new LockHolder("box2", "dev-15", "Dev", now.AddMinutes(-2));
-        locks.Stories[5] = new LockHolder("box1", "release-5", "Release", now);
+        var theirs = rig.Board.Add(other, "Clinic 2.0", stage: Stages.InProgress, labels: ["release", "area:clinic"]);
+        theirs.Children.Add(15);
+        theirs.TouchedAt = how == "touched" ? now.AddMinutes(-5) : now.AddHours(-72);
+        rig.Board.Add(15, ShopRed, stage: Stages.Analyze, labels: ["p1"]).TouchedAt = how == "red touched" ? now.AddMinutes(-5) : now.AddHours(-72);
+        if (how == "red mended") locks.Stories[15] = new LockHolder("box2", "dev-15", "Dev", now.AddMinutes(-2));
+        locks.Stories[7] = new LockHolder("box1", "release-5", "Release", now);
         await rig.Write($"tests/{Price}", "green, now 2\n");
         await rig.Land();
 
@@ -1048,22 +1050,17 @@ public partial class ReleaseIssueTests
 
     // The plan this job came from is older than another release's start: before its cut starts the issue
     // takes the fleet's turn off the board and the locks as they stand, and while another release holds
-    // it — a live job's lock is on it or on a red of its cut, or the board moved it, or a red of its cut
-    // in work, within the lapse — nothing is cut and the issue stays in Ready. One that only stands
-    // In-Progress holds no turn: its job's lock lapsed, nothing moved it or its red for longer, its red
-    // is in a person's hold, in Backlog or behind a blocker; and neither does one a person holds, or
-    // that said it published.
+    // it — a live job's lock is on it, or the board moved it within the lapse — nothing is cut and the
+    // issue stays in Ready. One that only stands In-Progress holds no turn: its job's lock lapsed,
+    // nothing moved it for longer; its red reserves nothing, moved a moment ago or with a builder's lock
+    // on it; and neither does one a person holds, or that said it published.
     [TheoryOn("linux")]
     [InlineData("running", false)]
     [InlineData("lock lapsed", true)]
     [InlineData("touched", false)]
     [InlineData("untouched", true)]
-    [InlineData("red mended", false)]
-    [InlineData("red touched", false)]
-    [InlineData("red untouched", true)]
-    [InlineData("red held", true)]
-    [InlineData("red in Backlog", true)]
-    [InlineData("red blocked", true)]
+    [InlineData("red mended", true)]
+    [InlineData("red touched", true)]
     [InlineData("hand", true)]
     [InlineData("published", true)]
     public async Task ACutDoesNotStartWhileAnotherReleaseHoldsTheTurn(string how, bool cut)
@@ -1079,9 +1076,7 @@ public partial class ReleaseIssueTests
         if (how is "running" or "lock lapsed") locks.Stories[9] = new LockHolder("box2", "release-9", "Release", now.AddMinutes(how == "running" ? -5 : -40));
         if (how.StartsWith("red", StringComparison.Ordinal))
         {
-            var red = rig.Board.Add(15, RedRig.ShopRed, stage: how == "red in Backlog" ? Stages.Backlog : Stages.Analyze, labels: how == "red held" ? ["p1", "ruling"] : ["p1"]);
-            red.TouchedAt = how is "red untouched" or "red mended" ? now.AddHours(-72) : now.AddMinutes(-5);
-            if (how == "red blocked") red.OpenBlockers.Add(7);
+            rig.Board.Add(15, RedRig.ShopRed, stage: Stages.Analyze, labels: ["p1"]).TouchedAt = how == "red mended" ? now.AddHours(-72) : now.AddMinutes(-5);
             if (how == "red mended") locks.Stories[15] = new LockHolder("box2", "dev-15", "Dev", now.AddMinutes(-5));
             other.Children.Add(15);
         }
