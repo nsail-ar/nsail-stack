@@ -159,8 +159,8 @@
     /// <summary>A movable item dropped on another day of its row: the item and the day its
     /// first day now falls on. Nothing moves until the caller hands the timeline new dates; a
     /// drop on the item's own first day, or one the browser could not measure, reports
-    /// nothing, and in NsTimelineScale.Months nothing moves. The drag takes no tab stop and no key reports a day, so a listener offers its
-    /// own keyboard path to the same move.</summary>
+    /// nothing, and in NsTimelineScale.Months nothing moves. The drag takes no tab stop and no
+    /// key reports a day, so a listener offers its own keyboard path to the same move.</summary>
     [Parameter]
     public EventCallback<NsTimelineMove> OnMove { get; set; }
 

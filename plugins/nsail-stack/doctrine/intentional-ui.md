@@ -127,8 +127,8 @@ move money or state — facturar, cobrar, autorizar, anular — render in the fo
 TEXT buttons beside the hero, secondary emphasis; output utilities — imprimir, exportar, enviar
 por correo, compartir — and pure navigation are top icons. The test: if refusing the act would
 need an explanation, it belongs at the bottom with a word on it; if nobody would miss it until
-they needed a paper, it is a top icon (cases); what may leave
-the foot is in *The two exceptions*, below. **An act that keeps its word never gives up its
+they needed a paper, it is a top icon (cases). What may leave the foot is in *The two
+exceptions*, below. **An act that keeps its word never gives up its
 content width: the footer row GROWS A LINE**, the same answer the title row and the toolbar row
 above it give — a row that cannot wrap has only shrink left, and a shrunk worded button cuts its
 LABEL short in `…` though a line of its own would have held it whole. The seated refusal is

@@ -598,9 +598,8 @@ never the one dropped.
 Rows of bars over a range of days, `From` through `To`; **knows no domain, computes no pixel in
 C#** — every position is a grid line counted in days and rows, and how wide a day of each scale and
 how tall a row is lives in `ns-mud.css`. **The timeline owns its scroller on both axes**: a range
-wider than
-its surface scrolls sideways inside it, never the page, with the label column pinned; rows taller
-than the room its surface has left scroll down inside it, with the dates pinned, so no
+wider than its surface scrolls sideways inside it, never the page, with the label column pinned;
+rows taller than the room its surface has left scroll down inside it, with the dates pinned, so no
 bar is left without its date. That room is a ceiling (rows that fit are the box's height) and what
 the surface has after everything else on it: `ns.js` measures it against the scroller around the
 timeline and follows it as that changes. Under the dates and five rows it stops giving way and the
