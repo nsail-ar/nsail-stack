@@ -1386,18 +1386,20 @@ public partial class ReleaseIssueTests
     }
 
     // The version of a release issue that was closed unpublished after a build is asked for again by another: its builds
-    // are numbered on from the first one's, and the line's branch, which stands where the first one left it, is a
-    // person's to bring up before a build is cut from it.
+    // are numbered on from the first one's, and the line's branch goes to them where nothing of it is lost. One that
+    // holds what the build does not stands where it is, a person's.
     [TheoryOn("linux")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AVersionAskedForAgainAfterItsReleaseWasClosedUnpublishedIsBuiltAnew(bool returned)
+    [InlineData("walked")]
+    [InlineData("returned")]
+    [InlineData("diverged")]
+    public async Task AVersionAskedForAgainAfterItsReleaseWasClosedUnpublishedIsBuiltAnew(string how)
     {
         using var rig = await RingedRig();
         var board = rig.Rig.Board;
         await Lands(rig.Rig, 41);
         var first = Issue(rig.Rig, M13, scope: 41);
-        await rig.Builds(Rc1);
+        var line = await rig.Builds(Rc1);
+        if (how == "diverged") line = await FixedOnTheLine(rig.Rig, 41, line: Line13);
         first.ClosedAt = DateTimeOffset.UtcNow;
         board.Cards[41].ClosedAt = DateTimeOffset.UtcNow;
         await Lands(rig.Rig, 42);
@@ -1405,16 +1407,19 @@ public partial class ReleaseIssueTests
 
         await rig.Rig.Run(Asked(12));
         await Out(rig.Rig, Rc2, 12);
+        var built = Pressed(issue);
+        Assert.Equal(how == "diverged" ? line : built, await rig.Rig.Head(Line13));
         await rig.Ship(Rc2);
-        if (returned) await FixedOnTheLine(rig.Rig, 42, line: Line13);
-        else board.Cards[42].ClosedAt = DateTimeOffset.UtcNow;
+        var tip = how == "returned" ? await FixedOnTheLine(rig.Rig, 42, line: Line13) : built;
+        if (how != "returned") board.Cards[42].ClosedAt = DateTimeOffset.UtcNow;
         var next = await rig.Rig.Run(Asked(12));
 
         Assert.Contains(Rc2, Said(issue));
-        Assert.Equal(returned ? 2 : 3, rig.Rig.Repo.Dispatched.Count);
-        if (returned) Assert.Contains($"does not hold `{Rc2}`", next.Summary);
-        else Assert.EndsWith("version = 1.3.0 }", rig.Rig.Repo.Dispatched[^1].Inputs);
-        Assert.Equal(returned, issue.Labels.Contains(Labels.Hand));
+        Assert.Equal(how == "diverged" ? 2 : 3, rig.Rig.Repo.Dispatched.Count);
+        if (how == "diverged") Assert.Contains($"`{Line13}`, at `{line[..8]}`, does not hold `{Rc2}`, the build before this one, at `{built[..8]}`", next.Summary);
+        else Assert.Equal($"{{ tested_sha = {tip}, version = {(how == "returned" ? "1.3.0-rc.3" : "1.3.0")} }}", rig.Rig.Repo.Dispatched[^1].Inputs);
+        Assert.Equal(how == "diverged", issue.Labels.Contains(Labels.Hand));
+        if (how == "diverged") Assert.Equal(line, await rig.Rig.Head(Line13));
     }
 
     // The ring goes to the next build under no one's walk, and no walk starts on it until it runs that build.

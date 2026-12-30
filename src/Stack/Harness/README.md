@@ -1573,8 +1573,9 @@ the files it leaves.
     carries of a pinned repository to be put on a ring: a commit that pins less is refused before anything is
     published, with `hand`. A story that joins a release whose build is out goes in its next build and sends it back to no
     analysis. An issue closed unpublished leaves its milestone open and its ring goes; another one asked for the same version numbers its
-    builds on from there, cut from the default branch, and once a build after that is owed it says, with `hand`, that the line's branch the
-    first issue left has to be brought up to its build.
+    builds on from there, the first cut from the default branch, and the line's branch the first issue left goes to that build where it is
+    a fast-forward, never forced. One that holds a commit the build does not stands where it is, and the release waits for a hand, with
+    `hand` and both tips named, before anything more is cut or published.
     - **The rule**: a version is published only at a build in which every open story of the product, read from the commits it
       carries since the last version the product published under it and whatever milestone each wears or none, was walked and closed.
       The build's ship and the version's own job read it the same way (`BuildCarries`), by the prefix of the product's tags: a merged PR of the story the build

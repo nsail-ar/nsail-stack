@@ -969,16 +969,19 @@ public sealed partial class ReleaseJob
 
     // A version that opens its line (`X.Y.0`) leaves the line's branch at its tag's commit, whoever made the
     // tag — this machine, or the workflow the issue pressed: the line's fixes are built there and its patches cut
-    // from it. A branch already there stands where it is, so the step is done again with nothing moved. One that
-    // cannot be pushed is said on the issue, once: the release stands published.
-    async Task OpenLine(ReleaseBrief release, string version, string tag, string dir, CancellationToken ct)
+    // from it. A branch already there stands where it is, so the step is done again with nothing moved — but for a
+    // build's (`forward`), which goes to the build where that loses nothing. One that cannot be pushed is said on
+    // the issue, once: the release stands published.
+    async Task OpenLine(ReleaseBrief release, string version, string tag, string dir, CancellationToken ct, bool forward = false)
     {
         if (!ReleaseVersion.OpensLine(version)) return;
         var branch = LineBranch(release.Product.ToLowerInvariant(), version);
         try
         {
             await Workspace.Fetch(dir, prune: false, $"+refs/tags/{tag}:refs/tags/{tag}");
-            await OpenLine(Workspace, branch, (await Shell.GitOut(ct, dir, "rev-parse", $"refs/tags/{tag}^{{commit}}")).Trim(), dir, ct);
+            var at = (await Shell.GitOut(ct, dir, "rev-parse", $"refs/tags/{tag}^{{commit}}")).Trim();
+            await OpenLine(Workspace, branch, at, dir, ct);
+            if (forward) await Forward(branch, at, dir, ct);
             ctx.Repos.Lines();
         }
         catch (InvalidOperationException e)

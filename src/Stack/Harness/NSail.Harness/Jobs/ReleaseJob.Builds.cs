@@ -50,7 +50,7 @@ public sealed partial class ReleaseJob
         var ways = string.Join("", [
             free.Count > 0 ? $", or, for {ReleaseBrief.Refs(free)}, leaves its milestone" : "",
             free.Count < astray.Count ? $", or, for {ReleaseBrief.Refs(astray.Except(free))}, a person closes it, where what `{last.Tag}` carries of it may be published as it is" : ""]);
-        var why = !await Holds(dir, tip, last.Sha) ? $"`{_line}` does not hold `{last.Tag}`, the build before this one: the next one is cut from the branch that holds it"
+        var why = !await Holds(dir, tip, last.Sha) ? $"`{_line}`, at `{tip[..Math.Min(8, tip.Length)]}`, does not hold `{last.Tag}`, the build before this one, at `{last.Sha[..Math.Min(8, last.Sha.Length)]}`: the next one is cut from the branch once it holds both"
             : astray.Count > 0 ? $"`{_line}` does not hold the work of {ReleaseBrief.Refs(astray)}, which landed after `{last.Tag}`: what is added to a release that has a build is merged into its line's branch, by a PR into `{_line}` titled `{ctx.Names.Ref(astray[0])}: …`{ways}"
             : tip == last.Sha ? $"`{_line}` holds nothing after `{last.Tag}`, and {ReleaseBrief.Refs(brings)} stands Merged: that build holds it, and its walk over the board did not move it"
             : null;
@@ -185,6 +185,19 @@ public sealed partial class ReleaseJob
         return false;
     }
 
+    // The line's branch another issue's builds of the version left behind this one's goes to it, with a push that is
+    // never forced: the remote refuses it where the branch holds a commit the build does not.
+    async Task Forward(string branch, string sha, string dir, CancellationToken ct)
+    {
+        var tip = await Workspace.RemoteTip(dir, branch);
+        if (tip == sha || !await Holds(dir, sha, tip)) return;
+        var pushed = await Shell.Run("git", [.. Workspace.Guard, "push", "-q", Workspace.Url, $"{sha}:refs/heads/{branch}"], dir,
+            new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct);
+        var at = pushed.ExitCode == 0 ? sha : await Workspace.RemoteTip(dir, branch);
+        if (at == tip) throw new InvalidOperationException(pushed.Output.Trim());
+        await Shell.Git(ct, dir, "update-ref", $"refs/remotes/origin/{branch}", at);
+    }
+
     // The build is out: the line it opens gets its branch, and then the issue says it. In that order, so a job that
     // stops between the two does both again; the word is what the walk of the build starts from.
     async Task Built(ReleaseBrief release, string tag, string sha, string dir, bool lift, CancellationToken ct)
@@ -192,7 +205,7 @@ public sealed partial class ReleaseJob
         _cut = !OnLine;
         var n = release.Issue.Number;
         // By the tag's own version: the milestone may have been changed since the press.
-        if (!tag.EndsWith(ReleaseVersion.Preview(n), StringComparison.Ordinal) && ReleaseVersion.BuildOf(release.Prefix, tag) is { } version) await OpenLine(release, version, tag, dir, ct);
+        if (!tag.EndsWith(ReleaseVersion.Preview(n), StringComparison.Ordinal) && ReleaseVersion.BuildOf(release.Prefix, tag) is { } version) await OpenLine(release, version, tag, dir, ct, forward: true);
         IReadOnlyList<int> carried = _before is { } last ? [.. (await ReleaseBrief.Named(dir, last, sha, ctx.Names.Key, [], ct)).Where(s => s != n)] : [];
         var said = HarnessTexts.Fill(ctx.Texts.ReleaseBuilt, ("tag", tag), ("sha", sha[..Math.Min(8, sha.Length)]), ("carried", Carried(carried)), ("walked", release.Version is null ? ctx.Texts.PreviewWalked : ""));
         await ctx.Board.Comment(n, $"{said} {ctx.Texts.Signature}\n{Markers.ReleaseBuilt(tag, sha)}{(Worn is { } worn ? $"\n{Markers.ReleaseMilestone(worn)}" : "")}");
