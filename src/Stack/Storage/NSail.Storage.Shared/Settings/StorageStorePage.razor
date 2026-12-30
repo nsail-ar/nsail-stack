@@ -13,7 +13,7 @@
 
 <NsPanel>
     <Header>
-        <NsTitleBar Title="@($"{GetTitle()}: {StorageWords.Store(Strings, Name)}")" />
+        <NsPageHeader Title="@($"{GetTitle()}: {StorageWords.Store(Strings, Name)}")" Guide="storage#configurar" />
     </Header>
     <Content>
         <NsForm @key="Name" TModel="SaveStorageSettings" OnLoad="Load" OnSubmit="OnSubmit">

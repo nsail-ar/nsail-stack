@@ -1189,6 +1189,59 @@
 
     document.addEventListener("keydown", onCellsKeyDown, true);
 
+    // THE SEGMENTED CONTROL's keys (NsSegmentedControl): the arrows move the cursor between the
+    // options and pick none, going round at the ends, and Enter and Space are the native button's
+    // press. Left and Right follow the eye, so they swap where the page reads right to left.
+    //
+    // The markup's one Tab stop is the picked option. While the cursor stands on another, Tab
+    // would find the picked one on its way out, so the stop is lent to the option it leaves from
+    // and goes back once the cursor is out.
+    function onSegmentKeyDown(e) {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element))
+            return;
+
+        const segment = e.target.closest(".ns-segment");
+
+        if (!segment)
+            return;
+
+        const segments = [...segment.parentElement.querySelectorAll(":scope > .ns-segment")];
+
+        if (e.key === "Tab") {
+            tabStopOn(segments, segment);
+            return;
+        }
+
+        if (e.shiftKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key))
+            return;
+
+        const rtl = getComputedStyle(segment).direction === "rtl";
+        const forward = e.key === "ArrowDown" || e.key === (rtl ? "ArrowLeft" : "ArrowRight");
+        const next = (segments.indexOf(segment) + (forward ? 1 : -1) + segments.length) % segments.length;
+
+        e.preventDefault();
+        segments[next].focus();
+    }
+
+    function onSegmentLeft(e) {
+        const group = e.target instanceof Element ? e.target.closest(".ns-segmented") : null;
+
+        if (!group || group.contains(e.relatedTarget))
+            return;
+
+        const segments = [...group.querySelectorAll(":scope > .ns-segment")];
+
+        tabStopOn(segments, segments.find(segment => segment.getAttribute("aria-checked") === "true") || segments[0]);
+    }
+
+    function tabStopOn(segments, stop) {
+        for (const segment of segments)
+            segment.setAttribute("tabindex", segment === stop ? "0" : "-1");
+    }
+
+    document.addEventListener("keydown", onSegmentKeyDown, true);
+    document.addEventListener("focusout", onSegmentLeft, true);
+
     // The cursor's own step onto another row, down the column being typed in. Where the host
     // opens one row at a time that step IS opening the row for editing -- the pencil's own code
     // again, so the host keeps deciding what opening a row means. A grid whose every row is
@@ -1866,7 +1919,8 @@
     }
 
     function buttonLabel(el) {
-        return el.querySelector(":scope > .mud-button-label > .ns-button-label");
+        return el.querySelector(":scope > .mud-button-label > .ns-button-label")
+            || el.querySelector(":scope.ns-segment > .ns-button-label");
     }
 
     function whispers(el) {

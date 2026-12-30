@@ -22,8 +22,14 @@
 
             @foreach (var month in _months)
             {
-                <div class="ns-timeline-month" style="@Columns(month.First, month.Last)">
+                // Above days or weeks the names are theirs to say, and would be read twice.
+                var named = Scale == NsTimelineScale.Months ? NamedDays(month) : [];
+                <div class="ns-timeline-month" style="@Columns(month.First, month.Last)" title="@Says(named)">
                     <span>@_dates[month.First].ToString("MMMM yyyy", Culture)</span>
+                    @if (named.Count > 0)
+                    {
+                        <div class="ns-timeline-spoken">@Says(named)</div>
+                    }
                 </div>
             }
 
@@ -31,14 +37,15 @@
             {
                 @for (var i = 0; i < _dates.Count; i++)
                 {
-                    <div class="ns-timeline-day" style="@Column(i)" title="@_dates[i].ToString("D", Culture)">@_dates[i].Day</div>
+                    var day = new Span(i, i);
+                    <div class="ns-timeline-day" style="@Column(i)" title="@Says(FirstAndNamedDays(day))">@Number(day)</div>
                 }
             }
             else if (Scale == NsTimelineScale.Weeks)
             {
                 @foreach (var week in _weeks)
                 {
-                    <div class="ns-timeline-week" style="@Columns(week.First, week.Last)" title="@_dates[week.First].ToString("D", Culture)">@_dates[week.First].Day</div>
+                    <div class="ns-timeline-week" style="@Columns(week.First, week.Last)" title="@Says(FirstAndNamedDays(week))">@Number(week)</div>
                 }
             }
 
@@ -78,6 +85,15 @@
                              @ondragstart="DragFrom(index, movable)" @ondragend="DragEnd(movable)"
                              @ondragover:preventDefault="movable" @ondrop="DropOn(index, movable)"></div>
                     }
+                }
+            }
+
+            @* After the rows: at the same layer, the later one is drawn over the groups' ground. *@
+            @for (var i = 0; i < _dates.Count; i++)
+            {
+                if (TintOf(i) is { } tint)
+                {
+                    <div class="ns-timeline-tint" style="@TintStyle(i, tint)"></div>
                 }
             }
 
@@ -145,6 +161,13 @@
     /// clock of its own, so a prerendered server and the client cannot disagree.</summary>
     [Parameter]
     public DateOnly? Now { get; set; }
+
+    /// <summary>The days that qualify as a whole, each with its color and the name its date says
+    /// on hover and to a screen reader; where the scale names no days, the week's or the month's
+    /// date says it. A day outside the range draws nothing. It changes no drag: a day shaded is
+    /// dropped on as any other.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<DateOnly, NsTimeTint>? Tints { get; set; }
 
     /// <summary>What the scale names: every day, every week by its Monday, or the months alone,
     /// with days narrower from one to the next. Changing it leaves the day at the middle of what
@@ -389,6 +412,56 @@
         }
 
         return now.DayNumber - _dates[0].DayNumber;
+    }
+
+    NsTimeTint? TintOf(int day)
+    {
+        return Tints is not null && Tints.TryGetValue(_dates[day], out var tint) ? tint : null;
+    }
+
+    static string TintStyle(int day, NsTimeTint tint)
+    {
+        return NsColorText.Safe(tint.Color) is { } color ? $"{Column(day)}; --ns-timeline-tint: {color}" : Column(day);
+    }
+
+    List<int> NamedDays(Span span)
+    {
+        return Enumerable.Range(span.First, span.Last - span.First + 1)
+            .Where(day => !string.IsNullOrWhiteSpace(TintOf(day)?.Label))
+            .ToList();
+    }
+
+    List<int> FirstAndNamedDays(Span span)
+    {
+        return NamedDays(span).Prepend(span.First).Distinct().ToList();
+    }
+
+    // Each day's full date and its name, a line each; null for no day, which writes no title.
+    string? Says(List<int> days)
+    {
+        return days.Count == 0 ? null : string.Join('\n', days.Select(Say));
+
+        string Say(int day)
+        {
+            var date = _dates[day].ToString("D", Culture);
+            var name = TintOf(day)?.Label;
+
+            return string.IsNullOrWhiteSpace(name) ? date : $"{date} · {name}";
+        }
+    }
+
+    // A title is not reliably read on what is no control, so a date with a name is also written
+    // out for a screen reader, in place of the number drawn.
+    RenderFragment Number(Span span)
+    {
+        var number = _dates[span.First].Day;
+
+        if (NamedDays(span).Count == 0)
+        {
+            return @<text>@number</text>;
+        }
+
+        return @<text><div class="ns-timeline-spoken">@Says(FirstAndNamedDays(span))</div><span aria-hidden="true">@number</span></text>;
     }
 
     string BoxClasses()

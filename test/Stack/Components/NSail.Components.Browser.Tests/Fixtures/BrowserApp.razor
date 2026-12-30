@@ -15,7 +15,12 @@
         <NsAssets />
     </Head>
     <Body>
-        @if (Table is not null)
+        @if (Segmented is not null)
+        {
+            <SegmentedScreen Kind="@Segmented" Box="@(Box ?? 800)" Named="Named"
+                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Table is not null)
         {
             <TableScreen Cell="@Table" Whole="Whole" Link="Link"
                          @rendermode="new InteractiveServerRenderMode(prerender: false)" />
@@ -28,7 +33,7 @@
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
-                            Scale="@(Scale ?? "")" Days="Days"
+                            Scale="@(Scale ?? "")" Days="Days" Shaded="Shaded"
                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
     </Body>
@@ -53,6 +58,9 @@
 
     [SupplyParameterFromQuery]
     int? Days { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Shaded { get; set; }
 
     /// <summary>Opens the table's screen, and says what its cells hold.</summary>
     [SupplyParameterFromQuery]
@@ -85,4 +93,12 @@
 
     [SupplyParameterFromQuery]
     bool Boxed { get; set; }
+
+    /// <summary>Opens the segmented control's screen, and says which options it is handed.</summary>
+    [SupplyParameterFromQuery]
+    string? Segmented { get; set; }
+
+    /// <summary>How wide the surface around the segmented control is, in pixels.</summary>
+    [SupplyParameterFromQuery]
+    int? Box { get; set; }
 }

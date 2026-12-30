@@ -497,6 +497,32 @@ Actualizar) are ordinary header actions, disabled while `Selection.IsEmpty`.
 
 ---
 
+## `NsSegmentedControl`
+
+Two to four joined options, one always picked: **views or scales of the same thing, changed in
+place** — a list and its timeline; a day, a week and a month.
+
+- **When it is another control.** The sections of a record are `NsTabs`: each holds different
+  content, where a segmented control draws the same content another way. The value of a form is a
+  field (`NsRadioGroup`, `NsSelect`, [fields.md](fields.md)): it is saved, and a view is not.
+  Another page is an `NsLink` ([intentional-ui.md](../intentional-ui.md), the golden rule).
+- **The caller holds the pick**: `Options` (`NsSegment`: a value, its word, an optional icon),
+  `Value` and `ValueChanged`, which reports another option and never the one already picked. A
+  view that belongs in the address is written with `SetQuery` ([surfaces.md](surfaces.md)).
+- **`Label` names the group** for a screen reader and is not drawn. In a page's header the control
+  stands in `Lead`.
+- **The picked option wears the soft accent with the accent as ink, and a line under it**: the
+  accent at full strength is the main act's, and colour is never the only signal
+  ([styling.md](styling.md)). Nothing about a pick changes a width, so the options stay where the
+  hand left them.
+- **The words stay unless the caller names a width** (`Breakpoint`, the container's): below it an
+  option with an icon draws the icon alone at the same height, its word still its name and its
+  bubble, and one without keeps its word. A word the surface cannot hold is cut in «…» and its
+  bubble says it whole.
+- **The arrows move and do not pick** ([keyboard.md](keyboard.md)): each view costs a read.
+
+---
+
 ## `NsListEditor`
 
 The editable collection whose items are **heterogeneous** — a table promises homogeneous
@@ -616,7 +642,8 @@ every day under its month, `Weeks` every week by its first day, a Monday, under 
 Monday is a day the timeline does not draw. The name of a whole month reads whole in the three, and
 a range that fits its surface fills it. Only the width of a day changes: a bar, a mark, a link and
 the today line stand on the same days. **A bar is never narrower than a mark**, centred on its days,
-so one of a single day is still seen and pressed. The control that picks the scale is the screen's.
+so one of a single day is still seen and pressed. The control that picks the scale is the screen's
+(`NsSegmentedControl`, above).
 **A new scale leaves the day in the middle in the middle**, or as near as the ends of the range
 allow, and the rows where they were scrolled (cases).
 
@@ -651,8 +678,17 @@ waits for the measure of its grab, a
 round trip away on a slow circuit, so a quick drag is not lost. The drag takes no tab stop and no
 key reports a day, so a listener offers its own keyboard path to the same move.
 
-**An item's `Color` reaches a `style` only through `NsColorText`**, as a block's does; an item
-without one wears the house's primary.
+**A day that qualifies as a whole is `Tints`**, `DateOnly` → `NsTimeTint(Color, Label)` as
+`NsTimeGrid`'s: a wash of its color from under the dates to the last row, across the groups' rows
+and under every line, bar and mark. It answers no pointer, so a bar is dragged over it and dropped
+on it as on any other day, and **the name is on the date**: after the full date on hover, and in
+text a screen reader reads. Where the scale draws no date for the day, the nearest one says it: a
+week's date its own day and then each named day of the week, and in `Months` a month's name each
+named day of the month. A day outside the range draws nothing, and which days are shaded is the
+caller's.
+
+**An item's `Color` and a tint's reach a `style` only through `NsColorText`**, as a block's does; an
+item without one wears the house's primary, and a tint without one draws no wash and keeps its name.
 
 ---
 
