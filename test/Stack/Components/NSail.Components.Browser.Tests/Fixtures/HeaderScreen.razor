@@ -65,6 +65,14 @@
     [Parameter]
     public bool Worded { get; set; }
 
+    /// <summary>The header has no "?".</summary>
+    [Parameter]
+    public bool Unguided { get; set; }
+
+    /// <summary>A toolbar with one act stands under the title row.</summary>
+    [Parameter]
+    public bool Act { get; set; }
+
     RenderFragment Panel => @<NsPanel>
         <Header>
             @if (Worded || Host == "main-after")
@@ -80,11 +88,13 @@
             }
             else
             {
-                <NsPageHeader Title="Task" Caption="Print" Guide="tasks" />
+                <NsPageHeader Title="Task" Caption="Print" Guide="@(Unguided ? null : "tasks")" Actions="@(Act ? New : null)" />
             }
         </Header>
         <Content>Content</Content>
     </NsPanel>;
+
+    RenderFragment New => @<NsButton As="NsAs.Main" Label="New" />;
 
     RenderFragment Print => @<NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Icon="@NsIcons.Calendar" Label="Print" />;
 }
