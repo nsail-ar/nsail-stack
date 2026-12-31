@@ -2407,6 +2407,53 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains("app#31 — merged", laid);
     }
 
+    // A fix is cut from its line's branch: its seat reads that branch, the line's last version, and what the
+    // branch carries beyond the scope — never what the default branch holds, nor the epics half done there.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFixsSeatReadsItsLinesBranchAndNothingOfTheDefaultOne(bool opened)
+    {
+        _releaseLabel = "release";
+        await SeedRemote();
+        var seed = Path.Combine(_root, "seed");
+        async Task Commit(string subject)
+        {
+            await Shell.Git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", subject);
+        }
+        await Shell.Git(seed, "tag", "shop/v1.3.0");
+        await Shell.Git(seed, "checkout", "-q", "-b", "release/shop/1.3");
+        await Commit("app#60: fix: on the line");
+        if (opened) await Shell.Git(seed, "push", "-q", "origin", "release/shop/1.3");
+        await Shell.Git(seed, "checkout", "-q", "main");
+        await Commit("app#61: feat: only on main");
+        await Shell.Git(seed, "tag", "shop/v1.4.0");
+        await Commit("app#62: feat: only on main too");
+        await Shell.Git(seed, "push", "-q", "origin", "main", "shop/v1.3.0", "shop/v1.4.0");
+        var laid = "";
+        var seat = new Analyst(null) { Reading = dir => laid = File.ReadAllText(Path.Combine(dir, "release.md")) };
+
+        var (_, outcome) = await Run(seat, "Shop 1.3.1", b =>
+        {
+            var fix = b.Plan("shop/v1.3.1").Number;
+            b.Cards[1].Milestone = fix;
+            b.Add(3, "the fix", stage: Stages.Backlog, labels: ["area:shop"]).Milestone = fix;
+            b.Add(20, "an epic half done on main", stage: Stages.Backlog, labels: ["area:shop"]).Children.AddRange([61, 63]);
+            b.Add(60, "on the line", stage: Stages.Merged);
+            b.Add(61, "only on main", stage: Stages.Merged);
+            b.Add(62, "only on main too", stage: Stages.Merged);
+            b.Add(63, "open", stage: Stages.Ready);
+        }, "release", "area:shop");
+
+        Assert.Equal("Ready", outcome.Event);
+        Assert.Contains("\nLast published of its line: `shop/v1.3.0`\nCut from: `release/shop/1.3`, its line's branch" + (opened ? " — a fix: " : ", born at `shop/v1.3.0` when its first story is taken — a fix: "), laid);
+        Assert.Contains("- app#3 (Backlog, not merged)\n", laid);
+        Assert.Contains(opened ? "On its line's branch beyond both, since `shop/v1.3.0` — these ship in it too and are walked too: app#60\n" : "On its line's branch beyond both, since `shop/v1.3.0`: nothing.\n", laid);
+        Assert.Contains("Epics half done: none.\n", laid);
+        Assert.DoesNotContain("app#61", laid);
+        Assert.DoesNotContain("app#62", laid);
+    }
+
     // A release that wears no milestone is a preview: its seat reads so, and it has no milestone to give.
     [Fact]
     public async Task APreviewsAnalysisSaysItIsOneAndGivesNoStoryAMilestone()

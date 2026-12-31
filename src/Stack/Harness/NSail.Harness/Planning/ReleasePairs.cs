@@ -10,7 +10,8 @@ namespace NSail.Harness.Planning;
 // fleet gets there first: under a lock named for the milestone, the board asked again before it writes.
 // The harness files no release issue: an open milestone that reads as a version and that no open one
 // wears is still being filled, and a person creates the issue that sends it. One created in no column
-// (`columnless`) is put where its analysis takes it, the board asked again before the write, and one that
+// (`columnless`) is put where its analysis takes it, the board asked again before the write — as the stories
+// a sent fix still has in Backlog are (`Start`) —, and one that
 // wears no product's label takes the label of the product its milestone names (`unlabelled`).
 // A milestone is closed with the release issue that published its version — `closed`: the milestones of
 // the release issues this pass closed, which close unless an open release issue wears them, whatever
@@ -132,6 +133,27 @@ public static class ReleasePairs
             catch (ProviderException e)
             {
                 log.LogWarning("release #{Release} took stories its analysis did not read and was not sent back to it: {Error}", release, e.Message);
+            }
+        }
+    }
+
+    // The stories a sent fix still has in Backlog (ReleaseIssues.Unstarted) go to Analyze, the board asked again before
+    // each write: one a person moved or held meanwhile is left where it stands.
+    public static async Task Start(IBoard board, IReadOnlyList<(int Release, int Story)> unstarted, ILogger log, CancellationToken ct)
+    {
+        foreach (var (release, story) in unstarted)
+        {
+            try
+            {
+                if (await board.StageOf(story, ct) != Stages.Backlog) continue;
+                var worn = await board.Labels(story, ct);
+                if (Labels.Held.Any(worn.Contains)) continue;
+                await board.SetStage(story, Stages.Analyze, ct);
+                log.LogInformation("#{Story} stood in {From} and the fix it belongs to is sent (release #{Release}) — put in {Stage}", story, Stages.Backlog, release, Stages.Analyze);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story} belongs to the sent fix of release #{Release} and was not put in {Stage}: {Error}", story, release, Stages.Analyze, e.Message);
             }
         }
     }

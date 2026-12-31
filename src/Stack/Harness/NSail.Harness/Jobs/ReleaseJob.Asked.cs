@@ -50,6 +50,14 @@ public sealed partial class ReleaseJob
     string? _line;
     bool _lineThere;
 
+    // The newest tag of the version's line under it, of the ones this git holds; null with none.
+    internal static async Task<string?> LastOfLine(string prefix, string version, string dir, CancellationToken ct)
+    {
+        var start = $"{prefix}v";
+        var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{start}{ReleaseVersion.LineOf(version)}.*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return ReleaseVersion.Last(prefix, tags.Where(t => ReleaseVersion.Read(t[start.Length..]) is { } under && ReleaseVersion.Compare(under, version) < 0));
+    }
+
     // The release a cut follows. A fix follows its line's newest tag under it. Any other cut follows the
     // product's newest published release that is no fix on a line's branch the cut's head does not hold: such a
     // fix says nothing of what the default branch carries.
@@ -58,9 +66,7 @@ public sealed partial class ReleaseJob
         var start = $"{prefix}v";
         if (Fix)
         {
-            var version = _asked!.Version!;
-            var tags = (await Shell.GitOut(ct, dir, "tag", "--list", $"{start}{ReleaseVersion.LineOf(version)}.*")).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return ReleaseVersion.Last(prefix, tags.Where(t => ReleaseVersion.Read(t[start.Length..]) is { } under && ReleaseVersion.Compare(under, version) < 0));
+            return await LastOfLine(prefix, _asked!.Version!, dir, ct);
         }
         var newest = (await Repo.LatestRelease(start, ct))?.Tag;
         if (newest is null || !await OnALine(newest)) return newest;

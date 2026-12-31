@@ -251,6 +251,66 @@ public partial class ReleaseIssueTests
         Assert.Equal(4, board.Cards.Count);
     }
 
+    static async Task<IReadOnlyList<(int Release, int Story)>> Unstarted(MemoryBoard board, params string[] tags)
+    {
+        var snapshot = await Read(board, tags);
+        return WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Unstarted();
+    }
+
+    // A fix sent by its release issue takes its stories along: the ones that stand in Backlog go to Analyze, but
+    // what something holds, a red, an epic and what another milestone places.
+    [Fact]
+    public async Task ASentFixPutsItsStoriesInAnalyze()
+    {
+        var board = new MemoryBoard();
+        var fix = board.Plan("shop/v1.3.1").Number;
+        board.Add(7, "Shop 1.3.1", stage: Stages.Ready, labels: ["release", "area:shop"]).Milestone = fix;
+        void Story(int n, string stage = Stages.Backlog, params string[] labels)
+        {
+            board.Add(n, $"story {n}", stage: stage, labels: ["area:shop", .. labels]).Milestone = fix;
+        }
+        Story(20);
+        Story(21, Stages.Ready);
+        Story(22, Stages.Backlog, Labels.Hand);
+        Story(23, Stages.Backlog, Labels.Stalled);
+        Story(24);
+        board.Cards[24].Blockers.Add(21);
+        board.Cards[24].OpenBlockers.Add(21);
+        Story(25);
+        board.Cards[25].Children.Add(26);
+        board.Add(26, "a part, placed by its epic", stage: Stages.Backlog, labels: ["area:shop"]);
+        board.Add(27, "of no milestone", stage: Stages.Backlog, labels: ["area:shop"]);
+        Story(28);
+
+        var unstarted = await Unstarted(board, "shop/v1.3.0");
+        // A person holds one between the read and the write.
+        board.Cards[28].Labels.Add(Labels.Hand);
+        await ReleasePairs.Start(board, unstarted, NullLogger.Instance, CancellationToken.None);
+
+        Assert.Equal([(7, 20), (7, 26), (7, 28)], unstarted);
+        Assert.Equal([20, 26], board.Cards.Where(c => c.Value.Stage == Stages.Analyze).Select(c => c.Key).Order());
+    }
+
+    // Nothing is sent by a version that opens a line, a fix nobody created the release issue of, one a person parked or
+    // stopped, or one whose version is out. One that waits for a blocker still has its stories built.
+    [Theory]
+    [InlineData("shop/v1.3.1", Stages.Analyze, null, "shop/v1.3.0", true)]
+    [InlineData("shop/v1.3.1", Stages.Ready, Labels.Blocked, "shop/v1.3.0", true)]
+    [InlineData("shop/v1.4", Stages.Ready, null, "shop/v1.3.0", false)]
+    [InlineData("shop/v1.3.1", null, null, "shop/v1.3.0", false)]
+    [InlineData("shop/v1.3.1", Stages.Backlog, null, "shop/v1.3.0", false)]
+    [InlineData("shop/v1.3.1", Stages.Ready, Labels.Hand, "shop/v1.3.0", false)]
+    [InlineData("shop/v1.3.1", Stages.Ready, null, "shop/v1.3.1", false)]
+    public async Task OnlyASentFixStartsItsStories(string milestone, string? stage, string? hold, string newest, bool starts)
+    {
+        var board = new MemoryBoard();
+        var plan = board.Plan(milestone).Number;
+        if (stage is not null) board.Add(7, "Shop, the next one", stage: stage, labels: hold is null ? ["release", "area:shop"] : ["release", "area:shop", hold]).Milestone = plan;
+        board.Add(20, "a story", stage: Stages.Backlog, labels: ["area:shop"]).Milestone = plan;
+
+        Assert.Equal(starts, (await Unstarted(board, newest)).Count == 1);
+    }
+
     // The keeper that puts whatever stands in no column in Backlog, as the host's configuration has it, takes
     // no release issue: the pass's own step is the only one that places it, in Analyze.
     [Fact]

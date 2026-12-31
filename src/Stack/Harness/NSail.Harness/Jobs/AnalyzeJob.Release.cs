@@ -40,9 +40,9 @@ public sealed partial class AnalyzeJob
 
     // `release.md`: the product, the version its milestone names and whether its tag is free (or that it is
     // a preview, wearing none), the milestone with how many issues wear it and when it is due, the
-    // product's last published version, the milestone's issues — each with its stage and whether it merged,
-    // the ones under it indented — the reds that hang from the release, its blockers, what the default
-    // branch carries beyond both since the last release, which ships and is walked with the rest, and the
+    // product's last published version — for a fix its line's, with the branch it is cut from —, the milestone's issues — each with its stage and whether it merged,
+    // the ones under it indented — the reds that hang from the release, its blockers, what the branch it is
+    // cut from (the default one, or a fix's line's) carries beyond both since the last release, which ships and is walked with the rest, and the
     // epics the cut would ship half done, each with its stories that go in this cut and the ones still
     // open out of this release. Titles are the board's text: laid fenced, a line each under its reference.
     // What the seat is told of a release that comes back to its analysis: that an earlier one stands on
@@ -67,7 +67,10 @@ public sealed partial class AnalyzeJob
         }
         _asks = brief.Asks;
         _scope = [.. brief.Tree.InScope(brief.Issue)];
-        var last = (await ctx.Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
+        // A fix is measured against its line: the version it follows is the line's, and its cut is of the line's branch.
+        var mirror = brief.Fix ? await ctx.Workspace.Tags() : dir;
+        var line = brief.Fix ? await ReleaseJob.LineAt(ctx.Options, brief.Product, brief.Version!, mirror, ct) : null;
+        var last = brief.Fix ? await ReleaseJob.LastOfLine(brief.Prefix, brief.Version!, mirror, ct) : (await ctx.Repo.LatestRelease($"{brief.Prefix}v", ct))?.Tag;
         var lines = new List<string> { $"Product: {brief.Product}" };
         var fenced = new List<string>();
         if (brief.Issue.Milestone is not { } worn)
@@ -89,7 +92,13 @@ public sealed partial class AnalyzeJob
             var due = plan.Due is { } on ? $", due {on.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}" : ", with no due date";
             lines.Add($"Milestone: {(brief.Tag is null ? "the one below" : $"`{plan.Title.Trim()}`")}, worn by {plan.Issues} issue(s), this one among them{due}{(plan.Open ? "" : ", closed")}.");
         }
-        lines.Add($"Last published: {(last is null ? "none" : $"`{last}`")}");
+        lines.Add($"Last published{(brief.Fix ? " of its line" : "")}: {(last is null ? "none" : $"`{last}`")}");
+        if (brief.Fix)
+        {
+            lines.Add(line is { } from
+                ? $"Cut from: `{from.Branch}`, its line's branch{(from.There ? "" : $", born at `{last}` when its first story is taken")} — a fix: its stories are built on that branch and merge there, and what only the default branch holds is not in it. A story of it in {Stages.Backlog} that nothing holds goes to {Stages.Analyze} by itself."
+                : $"Cut from: nothing — a fix, and the repository has neither the branch `{ReleaseJob.LineBranch(brief.Product.ToLowerInvariant(), brief.Version!)}` nor a version of that line.");
+        }
         if (await Earlier(n, ct) is { } earlier) lines.Add(earlier);
 
         async Task Hang(FamilyStory story, int depth, string strays = "")
@@ -131,7 +140,14 @@ public sealed partial class AnalyzeJob
 
         lines.Add("");
         var beyond = new List<int>();
-        if (last is null)
+        if (brief.Fix)
+        {
+            var all = line is { } at ? await brief.Beyond(dir, last, at.Sha, ctx.Names.Key, ct) : [];
+            beyond.AddRange(all.Take(ReleaseBrief.Most));
+            lines.Add(all.Count == 0 ? $"On its line's branch beyond both{(last is null ? "" : $", since `{last}`")}: nothing."
+                : $"On its line's branch beyond both, since `{last}` — these ship in it too and are walked too: {string.Join(", ", beyond.Select(ctx.Names.Ref))}{(all.Count > ReleaseBrief.Most ? $" and {all.Count - ReleaseBrief.Most} more" : "")}");
+        }
+        else if (last is null)
         {
             lines.Add("On the default branch beyond both: no release of the product to count from.");
         }
