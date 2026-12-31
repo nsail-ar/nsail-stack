@@ -206,6 +206,47 @@ public class BuildLeasesTests
     }
 
     [Fact]
+    public async Task AReleaseTakesTheFirstTurnFreedBeforeAnAgedHolderAndABetterRank()
+    {
+        var leases = new BuildLeases(1);
+        var t0 = DateTimeOffset.UtcNow;
+        var held = await leases.Acquire("dev-1", 5, BuildTurn.Lane, default, t0);
+        var aged = leases.Acquire("dev-2", 5, BuildTurn.Lane, default, t0);
+        var later = t0 + BuildLeases.Aged + TimeSpan.FromMinutes(5);
+        var release = leases.Acquire("release-ops", 5, BuildTurn.Release, default, later);
+        var better = leases.Acquire("dev-3", 0, BuildTurn.Lane, default, later);
+
+        leases.Release(held.Id, later);
+
+        var turn = await release.WaitAsync(Soon);
+        Assert.False(aged.IsCompleted);
+        Assert.False(better.IsCompleted);
+        leases.Release(turn.Id, later);
+        Assert.Equal("dev-2", (await aged.WaitAsync(Soon)).Holder);
+    }
+
+    // What it waits for is the gates that already run: the lanes take the other turns meanwhile, and no gate enters.
+    [Fact]
+    public async Task AReleaseWaitsOnceForTheGatesThatRunAndHoldsTheNextOnesBack()
+    {
+        var leases = new BuildLeases(2);
+        var running = await leases.Acquire("gate-a", 3, BuildTurn.Gate, default);
+        var release = leases.Acquire("release-ops", 5, BuildTurn.Release, default);
+        var gate = leases.Acquire("gate-b", 0, BuildTurn.Gate, default);
+        var lane = await leases.Acquire("dev-1", 9, BuildTurn.Lane, default).WaitAsync(Soon);
+
+        Assert.False(release.IsCompleted);
+        leases.Release(running.Id);
+        var turn = await release.WaitAsync(Soon);
+        leases.Release(lane.Id);
+
+        Assert.False(gate.IsCompleted);
+        await leases.Acquire("dev-2", 9, BuildTurn.Lane, default).WaitAsync(Soon);
+        leases.Release(turn.Id);
+        Assert.Equal("gate-b", (await gate.WaitAsync(Soon)).Holder);
+    }
+
+    [Fact]
     public async Task ACancelledWaitLeavesTheLineAndTakesNothing()
     {
         var leases = new BuildLeases(1);

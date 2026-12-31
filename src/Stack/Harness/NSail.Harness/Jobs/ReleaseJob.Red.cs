@@ -41,7 +41,6 @@ public sealed partial class ReleaseJob
 
     // The red this job works, once it has it.
     int? _red;
-    bool _mending;
     // The fix this job landed on its own green: the default branch's proof is that one.
     bool _proved;
     // Whether the job shipped or dispatched a cut.
@@ -76,7 +75,6 @@ public sealed partial class ReleaseJob
             return found is null ? new JobOutcome($"#{red}'s lock is another job's", Idle: true) : new JobOutcome($"{found}; #{red}'s lock is another job's, which goes on with it", Failed: true);
         }
         _red = red;
-        _mending = true;
         // A product another repository releases is fixed there.
         if (!ctx.Repos.IsDefault(Repo.Name) && ctx.Repos.OptionsOf(Repo).Label is { } route) await ctx.Board.AddLabels(red, route);
         // A first red is the story's body, which no comment dates: it is as old as the story.
