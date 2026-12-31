@@ -119,6 +119,23 @@ public class ReviewDecideTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("died without a verdict"));
     }
 
+    // The selected run's red may stall the story while it is read: the read's approval lifts no such stall.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACleanReadWhoseGateWentRedLiftsNoStallThatRedPutOn(bool stalled)
+    {
+        var (job, repo, board) = Arrange(gate: true);
+        await repo.Comment(7, Markers.Gate(false, Sha));
+        if (stalled) await board.AddLabels(1, Labels.Stalled);
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.Equal(stalled ? null : "Approved", ending.Event);
+        Assert.Empty(repo.Merges);
+        Assert.Equal(stalled, board.Cards[1].Labels.Contains(Labels.Stalled));
+    }
+
     [Fact]
     public async Task AQuotaRefusalWithoutAVerdictFreesTheStoryWithoutStallingIt()
     {

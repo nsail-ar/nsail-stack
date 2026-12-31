@@ -319,6 +319,25 @@ public class SelectedRunTests
         Assert.Contains((Sha, "failure"), repo.Statuses);
     }
 
+    // A green its own selected run takes back never was one: that head is the fourth red. One that stands starts the count over.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AGreenItsSelectedRunTakesBackIsARedOfTheCount(bool red)
+    {
+        var repo = new GateOnceTests.OneThread();
+        foreach (var sha in new[] { "aaaaaaaa1", "aaaaaaaa2", "aaaaaaaa3" }) await repo.Comment(Pr, $"red\n{Markers.Gate(false, sha)}\n{Markers.GateOwn(sha)}");
+        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        var board = new MemoryBoard();
+        var (job, log) = GateOnceTests.Gate(repo, "emma-i9", board: board);
+
+        var outcome = await job.SelectedVerdict(Pr, Sha, Main, "/w/slots/slot-1", red ? new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false) : new ShellResult(0, "Passed!\n", TimedOut: false), "Selected run.", log, CancellationToken.None);
+        if (!red) outcome = await job.Judge(Pr, "aaaaaaaa5", Main, "/w/slots/slot-1", new ShellResult(1, "  Failed NSail.A.T.One [57 ms]\n", TimedOut: false), log, CancellationToken.None);
+
+        Assert.Equal(red ? "Stalled" : null, outcome.Event);
+        Assert.Equal(red, board.Cards[4237].Labels.Contains(Labels.Stalled));
+    }
+
     // A selected red that is all main's own waits for main to move and owes no round, as a gate's does.
     [Fact]
     public async Task ASelectedRedOnlyWhereMainIsRedWaitsForMain()
