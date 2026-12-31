@@ -38,7 +38,7 @@
         }
         else if (Header is not null)
         {
-            <HeaderScreen Host="@Header" Worded="Worded"
+            <HeaderScreen Host="@Header" Worded="Worded" Unguided="Unguided" Act="Act"
                           @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
         else
@@ -121,6 +121,12 @@
 
     [SupplyParameterFromQuery]
     bool Worded { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Unguided { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Act { get; set; }
 
     /// <summary>Opens the segmented control's screen, and says which options it is handed.</summary>
     [SupplyParameterFromQuery]

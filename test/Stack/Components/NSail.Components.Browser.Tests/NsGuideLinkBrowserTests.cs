@@ -54,6 +54,22 @@ public sealed class NsGuideLinkBrowserTests(BrowserHost host) : IClassFixture<Br
         }
         """;
 
+    const string CloseToRow = """
+        () => {
+            const close = document.querySelector('.ms-auto button[aria-label="Close"]');
+            const row = close.closest('.ms-auto').parentElement;
+            return row.getBoundingClientRect().right - close.getBoundingClientRect().right;
+        }
+        """;
+
+    const string GlyphToAct = """
+        () => {
+            const act = [...document.querySelectorAll('button')].find(e => e.textContent.trim() === 'New');
+            const icon = document.querySelector('.ns-guide-link svg');
+            return act.getBoundingClientRect().right - icon.getBoundingClientRect().right;
+        }
+        """;
+
     IPage _page = null!;
 
     public sealed record Read
@@ -92,8 +108,10 @@ public sealed class NsGuideLinkBrowserTests(BrowserHost host) : IClassFixture<Br
     }
 
     [Theory]
+    [InlineData("drawer", 1600)]
     [InlineData("drawer", 1280)]
     [InlineData("drawer", 390)]
+    [InlineData("dialog", 1600)]
     [InlineData("dialog", 1280)]
     [InlineData("dialog", 390)]
     [InlineData("bar", 1280)]
@@ -121,6 +139,38 @@ public sealed class NsGuideLinkBrowserTests(BrowserHost host) : IClassFixture<Br
         Assert.Null(read.ToNext);
         Near(0, read.GlyphToRow, read);
         Assert.True(read.Overlaps.Length == 0, read.ToString());
+    }
+
+    [Theory]
+    [InlineData(1600)]
+    [InlineData(390)]
+    public async Task LastInTheHeader_ItsGlyphEndsOnTheToolbarsLastAct(int width)
+    {
+        await Show("/?header=main&act=true", width, ".ns-guide-link");
+
+        var distance = await _page.EvaluateAsync<double>(GlyphToAct);
+
+        Assert.True(Math.Abs(distance) <= 0.5, $"The glyph ends {distance} px short of the act.");
+    }
+
+    [Theory]
+    [InlineData("drawer", false, 1600)]
+    [InlineData("drawer", true, 1600)]
+    [InlineData("drawer", false, 390)]
+    [InlineData("drawer", true, 390)]
+    [InlineData("dialog", false, 1600)]
+    [InlineData("dialog", true, 1600)]
+    [InlineData("dialog", false, 390)]
+    [InlineData("dialog", true, 390)]
+    public async Task OnAnOverlay_CloseEndsFlushWithTheRowWithOrWithoutTheGuide(string header, bool guided, int width)
+    {
+        await Show($"/?header={header}&unguided={!guided}", width, ".ms-auto button[aria-label='Close']");
+
+        Assert.Equal(guided ? 1 : 0, await _page.Locator(".ns-guide-link").CountAsync());
+
+        var distance = await _page.EvaluateAsync<double>(CloseToRow);
+
+        Assert.True(Math.Abs(distance) <= 0.5, $"Close ends {distance} px short of the row.");
     }
 
     [Theory]
@@ -152,9 +202,16 @@ public sealed class NsGuideLinkBrowserTests(BrowserHost host) : IClassFixture<Br
 
     async Task<Read> Open(string header, int width, bool worded = false)
     {
-        _page = await host.Open($"/?header={header}&worded={worded}", width);
+        await Show($"/?header={header}&worded={worded}", width, ".ns-guide-link");
 
-        await _page.Locator(".ns-guide-link").WaitForAsync();
+        return await _page.EvaluateAsync<Read>(Reading);
+    }
+
+    async Task Show(string address, int width, string awaited)
+    {
+        _page = await host.Open(address, width);
+
+        await _page.Locator(awaited).WaitForAsync();
 
         // Below its breakpoint the menu closes itself over the header.
         if (width < 960)
@@ -163,7 +220,5 @@ public sealed class NsGuideLinkBrowserTests(BrowserHost host) : IClassFixture<Br
         }
 
         await _page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(done => setTimeout(done, 400)); }");
-
-        return await _page.EvaluateAsync<Read>(Reading);
     }
 }

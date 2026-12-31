@@ -146,8 +146,9 @@
     public RenderFragment? Subtitle { get; set; }
 
     /// <summary>Where in the guide this screen is explained — "{chapter}" or
-    /// "{chapter}#{section}". The header places the door itself, last in the title row, so
-    /// every screen's way into the guide sits in one place and no page positions it.</summary>
+    /// "{chapter}#{section}". The header places the door itself, past the title row's
+    /// other utilities and before an overlay's X, so every screen's way into the guide sits in
+    /// one place and no page positions it.</summary>
     [Parameter]
     public string? Guide { get; set; }
 
