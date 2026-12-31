@@ -1,0 +1,42 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using MudBlazor
+@using NSail.Components
+
+@* The sign-in page's block of provider buttons, worn as that page wears it, in a card's width. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<div class="providers-box" style="max-width: 400px; margin: 0 auto; padding: 0 16px">
+    <NsText As="NsTextAs.Body" Class="ns-sign-in-divider">or continue with</NsText>
+    <NsStack Gap="NsSize.Sm" Horizontal Wrap Justify="NsAlign.Center" Class="ns-sign-in-providers">
+        @foreach (var way in Ways.Split(','))
+        {
+            if (way.StartsWith('!'))
+            {
+                <NsText Size="NsSize.Sm" Class="ns-text-error">@way[1..]</NsText>
+            }
+            else if (way.StartsWith('*'))
+            {
+                <NsButton As="NsAs.Default" Icon="@NsIcons.Mail" Label="@way[1..]" Size="NsSize.Lg" Breakpoint="NsBreakpoint.Always" />
+            }
+            else
+            {
+                <NsLink Href="@($"/external/{way}")" As="NsAs.Default" Icon="@NsIcons.Badge" Label="@way" Size="NsSize.Lg" Breakpoint="NsBreakpoint.Always" />
+            }
+        }
+    </NsStack>
+</div>
+
+@code {
+
+    readonly Brand _brand = new();
+
+    /// <summary>The block's children in order, separated by commas: a name is a provider's link,
+    /// one after <c>*</c> a command, and one after <c>!</c> a refusal text.</summary>
+    [Parameter]
+    public string Ways { get; set; } = "";
+}
