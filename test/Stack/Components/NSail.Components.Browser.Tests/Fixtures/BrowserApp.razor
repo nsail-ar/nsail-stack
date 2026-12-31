@@ -15,14 +15,41 @@
         <NsAssets />
     </Head>
     <Body>
-        @if (Table is not null)
+        @if (Grid is not null)
+        {
+            <TimeGridScreen Kind="@Grid" Fits="Fits"
+                            Clock="@DateTime.Parse(Now ?? "2027-01-11T02:00", System.Globalization.CultureInfo.InvariantCulture)"
+                            @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Segmented is not null)
+        {
+            <SegmentedScreen Kind="@Segmented" Box="@(Box ?? 800)" Named="Named"
+                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Table is not null)
         {
             <TableScreen Cell="@Table" Whole="Whole" Link="Link"
                          @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
+        else if (Frame is not null)
+        {
+            <FrameScreen Host="@Frame" Dark="Dark" Chrome="@Chrome" Lines="@(Lines ?? 60)" Name="@(Name ?? "Store")" Chip="@Chip" Boxed="Boxed"
+                         @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Header is not null)
+        {
+            <HeaderScreen Host="@Header" Worded="Worded" Unguided="Unguided" Act="Act"
+                          @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Providers is not null)
+        {
+            <ProvidersScreen Ways="@Providers"
+                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
+                            Scale="@(Scale ?? "")" Days="Days" Shaded="Shaded" Fold="@Fold"
                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
     </Body>
@@ -42,6 +69,25 @@
     [SupplyParameterFromQuery]
     bool Named { get; set; }
 
+    [SupplyParameterFromQuery]
+    string? Scale { get; set; }
+
+    [SupplyParameterFromQuery]
+    int? Days { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Shaded { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Fold { get; set; }
+
+    /// <summary>Opens the time grid's screen, and says which entries it is handed.</summary>
+    [SupplyParameterFromQuery]
+    string? Grid { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Fits { get; set; }
+
     /// <summary>Opens the table's screen, and says what its cells hold.</summary>
     [SupplyParameterFromQuery]
     string? Table { get; set; }
@@ -51,4 +97,51 @@
 
     [SupplyParameterFromQuery]
     bool Link { get; set; }
+
+    /// <summary>Opens the frame's screen, and says which panel holds its lines.</summary>
+    [SupplyParameterFromQuery]
+    string? Frame { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool? Dark { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Chrome { get; set; }
+
+    [SupplyParameterFromQuery]
+    int? Lines { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Name { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Chip { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Boxed { get; set; }
+
+    /// <summary>Opens the header's screen, and says where it stands.</summary>
+    [SupplyParameterFromQuery]
+    string? Header { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Worded { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Unguided { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Act { get; set; }
+
+    /// <summary>Opens the segmented control's screen, and says which options it is handed.</summary>
+    [SupplyParameterFromQuery]
+    string? Segmented { get; set; }
+
+    /// <summary>How wide the surface around the segmented control is, in pixels.</summary>
+    [SupplyParameterFromQuery]
+    int? Box { get; set; }
+
+    /// <summary>Opens the sign-in providers' screen, and says which ways in it is handed.</summary>
+    [SupplyParameterFromQuery]
+    string? Providers { get; set; }
 }

@@ -53,7 +53,8 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return new Milestone(m.GetProperty("number").GetInt32(), m.GetProperty("title").GetString() ?? "",
             !m.TryGetProperty("state", out var state) || state.GetString() != "CLOSED",
             m.TryGetProperty("dueOn", out var due) && due.ValueKind == JsonValueKind.String ? due.GetDateTimeOffset() : null,
-            m.TryGetProperty("issues", out var issues) && issues.ValueKind == JsonValueKind.Object ? issues.GetProperty("totalCount").GetInt32() : 0);
+            m.TryGetProperty("issues", out var issues) && issues.ValueKind == JsonValueKind.Object ? issues.GetProperty("totalCount").GetInt32() : 0,
+            m.TryGetProperty("createdAt", out var since) && since.ValueKind == JsonValueKind.String ? since.GetDateTimeOffset() : null);
     }
 
     // The same as the REST API answers it, where the count is of issues and pull requests alike.
@@ -563,8 +564,8 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         return created.GetProperty("number").GetInt32();
     }
 
-    const string MilestonesQuery = """
-        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){milestones(first:100,states:[OPEN],after:$c){pageInfo{hasNextPage endCursor} nodes{number title dueOn state issues{totalCount}}}}}
+    internal const string MilestonesQuery = """
+        query($o:String!,$n:String!,$c:String){repository(owner:$o,name:$n){milestones(first:100,states:[OPEN],after:$c){pageInfo{hasNextPage endCursor} nodes{number title createdAt dueOn state issues{totalCount}}}}}
         """;
 
     public async Task<IReadOnlyList<Milestone>> Milestones(CancellationToken ct = default)

@@ -57,10 +57,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     // How many release branches of a product are kept; older ones are deleted when a new one opens.
     const int BranchesKept = 3;
 
-    // The job's one build turn, taken at its first suite and held to the end of a red (Mend).
+    // The job's one build turn, taken at its first build and held until the job ends, green or red: between its suites
+    // and before its publication nobody takes it.
     BuildLease? _turn;
 
-    // How much longer than the longest step a red's turn may be held: its steps are several jobs' worth.
+    // How much longer than the longest step the turn may be held: a cut's steps are several jobs' worth.
     static readonly TimeSpan TurnBeyond = TimeSpan.FromHours(24);
 
     // The repository the worker releases (WorkerOptions.Repository), its slots and its builder.
@@ -85,9 +86,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
     }
 
+    // A rehearsal ships nothing: it stands in line by its rank, as a pin's gate does.
     async Task Turn(CancellationToken ct)
     {
-        _turn ??= await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Suite, ct, beyond: TurnBeyond);
+        _turn ??= await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), Item.Why == Rehearsal ? BuildTurn.Suite : BuildTurn.Release, ct, beyond: TurnBeyond);
     }
 
     void GiveTurn()
@@ -132,13 +134,18 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (ByIssue && await ReadAsked(p, dir, Item.Story!.Value, ct) is { } unasked) return unasked;
         // A red taken on from another job may be a release issue's: the cut that ends it is that release.
         if (Item.Story is { } hung && !ByIssue && await Rejoin(p, hung, dir, ct) is { } elsewhere) return elsewhere;
-        if (_asked is not { Version: not null } && ctx.Options.Board.ReleaseLabel is { Length: > 0 }) _unasked = await Unasked(p, product, dir);
+        if (_asked is not { Version: not null } && ctx.Options.Board.ReleaseLabel is { Length: > 0 })
+        {
+            // A preview of a product whose releases have rings is built for its ring, whatever lines the product has.
+            _unasked = ctx.Options.RingOf(product) is null ? await Unasked(p, product, dir)
+                : _asked is null ? $"nothing is published: {product}'s releases are walked before their version, and what it publishes is a release issue's" : null;
+        }
         // What the cut needs is read before anything is claimed or marked: a cut that only waited
         // leaves the day due.
         string? at = null;
         // A rehearsal ships nothing, and a red's carry goes to a branch opened where the check stood green: neither asks it.
         // Nor does a fix: main's verdict says nothing of its line's branch, and the check's suite runs there, in its cut.
-        if (step.Worker.Needs is { } needs && !rehearsal && (Item.Story is null || ByIssue) && !Fix)
+        if (step.Worker.Needs is { } needs && !rehearsal && (Item.Story is null || ByIssue) && !OnLine)
         {
             var check = needs.ToLowerInvariant();
             var statuses = await Repo.Statuses(ct: ct);
@@ -150,8 +157,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             }
             at = said.Sha;
         }
-        if (_asked is { } opens && await Behind(opens, p, step.Worker.Needs, at ?? head, head, dir, ct) is { } behind) return behind;
-        if (_asked is { Version: not null } named && !Fix && await AlreadyOut(named, p, step, at ?? head, head, dir, ct) is { } already) return already;
+        if (_asked is { } opens && !Rebuilt && await Behind(opens, p, step.Worker.Needs, at ?? head, head, dir, ct) is { } behind) return behind;
+        if (_asked is { Version: not null } named && !OnLine && await AlreadyOut(named, p, step, at ?? head, head, dir, ct) is { } already) return already;
         // The claim keeps the fleet's other harnesses off the cut while this one works, renewed while
         // the job lives (a wait for a build turn has no bound); the cut mark, written once the cut
         // reached a verdict, keeps the day. A cut that threw lets go of the claim and leaves the day
@@ -214,16 +221,19 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
     async Task<JobOutcome> Cut(string p, string product, JobStep step, string dir, string head, int slot, StreamWriter w, string logPath, CancellationToken ct)
     {
-        // A fix is cut at the tip of its line's branch, whatever the default branch holds.
-        if (Fix)
+        // A fix, and a release past its first build, is cut at the tip of its line's branch, whatever the default branch holds.
+        if (_walked) return await Version(_asked!, p, product, step, dir, w, ct);
+        if (OnLine)
         {
-            var line = await LineAt(ctx.Options, product, _asked!.Version!, dir, ct) ?? throw new InvalidOperationException($"{p} has no branch for the line of {_asked.Version}, and no tag to make it at");
+            var line = await LineAt(ctx.Options, product, _asked!.Version!, dir, ct) ?? (Rebuilt ? ((string, string, bool)?)(LineBranch(p, _asked.Version!), _asked.Run.Last!.Sha, false) : null) ?? throw new InvalidOperationException($"{p} has no branch for the line of {_asked.Version}, and no tag to make it at");
             (_line, head, _lineThere) = line;
             if (_lineThere) ctx.Repos.Lines();
-            if (await Astray(_asked, head, dir, ct) is { } astray) return await Refused(_asked, astray, await ctx.Board.Comments(_asked.Issue.Number, ct), await Repo.Login(ct));
+            if (Rebuilt && await Unready(_asked, head, dir, ct) is { } unready) return unready;
+            if (Fix && await Astray(_asked, head, dir, ct) is { } astray) return await Refused(_asked, astray, await ctx.Board.Comments(_asked.Issue.Number, ct), await Repo.Login(ct));
             // A line's tip that still carries its earlier version holds nothing to publish: said now, not once its press brought nothing out.
             if (await AlreadyOut(_asked, p, step, head, head, dir, ct) is { } already) return already;
         }
+        if (await Unringable(head, ct) is { } older) return await Refused(_asked!, older, await ctx.Board.Comments(_asked!.Issue.Number, ct), await Repo.Login(ct));
         var marks = await Repo.Statuses(ct: ct);
         // The last release is the newest one published: a tag whose cut died before publishing holds
         // nothing that reached anyone, and read as released it would skip every later cut.
@@ -232,10 +242,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
 
         // A check presses nothing: no branch carries its fix, no paths make it worth running.
         var check = step.Worker.Workflow is null && !step.Worker.Ships;
-        if ((step.Worker.Needs is not null || Fix) && await Shell.Git(ct, dir, "rev-parse", "HEAD") != head)
+        if ((step.Worker.Needs is not null || OnLine) && await Shell.Git(ct, dir, "rev-parse", "HEAD") != head)
         {
             await Shell.Git(ct, dir, "checkout", "-q", "--detach", head);
-            await w.WriteLineAsync(Fix ? $"cutting at {head[..8]}, the tip of {_line}" : $"cutting at {head[..8]}, where {step.Worker.Needs}'s suite is green: main has moved on");
+            await w.WriteLineAsync(OnLine ? $"cutting at {head[..8]}, the tip of {_line}" : $"cutting at {head[..8]}, where {step.Worker.Needs}'s suite is green: main has moved on");
         }
 
         if (!check)
@@ -260,11 +270,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
                 return _asked is { } unnumbered ? await Refused(unnumbered, numberless, await ctx.Board.Comments(unnumbered.Issue.Number, ct), await Repo.Login(ct)) : new JobOutcome(numberless, Idle: true);
             }
         }
+        if (_asked is { } mine && await OutOfTurn(mine, ct) is { } behind) return new JobOutcome(behind, Idle: true);
         await Started(head, dir, ct);
 
         var judged = false;
         // A fix's suite is run whole at each cut: a verdict of main's on the commit its line stands at is not the line's.
-        var stood = HasSuite(step) && !Fix ? StatusMark.Newest(marks, Markers.SuiteContext(p)) : null;
+        var stood = HasSuite(step) && !OnLine ? StatusMark.Newest(marks, Markers.SuiteContext(p)) : null;
         // A packages cut packs the build in this checkout: a green verdict from an earlier round does not
         // say this slot holds that build, so the suite runs again before anything is packed.
         if (stood is { } ran && ran.Sha == head && (!ran.Ok || step.Worker.Packages is null))
@@ -277,16 +288,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         else if (HasSuite(step))
         {
             // A fix opens no day's branch: its line's is where it is cut. Its verdict is the line's, and no mark of main's.
-            var where = Fix ? $"`{_line}`'s tip" : check || step.Worker.Packages is not null ? "main's head" : $"main's head, on `{await OpenBranch(p, dir, w, ct)}`";
-            var result = await Suite(product, null, dir, step, w, ct, version, keep: !Fix);
+            var where = OnLine ? $"`{_line}`'s tip" : check || step.Worker.Packages is not null ? "main's head" : $"main's head, on `{await OpenBranch(p, dir, w, ct)}`";
+            var result = await Suite(product, null, dir, step, w, ct, version, keep: !OnLine);
             var why = result.ExitCode == 0 ? "green" : result.TimedOut ? $"passed {step.Minutes} min" : "red";
-            if (Fix && result.ExitCode != 0) return await RedOnLine(product, product, head, why, result, logPath, dir, ct);
+            if (OnLine && result.ExitCode != 0) return await RedOnLine(product, product, head, why, result, logPath, dir, ct);
             // The red's story before its mark: a job that dies between the two leaves a head with no verdict, whose
             // suite the next job runs and reports again — never a red mark no story answers for.
             int? reported = result.ExitCode != 0 ? await ReportRed(product, head, where, why, result.Output, logPath, dir: dir, timedOut: result.TimedOut) : null;
             // The issue names its red before anything else is written: the job that takes the red on finds its release by that word.
             if (reported is { } hung) await Hang(hung, head, ct);
-            if (!Fix) await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
+            if (!OnLine) await Repo.SetStatus(head, Markers.SuiteContext(p), result.ExitCode == 0 ? "success" : "failure", $"{product}'s suite {why} on {ctx.Options.Machine}", ct);
             if (reported is { } red)
             {
                 var said = $"suite {why} at {head[..8]}";
@@ -302,10 +313,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             }
         }
 
-        if (Fix && step.Worker.Needs is { } on && await CheckOnLine(product, on, head, dir, version, w, logPath, ct) is { } held) return held;
+        if (OnLine && step.Worker.Needs is { } on && await CheckOnLine(product, on, head, dir, version, w, logPath, ct) is { } held) return held;
         // The line's branch is made only now, with nothing left that refuses the fix: a product that has one
         // publishes by its release issues alone from then on.
-        if (Fix && !_lineThere)
+        if (OnLine && !_lineThere)
         {
             await OpenLine(Workspace, _line!, head, dir, ct);
             ctx.Repos.Lines();
@@ -415,6 +426,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     async Task<(string? Version, string? Numberless)> VersionOf(string p, string dir, JobStep step, TextWriter w, CancellationToken ct)
     {
         var ships = ReleaseImages.Unpublished(step.Worker, ctx.Options.Registry) is null;
+        if (_asked is { Ring: not null } walked)
+        {
+            _as = await BuildVersion(walked, p, dir, step, w, ct);
+            return (ships ? _as : null, null);
+        }
         if (_asked?.Version is { } named) return (ships ? named : null, null);
         // A workflow numbers its own cut: this machine reads the number only where a release issue may ask for one.
         if (!ships && ctx.Options.Board.ReleaseLabel is not { Length: > 0 }) return (null, null);
@@ -453,8 +469,8 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     }
 
     // The lowest version an open milestone of the product asks for past its newest tag — one whose release
-    // issue published aside, and this job's own — with who asks: its release issue, or the milestone while
-    // none is filed.
+    // issue published aside, and this job's own — with who asks: its release issue, or the milestone that
+    // has none.
     async Task<(string By, string Version)?> LowestAsked(string p, JobStep step, string prefix, string? newest, CancellationToken ct)
     {
         if (ctx.Options.Board.ReleaseLabel is not { Length: > 0 } label || step.Worker.Repository is not null) return null;
@@ -481,7 +497,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     {
         var tag = ReleaseVersion.TagOf(step.Worker.TagPrefixOf(p), version);
         // A cut of the issue that stopped after its tag left it on this commit: nothing is shipped twice.
-        if (_asked is { } release && await Standing(release.Prefix, release.Tag, sha, dir, ct) is { } stood)
+        if (_asked is { } release && await Standing(release.Prefix, release.Ring is null ? release.Tag : tag, sha, dir, ct) is { } stood)
         {
             await w.WriteLineAsync($"{stood} already stands on {sha[..8]}: its page and the issue's word are done");
             return await Finish(release, stood, sha, dir, ct);
@@ -536,23 +552,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
 
         await Turn(ct);
-        try
+        var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
+        env["HARNESS_LEASE_HELD"] = "1";
+        await ctx.Remove(output, ct);
+        Directory.CreateDirectory(root);
+        var published = await Builder!.Publish(dir, project, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
+        if (published.ExitCode != 0) return $"publishing {project} {(published.TimedOut ? "ran out of time" : $"exited {published.ExitCode}")}";
+        foreach (var (build, reference, context) in builds)
         {
-            var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
-            env["HARNESS_LEASE_HELD"] = "1";
-            await ctx.Remove(output, ct);
-            Directory.CreateDirectory(root);
-            var published = await Builder!.Publish(dir, project, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
-            if (published.ExitCode != 0) return $"publishing {project} {(published.TimedOut ? "ran out of time" : $"exited {published.ExitCode}")}";
-            foreach (var (build, reference, context) in builds)
-            {
-                var args = ReleaseImages.Build(build, Path.Combine(dir, build.Dockerfile!), reference, context, version, Path.GetFileNameWithoutExtension(project));
-                if (await Docker($"the build of {reference}", args, dir, secrets[build], until, w, ct) is { } failed) return failed;
-            }
-        }
-        finally
-        {
-            if (!_mending) GiveTurn();
+            var args = ReleaseImages.Build(build, Path.Combine(dir, build.Dockerfile!), reference, context, version, Path.GetFileNameWithoutExtension(project));
+            if (await Docker($"the build of {reference}", args, dir, secrets[build], until, w, ct) is { } failed) return failed;
         }
 
         // The login lives in a folder of this cut's own, gone when it ends: the token stays in no
@@ -589,7 +598,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         if (await Tagged(dir, Workspace.Guard, Workspace.Url, tag, sha, ctx.Options.CommitName, ctx.Options.CommitEmail, w, ct) is { } untagged) return untagged;
         try
         {
-            await Repo.CreateRelease(tag, ct, Fix ? _before : null, await Highest(tag, version, dir, ct));
+            await Repo.CreateRelease(tag, ct, Follows, await Highest(tag, version, dir, ct));
         }
         catch (ProviderException e)
         {
@@ -618,26 +627,19 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         var output = Path.Combine(ctx.Options.WorkRoot, "publish", p);
         var npm = Path.Combine(output, "npm");
         await Turn(ct);
-        try
+        var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
+        env["HARNESS_LEASE_HELD"] = "1";
+        await ctx.Remove(output, ct);
+        Directory.CreateDirectory(npm);
+        var packed = await Builder!.Pack(dir, packages.Pack!, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
+        if (packed.ExitCode != 0) return $"packing {packages.Pack} {(packed.TimedOut ? "ran out of time" : $"exited {packed.ExitCode}")}";
+        if (packages.Npm.Count > 0 && Versioned(dir, packages.Npm, version) is { } unversioned) return unversioned;
+        foreach (var args in NpmPack(packages.Npm, npm))
         {
-            var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
-            env["HARNESS_LEASE_HELD"] = "1";
-            await ctx.Remove(output, ct);
-            Directory.CreateDirectory(npm);
-            var packed = await Builder!.Pack(dir, packages.Pack!, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
-            if (packed.ExitCode != 0) return $"packing {packages.Pack} {(packed.TimedOut ? "ran out of time" : $"exited {packed.ExitCode}")}";
-            if (packages.Npm.Count > 0 && Versioned(dir, packages.Npm, version) is { } unversioned) return unversioned;
-            foreach (var args in NpmPack(packages.Npm, npm))
-            {
-                if (Left(until) == TimeSpan.Zero) return "npm had no time left";
-                await w.WriteLineAsync($"> npm {string.Join(' ', args)}");
-                var r = await Shell.Run("npm", args, dir, env, Left(until), w, ct: ct, lowPriority: true, runAs: ctx.Options.RunCodeAs);
-                if (r.ExitCode != 0) return $"npm {args[0]} {(r.TimedOut ? "ran out of time" : $"exited {r.ExitCode}")}";
-            }
-        }
-        finally
-        {
-            if (!_mending) GiveTurn();
+            if (Left(until) == TimeSpan.Zero) return "npm had no time left";
+            await w.WriteLineAsync($"> npm {string.Join(' ', args)}");
+            var r = await Shell.Run("npm", args, dir, env, Left(until), w, ct: ct, lowPriority: true, runAs: ctx.Options.RunCodeAs);
+            if (r.ExitCode != 0) return $"npm {args[0]} {(r.TimedOut ? "ran out of time" : $"exited {r.ExitCode}")}";
         }
         return await Deliver(packages, output, version, tag, sha, dir, w, ct);
     }
@@ -990,22 +992,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return refs.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()["origin/".Length..]).Where(IsDayBranch).ToList();
     }
 
-    // The suite under the job's build turn, which a red keeps for its fix (Mend). Keep: whether a whole run
+    // The suite under the job's build turn. Keep: whether a whole run
     // leaves its record for the gates; one off main's own commits does not.
     async Task<ShellResult> Suite(string product, string? filter, string dir, JobStep step, TextWriter w, CancellationToken ct, string? version = null, bool keep = true)
     {
         await Turn(ct);
-        var red = true;
-        try
-        {
-            var result = await RunSuite(product, filter, dir, step, w, ct, version, keep);
-            red = result.ExitCode != 0;
-            return result;
-        }
-        finally
-        {
-            if (!red && !_mending) GiveTurn();
-        }
+        return await RunSuite(product, filter, dir, step, w, ct, version, keep);
     }
 
     async Task<ShellResult> RunSuite(string product, string? filter, string dir, JobStep step, TextWriter w, CancellationToken ct, string? version, bool keep)

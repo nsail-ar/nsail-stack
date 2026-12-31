@@ -14,6 +14,8 @@ namespace NSail.Harness.Planning;
 // browser timing bounds assume a machine no full build is starving, and a gate's clock starts at its
 // turn. No gate is granted while a suite holds or awaits a turn, and a suite waits only for the turns
 // gates already hold. Lanes are never held back.
+// A release's job (BuildTurn.Release) takes one turn at its first build and keeps it until it ends. It goes before every
+// waiter, an aged one too, so it waits once and only for builds that already run; the rest go on with the other turns.
 public sealed class BuildLeases(int limit)
 {
     // Shorter than a gate on a busy machine, so an aged waiter takes the next turn a gate frees.
@@ -168,27 +170,35 @@ public sealed class BuildLeases(int limit)
         }
     }
 
-    (int Aged, long Key, long Seq) Order(Waiter w, DateTimeOffset at)
+    (int Tier, long Key, long Seq) Order(Waiter w, DateTimeOffset at)
     {
+        if (w.Turn == BuildTurn.Release) return (0, w.Rank, w.Seq);
         var since = _since.GetValueOrDefault(w.Holder, w.At);
-        return at - since > Aged ? (0, since.UtcTicks, w.Seq) : (1, w.Rank, w.Seq);
+        return at - since > Aged ? (1, since.UtcTicks, w.Seq) : (2, w.Rank, w.Seq);
     }
 
     bool Grantable(Waiter w)
     {
         return w.Turn switch
         {
-            BuildTurn.Gate => !_held.Values.Any(h => h.Turn == BuildTurn.Suite) && !_waiting.Any(x => x.Turn == BuildTurn.Suite),
-            BuildTurn.Suite => !_held.Values.Any(h => h.Turn == BuildTurn.Gate),
+            BuildTurn.Gate => !_held.Values.Any(h => IsSuite(h.Turn)) && !_waiting.Any(x => IsSuite(x.Turn)),
+            BuildTurn.Suite or BuildTurn.Release => !_held.Values.Any(h => h.Turn == BuildTurn.Gate),
             _ => true,
         };
     }
+
+    static bool IsSuite(BuildTurn turn)
+    {
+        return turn is BuildTurn.Suite or BuildTurn.Release;
+    }
 }
 
-// What a build turn is for: a release's suite is held alone against the gates (BuildLeases).
+// What a build turn is for: a suite is held alone against the gates, and a release's job goes before every waiter too
+// (BuildLeases).
 public enum BuildTurn
 {
     Lane,
     Gate,
     Suite,
+    Release,
 }

@@ -895,10 +895,10 @@
    wherever the house draws one — NsButton, NsSubmit, NsClose, NsMenu's labelled trigger —
    through .mud-button, that face and nothing else wears, and NsLink's own Inline face too —
    a bare anchor that draws no `.mud-button` at all — through `.ns-link` beside it in the same
-   declaration, and the link a tapped chip's bubble carries (THE TAPPED BUBBLE), one floor
-   stated once for all three. */
+   declaration, an option of a segmented control (`.ns-segment`), and the link a tapped chip's
+   bubble carries (THE TAPPED BUBBLE), one floor stated once for all four. */
 @media (pointer: coarse) {
-    .mud-button, .ns-link, .ns-whisper-tap a {
+    .mud-button, .ns-link, .ns-segment, .ns-whisper-tap a {
         min-height: 44px;
     }
 }
@@ -1675,7 +1675,7 @@
    of the row, and the name's box keeps the stretched chip's zero basis, so a long name wraps
    above the chip beside the logo and never squeezes it. These rules follow the cap for the
    stretched chip's reason. The chip drops the vendor's end margin, so its outline meets the
-   line's end. */
+   line's end, and in the brand row the ones above and below it, so it meets the name's. */
 .ns-chip-line {
     display: flex;
     justify-content: flex-end;
@@ -1689,6 +1689,7 @@
 
 .ns-nav-brand .ns-chip-line .ns-chip-ellipsis.mud-chip {
     max-width: 100%;
+    margin-block: 0;
 }
 
 .ns-nav-brand:has(.ns-chip-line),
@@ -1705,6 +1706,20 @@
 .ns-nav-brand:has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image),
 .ns-nav-brand :has(.ns-chip-line) > :not(:has(.ns-chip-line), .ns-chip-line, img, svg, .ns-remote-image) {
     flex: 1 1 0;
+}
+
+/* A chip with a line of the brand row to itself, stretched or not, starts where the name's last
+   line ends, so the lines the row wraps into keep no gap. Over the search box it also ends the
+   row: the find row's own padding is the gap to the box, and the brand row adds none of its own
+   nor holds its floor, which is there to center a name that stands alone. */
+.ns-nav-brand:has(.ns-chip-line, .ns-chip-stretch),
+.ns-nav-brand :has(.ns-chip-line, .ns-chip-stretch) {
+    row-gap: 0;
+}
+
+.ns-nav-brand:has(.ns-chip-line, .ns-chip-stretch):has(+ .ns-nav-find) {
+    min-height: 0;
+    padding-block-end: 0;
 }
 
 /* The rail: the brand's OWN chrome, in both scales. With no app bar
@@ -2586,57 +2601,54 @@ div.mud-input-slot.mud-input-root::placeholder {
     }
 }
 
-/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds) are laid
-   out two to a row at equal widths; one alone, or an odd last, takes its whole row. Each vendor
-   renders one ordinary NsLink As="NsAs.Default" (icon + label): this class lays them out and
-   redraws the filled face as an outlined, flat, full-width button, icon beside name. A provider
-   may also draw a refusal text beside its link: whatever is not a button takes a whole row, and
-   only buttons are counted for the pairing. A command is the block's own child and a link's
-   button sits in the link's display:contents wrapper, so the wrapper is what is counted and
-   the button inside it is what takes the row. display and gap are !important because the
-   container is an NsStack, whose d-flex and gap-N the vendor writes with !important. */
+/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds) stand one
+   to a row, their icons in one column and their names in another, and the two columns together
+   (the icons and the longest name) centred. Each vendor renders one ordinary NsLink
+   As="NsAs.Default" (icon + label): this class lays them out and redraws the filled face as an
+   outlined, flat, full-width button. The columns are the block's own and each button is a
+   subgrid of them, because a button that centred its own content would start its name wherever
+   its length put it. The edge columns carry the button's inline padding as their floor, so the
+   name's column, which has none, is what gives way and the name ends in an ellipsis. A provider
+   may also draw a refusal text beside its link: it spans every column, and a flexible one among
+   them keeps its length out of the icons' and the names'. A link's button sits in the link's
+   display:contents wrapper, so the button and not the wrapper is what takes the row. display
+   and gap are !important because the container is an NsStack, whose d-flex and gap-N the vendor
+   writes with !important. */
 .ns-sign-in-providers {
     display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px !important;
+    grid-template-columns: minmax(12px, 1fr) auto minmax(0, max-content) minmax(12px, 1fr);
+    gap: 12px 0 !important;
     width: 100%;
 }
 
-.ns-sign-in-providers > :not(.mud-button-root) {
-    grid-column: 1 / -1;
-}
-
-.ns-sign-in-providers > :nth-last-child(
-    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-):nth-child(
-    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-),
-.ns-sign-in-providers > :nth-last-child(
-    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-):nth-child(
-    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-) > .mud-button-root {
+.ns-sign-in-providers > *,
+.ns-sign-in-providers .mud-button-root,
+.ns-sign-in-providers .mud-button-label {
     grid-column: 1 / -1;
 }
 
 .ns-sign-in-providers .mud-button-root.mud-button-filled {
-    width: 100%;
+    display: grid;
+    grid-template-columns: subgrid;
     min-width: 0;
-    padding: 8px 12px;
+    padding: 8px 0;
     background-color: transparent;
     border: 1px solid var(--mud-palette-lines-inputs);
     box-shadow: none;
 }
 
 .ns-sign-in-providers .mud-button-label {
-    gap: 8px;
+    grid-template-columns: subgrid;
 }
 
 .ns-sign-in-providers .mud-button-icon-start {
+    grid-column: 2;
     margin: 0;
+    margin-inline-end: 8px;
 }
 
 .ns-sign-in-providers .ns-button-label {
+    grid-column: 3;
     text-transform: none;
 }
 
@@ -2691,15 +2703,17 @@ div.mud-input-slot.mud-input-root::placeholder {
     height: 1.25rem;
 }
 
-/* The guide door (NsGuideLink) is the title row's own trailing edge — NsPageHeader
-   places it last, past every other utility — so its RIGHT edge is the one the toolbar row's own
-   last action (NUEVO) is measured against. Its Inline face is the vendor's unmodified medium
-   icon button (.mud-icon-button, 12px of padding on every side, uncancelled here — nothing else
-   asks for MudBlazor's own .mud-icon-button-edge-end), so the drawn glyph sits 12px short of the
-   button's own box, which is otherwise already flush with the row. Compensated on the icon-only
-   face alone: a screen that asks for the word (Breakpoint) renders a bare anchor with no vendor
-   padding to cancel, and the compound selector below simply does not match it. */
-.ns-guide-link.mud-icon-button {
+/* Where the guide door (NsGuideLink) is the last control of its row — NsPageHeader on a screen of
+   its own — its RIGHT edge is the one the toolbar row's own last action (NUEVO) is measured
+   against. Its Inline face is the vendor's unmodified medium icon button (.mud-icon-button, 12px
+   of padding on every side, uncancelled here — nothing else asks for MudBlazor's own
+   .mud-icon-button-edge-end), so the drawn glyph sits 12px short of the button's own box, which
+   is otherwise already flush with the row. Only the last control may be pulled past its box: with
+   another after it — an overlay's X, a page's own utility — the same 12px land on that one. What
+   is or is not last is the link's display:contents wrapper; the anchor inside is always its
+   wrapper's last child. Icon-only face alone: a screen that asks for the word (Breakpoint)
+   renders a bare anchor with no vendor padding to cancel, and the selector does not match it. */
+:is(.ns-link-intercept, .ns-link-leaves):last-child > .ns-guide-link.mud-icon-button {
     margin-inline-end: -12px;
 }
 
@@ -3371,6 +3385,85 @@ div.mud-input-slot.mud-input-root::placeholder {
     background-color: var(--ns-accent-soft-hover);
 }
 
+/* THE SEGMENTED CONTROL (NsSegmentedControl): joined boxes in one frame, each border shared, so
+   neighbours touch and none is drawn twice. The type is the filled button's, and the height is
+   that button's too: one line of the text and 6px on either side, the border counted in. It is
+   stated and not left to the content, because an option whose word the container took away holds
+   a glyph shorter than the line, and the control would stand lower than the button beside it.
+
+   The picked option wears NsAs.Important's wash and the accent as ink, flat, and it is not
+   deepened under the pointer: pressing it does nothing. The line under it is the mark that is not
+   a colour, a border because forced colours drop backgrounds and shadows. It is drawn over the
+   box and the weight stays put, so a pick changes no width. */
+.ns-segmented {
+    display: inline-flex;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.ns-segment {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-width: 0;
+    block-size: calc(1lh + 12px);
+    padding: 0 15px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    background-color: transparent;
+    color: var(--mud-palette-text-primary);
+    font-family: var(--mud-typography-button-family);
+    font-size: var(--mud-typography-button-size);
+    font-weight: var(--mud-typography-button-weight);
+    line-height: var(--mud-typography-button-lineheight);
+    letter-spacing: var(--mud-typography-button-letterspacing);
+    text-transform: var(--mud-typography-button-text-transform);
+    cursor: pointer;
+}
+
+.ns-segment + .ns-segment {
+    border-inline-start-width: 0;
+}
+
+.ns-segment:first-child {
+    border-start-start-radius: var(--mud-default-borderradius);
+    border-end-start-radius: var(--mud-default-borderradius);
+}
+
+.ns-segment:last-child {
+    border-start-end-radius: var(--mud-default-borderradius);
+    border-end-end-radius: var(--mud-default-borderradius);
+}
+
+.ns-segment > .mud-icon-root {
+    flex: 0 0 auto;
+}
+
+.ns-segment:hover {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.ns-segment[aria-checked="true"] {
+    background-color: var(--ns-accent-soft);
+    color: var(--ns-accent-ink, var(--mud-palette-text-primary));
+    cursor: default;
+}
+
+.ns-segment[aria-checked="true"]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 8px;
+    inset-block-end: 0;
+    border-block-end: 2px solid var(--ns-accent-ink, var(--mud-palette-text-primary));
+}
+
+/* The focus ring stands outside the box, where the next option would paint over it. */
+.ns-segment:focus-visible {
+    z-index: 1;
+}
+
 /* THE REFUSED ACT, and it is not a rank. Its ink is answered a file away,
    in the palette — BrandMudTheme's ActionDisabled is the scheme's own TextDisabled, neutral and
    a clear step under the muted rank; this block is the other half, the fill under it.
@@ -3687,10 +3780,13 @@ div.mud-input-slot.mud-input-root::placeholder {
    does. The sheet is painted for the sticky heads to hide behind; a transparent header would
    let the hour lines run through the day names. */
 .ns-time-grid-scroll {
+    /* The untimed entries' room, from the lines the component counts: none, and it is none. */
+    --ns-time-untimed-rows: var(--ns-time-untimed-all, 0);
+    --ns-time-untimed-size: calc(var(--ns-time-untimed-rows) * (1.5rem + 2px));
     /* A sticky head sticks only inside its parent's box: the gutter and the day column grow to
        the whole day instead of stretching to the bounded height, or the head scrolls away with the hours. */
     align-items: flex-start;
-    max-height: calc(var(--ns-time-hour) * var(--ns-time-window, 24) + 2rem);
+    max-height: calc(var(--ns-time-hour) * var(--ns-time-window, 24) + 2rem + var(--ns-time-untimed-size));
     overflow-y: auto;
     /* Explicit: overflow-y alone computes overflow-x to auto, which would offer a second
        scrollbar for the sub-pixel the columns' borders round to. */
@@ -3705,6 +3801,80 @@ div.mud-input-slot.mud-input-root::placeholder {
     top: 0;
     z-index: 3;
     background-color: var(--mud-palette-surface);
+}
+
+/* The untimed entries stay with the day names: pinned right under them, in the same layout box
+   as the columns they belong to, with the gutter's stretch of the same height beside them. */
+.ns-time-grid-scroll .ns-time-grid-untimed {
+    position: sticky;
+    top: 2rem;
+    z-index: 3;
+    flex: 0 0 auto;
+    block-size: var(--ns-time-untimed-size);
+    background-color: var(--mud-palette-surface);
+}
+
+/* The hours under the pinned entries stay where they are when a day unfolds or the entries
+   arrive; anchoring would scroll them out of sight beneath the taller head. */
+.ns-time-grid.ns-time-untimed .ns-time-grid-scroll {
+    overflow-anchor: none;
+}
+
+/* Base 0 and the columns' own divider, as the day names, so each cell keeps its column's edges. */
+.ns-time-grid-untimed > div {
+    display: flex;
+    flex-direction: column;
+    flex-basis: 0%;
+    gap: 2px;
+    padding-inline: 2px;
+    border-inline-start: 1px solid var(--mud-palette-table-lines);
+}
+
+/* One box whether it is a native button or not. A block and not the flex box the vendor makes
+   of a button, which centers a long text instead of ending it in an ellipsis. */
+.ns-time-grid-entry,
+.ns-time-grid-more {
+    display: block;
+    flex: 0 0 1.5rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--mud-default-borderradius);
+    background: none;
+    font: inherit;
+    font-size: 0.75rem;
+    line-height: 1.5rem;
+    color: inherit;
+    text-align: start;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ns-time-grid-entry {
+    border-inline-start: 3px solid var(--ns-time-entry-color, var(--mud-palette-primary));
+    background-color: color-mix(in srgb, var(--ns-time-entry-color, var(--mud-palette-primary)) 18%, transparent);
+}
+
+.ns-time-grid-more {
+    color: var(--mud-palette-text-secondary);
+}
+
+/* The house's ring, drawn inside: the entries stand against their cell's edges. */
+.ns-time-grid .ns-time-grid-untimed button.ns-time-grid-entry:focus-visible,
+.ns-time-grid .ns-time-grid-untimed button.ns-time-grid-more:focus-visible {
+    outline-offset: -2px;
+}
+
+/* A fitted grid has only its surface's room, and a head taller than the scrollport could never
+   be read to its end: past a share of the window each day scrolls its own entries. */
+.ns-time-grid.ns-time-fits .ns-time-grid-scroll {
+    --ns-time-untimed-size: min(calc(var(--ns-time-untimed-rows) * (1.5rem + 2px)), 40vh);
+}
+
+.ns-time-grid.ns-time-fits .ns-time-grid-untimed > div {
+    overflow-y: auto;
 }
 
 /* The frame as a ceiling instead of a fixed height, for the grid that is a screen's whole
@@ -3964,16 +4134,17 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* NsTimeline: rows of bars over days. The component writes grid lines counted in days and rows
-   and nothing else; how wide a day and how tall a row is lives here. The scroller is the
+   and nothing else; how wide a day of each scale and how tall a row is lives here. The scroller is the
    timeline's own on both axes: a range wider than its surface scrolls sideways inside it, and
    rows taller than the room its surface has left scroll down inside it, so its dates and its
    sideways scrollbar stay with the bars. The height is a ceiling: rows that fit are the box's
    height. The one written here is the window's under the app bar, for a surface that does not
-   scroll of its own; ns.js (openTimeline) writes the surface's over it. Every row is the same
-   height, which is what lets the links' SVG count rows in its own viewBox.
+   scroll of its own; ns.js (openTimeline) writes the surface's over it. Every item's row is the
+   same height and every group's a fixed number of them, which is what lets the links' SVG count
+   rows in its own viewBox.
 
-   What is pinned wins over what scrolls under it: links 1, bars, marks and the today line 2,
-   names 3, dates 4, the corner 5. */
+   What is pinned wins over what scrolls under it: a shaded day's wash 0, links 1, bars,
+   marks and the today line 2, the items' names 3, the groups' 4, dates 5, the corner 6. */
 .ns-timeline-seat {
     /* As a flex item it gives up width, never the timeline's height. */
     min-inline-size: 0;
@@ -3983,25 +4154,79 @@ div.mud-input-slot.mud-input-root::placeholder {
     --ns-timeline-label: 10rem;
     --ns-timeline-day: 2rem;
     --ns-timeline-row: 2rem;
+    /* A group's row, and how far in the names under it start. NsTimeline counts the same number of
+       rows for its links (HeaderHeight). */
+    --ns-timeline-header: calc(1.5 * var(--ns-timeline-row));
+    --ns-timeline-indent: 1.625rem;
+    /* The scheme's own ink, thinned: its raised surface may be the very color of the rows. Opaque,
+       for what passes behind a pinned name. */
+    --ns-timeline-ground: color-mix(in srgb, var(--mud-palette-text-primary) 8%, var(--mud-palette-surface));
+    /* A scale row's height, and how many there are. */
     --ns-timeline-scale: 1.5rem;
+    --ns-timeline-scales: 2;
+    /* The dates' whole height, their border included: what is pinned under them stands here. */
+    --ns-timeline-dates: calc(var(--ns-timeline-scale) * var(--ns-timeline-scales) + 1px);
+    --ns-timeline-mark: 0.875rem;
     max-height: calc(100vh - var(--mud-appbar-height));
     max-height: calc(100dvh - var(--mud-appbar-height));
     overflow: auto;
     /* A bar reached by keyboard is scrolled clear of the dates and the names. */
-    scroll-padding-block-start: calc(var(--ns-timeline-scale) * 2);
+    scroll-padding-block-start: calc(var(--ns-timeline-dates) + var(--ns-timeline-header));
     scroll-padding-inline-start: var(--ns-timeline-label);
+    /* Rows that come and go with a fold leave the scroll to ns.js. */
+    overflow-anchor: none;
     background-color: var(--mud-palette-surface);
     border-radius: var(--mud-default-borderradius);
+}
+
+/* Not under a press: the browser scrolls what it selects clear of the padding too, and selecting
+   a name would run the timeline away. */
+.ns-timeline:active {
+    scroll-padding: 0;
+}
+
+/* The surface's own width, not the window's: a panel beside an open aside is narrow. */
+@container (min-width: 960px) {
+    .ns-timeline {
+        --ns-timeline-label: 15rem;
+    }
+}
+
+/* A week of one day, cut by the range, still holds its two digits. */
+.ns-timeline-weeks {
+    --ns-timeline-day: 1rem;
+}
+
+/* A February still holds its name. */
+.ns-timeline-months {
+    --ns-timeline-day: 0.25rem;
+    --ns-timeline-scales: 1;
 }
 
 /* Days take at least their width and share whatever the surface has beyond it. */
 .ns-timeline-grid {
     display: grid;
     grid-template-columns: var(--ns-timeline-label) repeat(var(--ns-timeline-days, 1), minmax(var(--ns-timeline-day), 1fr));
-    grid-template-rows: auto auto repeat(var(--ns-timeline-rows, 1), var(--ns-timeline-row));
+    grid-template-rows: repeat(var(--ns-timeline-scales), auto) var(--ns-timeline-rows, var(--ns-timeline-row));
     width: max-content;
     min-width: 100%;
     position: relative;
+    /* A mark on the last day is wider than the day: it must not bring a scrollbar of its own. */
+    overflow-x: clip;
+}
+
+/* Written out, because under max-content the widest thing on one day, a mark or the name of a
+   month cut to a day, would widen every day to its own size. */
+.ns-timeline-weeks > .ns-timeline-grid,
+.ns-timeline-months > .ns-timeline-grid {
+    width: calc(var(--ns-timeline-label) + var(--ns-timeline-days, 1) * var(--ns-timeline-day));
+}
+
+/* Every day from the first to the last, and nothing drawn. */
+.ns-timeline-span {
+    grid-column: 2 / -1;
+    grid-row: 1;
+    align-self: start;
 }
 
 /* The label column stays put while the days scroll under it. */
@@ -4016,16 +4241,17 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-timeline-corner {
     grid-column: 1;
-    grid-row: 1 / 3;
+    grid-row: 1 / span var(--ns-timeline-scales);
     inset-block-start: 0;
-    z-index: 5;
+    z-index: 6;
 }
 
 /* The dates stay put while the rows scroll under them, painted so nothing reads through. */
 .ns-timeline-month,
-.ns-timeline-day {
+.ns-timeline-day,
+.ns-timeline-week {
     position: sticky;
-    z-index: 4;
+    z-index: 5;
     background-color: var(--mud-palette-surface);
     font-size: 0.75rem;
     line-height: var(--ns-timeline-scale);
@@ -4048,37 +4274,108 @@ div.mud-input-slot.mud-input-root::placeholder {
     padding-inline: 6px;
 }
 
-.ns-timeline-day {
+.ns-timeline-day,
+.ns-timeline-week {
     grid-row: 2;
     inset-block-start: var(--ns-timeline-scale);
     text-align: center;
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
+/* Named by its first day, so the name stands at its start; its inset gives way in a week of one day. */
+.ns-timeline-week {
+    padding-inline-start: min(6px, 6%);
+    text-align: start;
+}
+
+/* The months alone close the scale. */
+.ns-timeline-months .ns-timeline-month {
+    border-block-end: 1px solid var(--mud-palette-table-lines);
+}
+
+/* A group's area runs over its items' rows, because a sticky name goes no further than the box
+   that holds it; its ground and its border are painted on the first row alone. */
 .ns-timeline-group {
     grid-column: 1 / -1;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
+    font-size: 1.125em;
     font-weight: 600;
-    background-color: var(--mud-palette-background-gray);
+}
+
+/* It takes no room, so the name stands over its start. */
+.ns-timeline-group::before {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: var(--ns-timeline-header);
+    margin-inline-end: -100%;
+    background-color: var(--ns-timeline-ground);
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
 /* The name covers what passes behind it as a task's does: the column's width at least and its own
-   when longer, over the row's whole height, the row's border included, which it draws again. */
+   when longer, over the row's whole height, the row's border included, which it draws again. It
+   stays under the dates until its group's last row pushes it out. */
 .ns-timeline-group > span {
     position: sticky;
     inset-inline-start: 0;
-    z-index: 3;
+    inset-block-start: var(--ns-timeline-dates);
+    z-index: 4;
     display: flex;
     align-items: center;
-    align-self: stretch;
     box-sizing: border-box;
+    block-size: var(--ns-timeline-header);
     min-inline-size: var(--ns-timeline-label);
-    margin-block-end: -1px;
     padding-inline: 6px;
-    background-color: inherit;
-    border-block-end: inherit;
+    white-space: nowrap;
+    background-color: var(--ns-timeline-ground);
+    border-block-end: 1px solid var(--mud-palette-table-lines);
+}
+
+/* A name that folds is a button over the whole of its place. It is pinned where the scroll's
+   padding starts, so without its margins reaching it would move the days and the rows. */
+.ns-timeline-group > span:has(> button) {
+    padding: 0;
+}
+
+.ns-timeline-group > span > button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: start;
+    align-self: stretch;
+    padding-block: 0;
+    padding-inline: 2px 6px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    scroll-margin-block-start: calc(-1 * var(--ns-timeline-header));
+    scroll-margin-inline-start: calc(-1 * var(--ns-timeline-label));
+}
+
+/* Inside: the dates above it and the box's edge would cut the ring. */
+.ns-timeline .ns-timeline-group > span > button:focus-visible {
+    outline-offset: -2px;
+}
+
+.ns-timeline-group .ns-timeline-arrow {
+    flex: none;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    transition: transform 150ms ease-in-out;
+}
+
+[aria-expanded="false"] > .ns-timeline-arrow {
+    transform: rotate(-90deg);
+}
+
+[aria-expanded="false"] > .ns-timeline-arrow:dir(rtl) {
+    transform: rotate(90deg);
 }
 
 .ns-timeline-label {
@@ -4090,16 +4387,26 @@ div.mud-input-slot.mud-input-root::placeholder {
     text-overflow: ellipsis;
 }
 
+.ns-timeline-nested {
+    padding-inline-start: var(--ns-timeline-indent);
+}
+
 .ns-timeline-track {
     grid-column: 2 / -1;
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
-/* A bar fills its days inside a margin of its row; a native button keeps the same box. */
+/* A bar fills its days inside a margin of its row, never narrower than a mark: the margin gives
+   way first, then the bar runs past its days on both sides alike. A native button keeps the same
+   box. */
 .ns-timeline-bar {
+    --ns-timeline-before: clamp(0px, (100% - var(--ns-timeline-mark)) / 2, 2px);
+    --ns-timeline-after: clamp(0px, (100% - var(--ns-timeline-mark)) / 2, 2px);
     align-self: center;
+    justify-self: center;
     block-size: 60%;
-    margin-inline: 2px;
+    inline-size: max(100% - var(--ns-timeline-before) - var(--ns-timeline-after), var(--ns-timeline-mark));
+    margin-inline: var(--ns-timeline-before) var(--ns-timeline-after);
     padding: 0;
     border: 0;
     border-radius: var(--mud-default-borderradius);
@@ -4109,13 +4416,13 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 .ns-timeline-cut-start {
-    margin-inline-start: 0;
+    --ns-timeline-before: 0px;
     border-start-start-radius: 0;
     border-end-start-radius: 0;
 }
 
 .ns-timeline-cut-end {
-    margin-inline-end: 0;
+    --ns-timeline-after: 0px;
     border-start-end-radius: 0;
     border-end-end-radius: 0;
 }
@@ -4124,8 +4431,8 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-timeline-mark {
     align-self: center;
     justify-self: center;
-    inline-size: 0.875rem;
-    block-size: 0.875rem;
+    inline-size: var(--ns-timeline-mark);
+    block-size: var(--ns-timeline-mark);
     padding: 0;
     border: 0;
     transform: rotate(45deg);
@@ -4133,8 +4440,31 @@ div.mud-input-slot.mud-input-root::placeholder {
     z-index: 2;
 }
 
-.ns-timeline-movable {
+/* What a mouse drags: a movable bar along its row, anything else here the timeline itself
+   (ns.js), which wears the closed hand while it moves. */
+.ns-timeline-track,
+.ns-timeline-group,
+.ns-timeline-bar,
+.ns-timeline-mark {
     cursor: grab;
+}
+
+.ns-timeline-group > span {
+    cursor: auto;
+}
+
+.ns-timeline[data-ns-panning],
+.ns-timeline[data-ns-panning] * {
+    cursor: grabbing;
+}
+
+/* A shaded day's wash, from under the scale to the last row: under everything drawn on the day, and
+   blind to the pointer, so a drop lands on the row beneath. */
+.ns-timeline-tint {
+    grid-row: calc(var(--ns-timeline-scales) + 1) / -1;
+    background-color: color-mix(in srgb, var(--ns-timeline-tint, transparent) 10%, transparent);
+    pointer-events: none;
+    z-index: 0;
 }
 
 /* Under the bars, and blind to the pointer, so a drop lands on the row beneath. */
@@ -4159,7 +4489,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 /* The today line down the middle of its day, from under the scale to the last row. */
 .ns-timeline-now {
-    grid-row: 3 / -1;
+    grid-row: calc(var(--ns-timeline-scales) + 1) / -1;
     justify-self: center;
     inline-size: 0;
     border-inline-start: 2px solid var(--mud-palette-error);
@@ -4310,7 +4640,8 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* A day's full name and count, for a screen reader alone. */
-.ns-month-spoken {
+.ns-month-spoken,
+.ns-timeline-spoken {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -4382,6 +4713,10 @@ div.mud-input-slot.mud-input-root::placeholder {
     .ns-time-collapse-sm .ns-time-grid-note {
         display: block;
     }
+
+    .ns-time-collapse-sm .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
+    }
 }
 
 @container (max-width: 959.98px) {
@@ -4391,6 +4726,10 @@ div.mud-input-slot.mud-input-root::placeholder {
 
     .ns-time-collapse-md .ns-time-grid-note {
         display: block;
+    }
+
+    .ns-time-collapse-md .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
     }
 }
 
@@ -4402,6 +4741,10 @@ div.mud-input-slot.mud-input-root::placeholder {
     .ns-time-collapse-lg .ns-time-grid-note {
         display: block;
     }
+
+    .ns-time-collapse-lg .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
+    }
 }
 
 @container (max-width: 1919.98px) {
@@ -4411,6 +4754,10 @@ div.mud-input-slot.mud-input-root::placeholder {
 
     .ns-time-collapse-xl .ns-time-grid-note {
         display: block;
+    }
+
+    .ns-time-collapse-xl .ns-time-grid-scroll {
+        --ns-time-untimed-rows: var(--ns-time-untimed-standing, 0);
     }
 }
 
@@ -5611,24 +5958,24 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* NsPanel's scroll shadow.
-   A SHADOW signals more below, not a chevron. The scrolling-shadows technique (Lea Verou): two
-   SOLID "cover" bands pinned to the CONTENT (background-attachment: local, so they travel with
-   the scroll) sit on top of two low-alpha "shadow" gradients pinned to the VIEWPORT
-   (attachment: scroll, so they never move) at the same edges. At rest the cover exactly
-   overlaps its shadow and hides it; the moment a scroll reveals content past that edge, the
-   cover slides out from under it on its way past, and the shadow shows through where it used to
-   sit — no JS, no class toggled, nothing to fall out of sync with the DOM.
+   A SHADOW signals more below, not a chevron: one at each edge of the panel, under its content,
+   on screen only while content hides past that edge — no JS, no class toggled, nothing to fall
+   out of sync with the DOM. The rule paints it twice, for browsers with scroll timelines and for
+   those without.
 
-   THE COVER IS SOLID ACROSS THE WHOLE BAND, and that is the whole of it. Lea Verou's
-   original covers fade out (solid to 30%, transparent by 100%) while the shadow under them
-   fades over the full band — so from the point the cover starts thinning down to where the
-   shadow finally reaches zero, part of the shadow is showing THROUGH the cover that is
-   supposed to be hiding it. It peaks near mid-band at roughly 2.5% of text-primary and
-   never goes away, at any scroll position, with or without anything to scroll: a
-   leftover transparent bar on a long form and a band drawn over a short dialog, which has
-   nothing to scroll at all. The cover paints the exact solid the
-   surface already paints, so its own ramp was never visible for its own sake — its only
-   job is masking, and a mask has to be opaque everywhere the thing it masks is not.
+   WITH THEM (the @supports block) it is a blurred shadow parked outside its edge that slides in
+   over the first few pixels scrolled away from it, so an entry half under the search box already
+   casts the whole of it, and what shows on the way in is only ever its faint end. A panel with
+   nothing to scroll has no timeline, and its shadows stay parked. Blurred and not a gradient: the
+   browser dithers a gradient, and two rows of a light one then differ by a step more than the
+   ramp's own.
+
+   WITHOUT THEM, the scrolling-shadows technique (Lea Verou): two "cover" bands of the ground,
+   pinned to the CONTENT (background-attachment: local, so they travel with the scroll), sit on
+   top of two gradients pinned to the VIEWPORT (attachment: scroll). At rest the cover hides its
+   shadow; a scroll slides it off. The cover is SOLID for the shadow's whole height: one that
+   thins sooner lets part of the shadow through at rest, a stripe on a panel with nothing to
+   scroll. It thins only past that height, so the shadow it uncovers never starts at a line.
 
    The cover has to be the SAME solid the surface actually paints, or the seam between
    cover and content would show — and that solid differs by host: the main surface sits on
@@ -5654,10 +6001,11 @@ div.mud-input-slot.mud-input-root::placeholder {
    same idiom .ns-drawer/.ns-nav-drawer already cast their own edge with (rgba(0, 0, 0, ...)
    below) rather than text-primary's -rgb companion: text-primary flips near-white in dark
    mode, which painted the "shadow" as a glow instead of an edge. Its alpha is per scheme:
-   a black alpha darkens in proportion to the ground under it, so light's faint .09 moves a
-   dark drawer by a step nobody sees. This file has no lasting light/dark selector to branch
-   on (the block comment at .ns-drawer.mud-drawer below), so NsTheme emits the value as
-   --ns-scroll-shadow for the scheme that is lit, and the rule falls back to light's. The nav
+   a black alpha darkens in proportion to the ground under it, which keeps the ground's hue, and
+   light's faint one moves a dark drawer by a step nobody sees. This file has no lasting
+   light/dark selector to branch on (the block comment at .ns-drawer.mud-drawer below), so NsTheme
+   emits the value as --ns-scroll-shadow for the scheme that is lit, the shadow at its darkest,
+   against the edge, and the rule falls back to light's. The nav
    rail restates it from --ns-scroll-shadow-on-chrome: its ground is the chrome, a free pick a
    dark scheme can wear light (.ns-nav-drawer.mud-drawer below). */
 :root {
@@ -5714,19 +6062,30 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: none;
 }
 
-/* The scroll edge says "there is more" and no louder: a faint band of --ns-scroll-shadow, read
-   as depth rather than as a line. The covers ride the content (local) and hide the shadows
-   (scroll) at rest, so the four bands are one size — a cover shorter than its shadow leaves a
-   stripe on a panel that is not scrolled. */
+/* The ramp drops fast against the edge and ends in a long tail: a straight one ends in a line the
+   eye finds. Both edges read the one ramp. */
 .ns-scroll-shadow {
-    background:
-        linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) local,
-        linear-gradient(var(--ns-panel-surface), var(--ns-panel-surface)) 0 100% local,
-        linear-gradient(var(--ns-scroll-shadow, rgba(0, 0, 0, .09)), transparent) scroll,
-        linear-gradient(transparent, var(--ns-scroll-shadow, rgba(0, 0, 0, .09))) 0 100% scroll;
-    background-repeat: no-repeat;
+    --ns-scroll-shadow-height: 40px;
+    --ns-scroll-shadow-edge: var(--ns-scroll-shadow, rgba(0, 0, 0, .042));
+    --ns-scroll-shadow-ramp:
+        var(--ns-scroll-shadow-edge),
+        color-mix(in srgb, var(--ns-scroll-shadow-edge) 44%, transparent) 25%,
+        color-mix(in srgb, var(--ns-scroll-shadow-edge) 18%, transparent) 50%,
+        color-mix(in srgb, var(--ns-scroll-shadow-edge) 6%, transparent) 75%,
+        transparent;
+    --ns-scroll-cover: calc(var(--ns-scroll-shadow-height) + 16px);
+
     background-color: var(--ns-panel-surface);
-    background-size: 100% 12px, 100% 12px, 100% 12px, 100% 12px;
+    background-image:
+        linear-gradient(var(--ns-panel-surface) var(--ns-scroll-shadow-height), transparent),
+        linear-gradient(to top, var(--ns-panel-surface) var(--ns-scroll-shadow-height), transparent),
+        linear-gradient(var(--ns-scroll-shadow-ramp)),
+        linear-gradient(to top, var(--ns-scroll-shadow-ramp));
+    background-repeat: no-repeat;
+    background-position: 0 0, 0 100%, 0 0, 0 100%;
+    background-size:
+        100% var(--ns-scroll-cover), 100% var(--ns-scroll-cover),
+        100% var(--ns-scroll-shadow-height), 100% var(--ns-scroll-shadow-height);
     background-attachment: local, local, scroll, scroll;
 
     /* A stacked table row wide enough to overflow scrolled with TWO bars, not one. NsPanel's
@@ -5737,6 +6096,47 @@ div.mud-input-slot.mud-input-root::placeholder {
        to scroll vertically (the shadow above says exactly that), so the other axis is pinned
        shut here rather than left for the spec to fill in — one place, every host shares it. */
     overflow-x: hidden;
+}
+
+/* How far each shadow is in: 0 parked, 1 against its edge. */
+@property --ns-scroll-above {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@property --ns-scroll-below {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@keyframes ns-scroll-above {
+    from { --ns-scroll-above: 0; }
+    to { --ns-scroll-above: 1; }
+}
+
+@keyframes ns-scroll-below {
+    from { --ns-scroll-below: 1; }
+    to { --ns-scroll-below: 0; }
+}
+
+/* Only the tail of the blur reaches the panel: the shadow's own edge stands 16px outside it, where
+   the fall is steepest, and the alpha is scaled by what the blur has spent by then, so the row
+   against the panel's edge is --ns-scroll-shadow. The three numbers move together. The spread
+   keeps the two other sides out of sight, and parked is far enough out for the blur to end first. */
+@supports (animation-timeline: scroll()) and (color: rgb(from red r g b / alpha)) {
+    .ns-scroll-shadow {
+        --ns-scroll-shadow-cast: rgb(from var(--ns-scroll-shadow-edge) r g b / calc(alpha * 4.28));
+
+        background-image: none;
+        box-shadow:
+            inset 0 calc(36px + 48px * var(--ns-scroll-above)) 44px -100px var(--ns-scroll-shadow-cast),
+            inset 0 calc(-36px - 48px * var(--ns-scroll-below)) 44px -100px var(--ns-scroll-shadow-cast);
+        animation: ns-scroll-above linear both, ns-scroll-below linear both;
+        animation-timeline: scroll(self);
+        animation-range: 0 8px, calc(100% - 8px) 100%;
+    }
 }
 
 /* The house's one scrollbar, on every scroller: the platform's bar is unreadable-bright on a

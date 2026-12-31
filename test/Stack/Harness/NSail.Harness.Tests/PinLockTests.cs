@@ -14,8 +14,8 @@ using NSail.Harness.Watching;
 
 namespace NSail.Harness.Tests;
 
-// A pin's first gate runs every browser suite for hours: two machines that both read its head as
-// ungated must not both run it. It holds a fleet-wide lock of its own, as a cut holds its product's.
+// A pin's gate is one machine's at a time: its whole run takes hours, and its meeting with main pushes to
+// the pin's branch. It holds a fleet-wide lock of its own, as a cut holds its product's.
 public sealed class PinLockTests : IDisposable
 {
     const int Pr = 6552;
@@ -37,11 +37,12 @@ public sealed class PinLockTests : IDisposable
     }
 
     [Fact]
-    public void AnUngatedPinsGateIsLockedByItsPrAndAJudgedOnesIsNot()
+    public void APinsGateIsLockedByItsPrAndAStorysIsNot()
     {
         Assert.Equal($"pin-{Pr}", HarnessLoop.CutOf(Ungated()));
-        Assert.Null(HarnessLoop.CutOf(Ungated() with { Suites = false, Why = "pin to 0.1.2411, green: lands" }));
+        Assert.Equal($"pin-{Pr}", HarnessLoop.CutOf(Ungated() with { Suites = false, Why = "pin to 0.1.2411, does not merge with main" }));
         Assert.Null(HarnessLoop.CutOf(new WorkItem(WorkKind.Gate, 12, 34, "gate", "no gate at this head", Suites: true)));
+        Assert.Null(HarnessLoop.CutOf(Ungated() with { PrRepo = "acme/stack" }));
     }
 
     [Fact]

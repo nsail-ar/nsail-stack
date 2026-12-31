@@ -167,6 +167,9 @@ public sealed class HarnessTexts
     public string BumpTestsRedTitle { get; set; } = "fix: the default branch's tests pass at the newest {repo} pin";
     public string BumpTestsRedStory { get; set; } = "The pin's PR waits on this story: its gate, which runs every product's browser suite, is red at a {repo} release. This story is built on the pin's branch, and each comment names a gate's failed tests. Each one is sorted against {repo}'s release notes: a test the release made stale is fixed on that branch, test files only, and the pin is gated again; a rule the release breaks goes to a {repo} story that names the test, and the pin waits for the next {repo} release.";
     public string BumpTestsRed { get; set; } = "{repo} `{ref}`: the gate of PR #{pr} (`{branch}`) is red at `{sha}`, so the pin waits open.\n\n```\n{failed}\n```";
+    public string BumpBuildRed { get; set; } = "{repo} `{ref}`: the gate of PR #{pr} (`{branch}`) is red at `{sha}` with no failed test, and its branch holds merged work, so the pin waits open.\n\n```\n{failed}\n```";
+    public string BumpBuildHeld { get; set; } = "Red at `{sha}` with no failed test: this branch holds merged work, so the pin waits open, and what failed went to #{story}, built on this branch.";
+    public string BumpRedKept { get; set; } = "PR #{pr} stays open with the work merged into its branch, and what failed went to #{story}, built on that branch, as well.";
     public string BumpHeld { get; set; } = "Red at `{sha}`: the pin waits open, and its failed tests went to #{story}, built on this branch.";
     public string PinRedAfter { get; set; } = "the whole run of pin PR #{pr} (to {version}), which ended after the pin landed";
     public string PinRedOnMain { get; set; } = "`main` without pin PR #{pr} (to {version}), whose whole run found it";
@@ -175,6 +178,11 @@ public sealed class HarnessTexts
     public string PinSuperseded { get; set; } = "Superseded by the pin to `{ref}` (#{pr}).";
     public string PinCarries { get; set; } = "It starts at `{branch}` (#{pr}) and carries what was merged there.";
     public string PinKept { get; set; } = "The pin to `{ref}` (#{pr}) does not carry what was merged here: this PR stays open.";
+    public string BumpClash { get; set; } = "{repo} `{ref}`: PR #{pr} (`{branch}`) holds work merged into its branch and does not merge with `{main}` at `{sha}`, so the pin waits open. This story's PR merges `{main}` into `{branch}` and settles the conflict there:\n\n```\n{files}\n```";
+    public string BumpClashStory { get; set; } = "The pin's PR waits on this story, which is built on the pin's branch: each comment names what it waits on. A conflict with `{main}` is settled by merging `{main}` into this story's branch, so that its PR brings it into the pin's.";
+    public string BumpClashHeld { get; set; } = "Does not merge with `{main}` at `{sha}`, and this branch holds merged work: the pin waits open, and the conflict went to #{story}, built on this branch.";
+    public string PinMeets { get; set; } = "`{main}` moved the pin's line: `{main}` is merged into this branch at `{sha}`, with `{file}` as `{main}` has it and the pin at `{version}`. The gate judges the new head.";
+    public string PinMeetsBehind { get; set; } = "`{file}` on `{main}` pins `{at}` already: `{main}` is merged into this branch at `{sha}` with its own pin, and this PR lands what was merged here. The gate judges the new head.";
     public string BumpBehind { get; set; } = "`{file}` on `main` pins `{at}` already, at or past `{version}`: nothing to move.";
     public string BumpConflict { get; set; } = "The pin does not merge with `main`: closed. The next release of {repo} opens it again.";
 
@@ -230,9 +238,8 @@ public sealed class HarnessTexts
 
     // What the release job says on the issue that asked for its cut (ReleaseIssues): `{version}` is the tag
     // in backticks or ReleasePreview; `{beyond}`, `{epics}` and `{carried}` are the blocks under it, each
-    // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one. ReleaseFiled
-    // is the body of the issue filed for a version's milestone that had none, ReleaseFiledTitle its title;
-    // ReleaseStamped what the walk of the published tag says, `{kept}` empty or ReleaseKept, and
+    // empty with nothing to say. ReleaseLeft is a comment of its own, after the published one.
+    // ReleaseStamped is what the walk of the published tag says, `{kept}` empty or ReleaseKept, and
     // ReleasePreviewStamped what it says on a preview. ReleaseDispatched is said before the workflow is
     // pressed, ReleaseOverdue once when the press brought no version out in the worker's PublishMinutes
     // (`{minutes}`), ReleaseNotPressed when the code host refused the press (`{error}`).
@@ -255,8 +262,6 @@ public sealed class HarnessTexts
     public string ReleaseOverdue { get; set; } = "`{workflow}` was pressed at `{sha}` for {version} and no such version is out after {minutes} min: its run failed or never ran, and it is read on the code host.\n\n`hand`: taking it off presses the workflow again. If the version comes out meanwhile, this issue goes on by itself.";
     public string ReleaseNotPressed { get; set; } = "`{workflow}` was not pressed at `{sha}`: {error}.\n\n`hand`: taking it off presses the workflow again.";
     public string ReleaseWalked { get; set; } = "Every story of this release is closed: the version is walked.";
-    public string ReleaseFiledTitle { get; set; } = "Release {milestone}";
-    public string ReleaseFiled { get; set; } = "The release of {product} `{milestone}`: the act of sending that milestone to test. Its scope is the open issues that wear the milestone; Ready arms its cut.";
     public string ReleaseStamped { get; set; } = "The walk of `{tag}` is done: what shipped in it wears this release's milestone.{kept}";
     public string ReleasePreviewStamped { get; set; } = "The walk of `{tag}`, this preview's cut, is done: what shipped in it and wore no milestone wears `{tag}`'s.";
     // What a release that opens a line says once when a fix entered an earlier line (`{line}`) after its cut began.
@@ -302,7 +307,43 @@ public sealed class HarnessTexts
     public string ReleaseAsked { get; set; } = "This release names no story: it is cut where {check}'s suite first goes green from `{sha}` on, and that suite is asked for there.";
     public string ReleaseNothingNew { get; set; } = "Nothing reaches {product} since `{last}`: there is no preview to cut. Closed with nothing published.";
     public string ReleaseChanged { get; set; } = "This release was analyzed as {read} and asks for {asks} now: nothing is cut, and it goes back to Analyze.";
+    public string ReleaseJoined { get; set; } = "{stories} joined this release's scope after its analysis read it: nothing is cut, and it goes back to Analyze.";
     public string ReleaseRefused { get; set; } = "This release is not cut: {why}.\n\n`hand`: no release job takes it until a hand lifts it.";
+    // A release whose product's releases have rings (ProductOptions.Ring): ReleaseBuilt is said for each build it
+    // publishes before its version, `{walked}` empty or, on a preview, PreviewWalked; BuildShipped once the build's
+    // stories are where they are walked. RingAsked, RingUp, RingFailed, RingHeld, RingWaits, RingAnew, RingStays, RingGone and RingTaken are the ring's own, `{reason}`
+    // empty or what Ops said, fenced; TestRing is what `{ring}` reads as where the release is walked on the test tenant.
+    public string ReleaseBuilt { get; set; } = "Built `{tag}` at `{sha}`, for its walk: no version is published yet.{carried}{walked}";
+    // What a release whose builds are walked says once of a fix merged into an earlier line that none of them holds.
+    public string ReleaseWithout { get; set; } = "`{build}` is walked and does not hold the fix #{story} merged into the line {line}, which its builds were cut without.\n\n`hand`: lifted, `{tag}` is published without it. To bring it, give this release's milestone to a story that makes that change: it is built on `{branch}` and goes out in the next build.";
+    // What a release whose milestone was changed after a build says once of that build.
+    public string ReleaseOther { get; set; } = "`{tag}` is a build of what this release asked for before its milestone was changed: no version is published from it, and a ring of its own at it is removed. What the issue asks for now starts with a build of its own.";
+    public string PreviewWalked { get; set; } = "\n\nA preview is walked by whoever asked for it, on its ring, and publishes no version. Closing this issue removes the ring.";
+    public string BuildShipped { get; set; } = "What went in `{tag}` is on the board where it is walked.{kept}";
+    public string BuildKept { get; set; } = " Planned for another version and in this build, so walked with it: {stories}. Each keeps its milestone.";
+    // What a release says when its version is due and its last build carries stories nobody walked.
+    public string BuildHolds { get; set; } = "`{tag}` is not published: `{build}` carries {stories}, open and not walked on this version's build. They are walked with it first.";
+
+    // What a release says of the stories it cannot tell its build carries, a line for each with why.
+    public string BuildUnsure { get; set; } = "No version is published from `{build}` while it cannot be told whether it carries these. It is asked again until it can.\n\n{stories}";
+
+    // What a release says once of the merged PRs its build holds that nothing places on a story, a line for each.
+    public string BuildStrays { get; set; } = "In this build, of no story: `{build}` holds these merged PRs, and no title, branch, description or commit says whose they are. They hold nothing, and nobody walks them unless a person does.\n\n{prs}";
+
+    // What a release says once of a story its build carries and no worker takes from where it stands.
+    public string BuildWaits { get; set; } = "The version waits for #{story}, which `{build}` carries and which stands in {stage}, where no worker takes it. Put it in Released to have it walked, or close it once a person walked it.";
+
+    public string RingAsked { get; set; } = "{ring} is asked for `{tag}`.";
+    public string RingUp { get; set; } = "{ring} runs `{tag}`: {url}";
+    public string RingFailed { get; set; } = "{ring} failed at `{tag}`. It is asked for once more.{reason}";
+    public string RingHeld { get; set; } = "{ring} does not get to `{tag}`: {why}.{reason}\n\n`hand`: taking it off asks for it again.";
+    public string RingWaits { get; set; } = "{ring} does not get to `{tag}` yet: {why}.{reason}\n\nNothing is asked of a hand: it is asked for again by itself, and this is said once until it is up.";
+    public string RingStays { get; set; } = "{ring} is still not removed: Ops tried and it failed.{reason}\n\nIt is asked for again every few hours, and this is said once. Taking the ring down in Ops ends it.";
+    public string RingAnew { get; set; } = "{ring} is removed, to be made anew at `{tag}`.";
+    public string RingGone { get; set; } = "Its ring is removed.";
+    public string RingTaken { get; set; } = "{ring} was taken down in Ops at `{tag}`.\n\n`hand`: taking it off has it made again.";
+    public string ReleaseRing { get; set; } = "Its ring";
+    public string TestRing { get; set; } = "The test environment, where this release is walked,";
     public string ReleaseUnpublished { get; set; } = "This release's cut went green and {what} was not published: {step}.\n\n`hand`: it is not cut again until a hand lifts it.";
 
     // A story the harness filed for a red suite or a red main: the release's work, which no hand rules.

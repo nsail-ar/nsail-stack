@@ -48,6 +48,9 @@ public sealed record PlannerOptions(bool Gate = false)
     // with (ReleaseIssues.PrefixesOf): a milestone titled so names that product's version.
     public IReadOnlyDictionary<string, string> ReleasePrefixes { get; init; } = new Dictionary<string, string>();
 
+    // How each product's releases are walked before their version (ProductOptions.Ring), by its name.
+    public IReadOnlyDictionary<string, RingOptions> Rings { get; init; } = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase);
+
     // What is said on a published release issue when it closes, its version walked (HarnessTexts.ReleaseWalked).
     public string ReleaseWalked { get; init; } = new HarnessTexts().ReleaseWalked;
 
@@ -66,6 +69,9 @@ public sealed record PlannerOptions(bool Gate = false)
     {
         return HarnessTexts.Fill(SuiteRedTitle, ("product", product));
     }
+
+    // The zone today's date is read in where a milestone's days are counted (MilestonePace.ZoneOf).
+    public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Utc;
 
     // A lock with no job behind it for this long is a dispatch that never started.
     public TimeSpan StaleLock { get; init; } = TimeSpan.FromMinutes(10);

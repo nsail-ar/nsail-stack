@@ -12,7 +12,7 @@ export interface NsRadioGroupProps<TValue extends string> {
   onChange: (value: TValue) => void;
 }
 
-/** A segmented choice over a few enum values, all of them in sight: the faces and their words come
+/** A choice over a few enum values of a form, all of them in sight: the faces and their words come
  * from the descriptor, and one is always the answer. */
 export function NsRadioGroup<TValue extends string>({ field, value, onChange }: NsRadioGroupProps<TValue>) {
   const strings = useStrings();

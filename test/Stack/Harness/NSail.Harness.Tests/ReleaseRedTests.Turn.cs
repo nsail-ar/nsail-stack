@@ -489,4 +489,30 @@ public partial class ReleaseRedTests
 
         Assert.False(outcome.Failed, outcome.Summary);
     }
+
+    // A green suite does not give the turn back: a builder that waits gets it when the cut is out, not before.
+    [FactOn("linux")]
+    public async Task ACutsTurnIsItsOwnBetweenItsGreenSuiteAndItsPublication()
+    {
+        using var rig = new RedRig();
+        await rig.Start();
+        await rig.Write("shop/later.txt", "later");
+        await rig.Commit("feat(shop): later (#41)");
+        Task<BuildLease>? waiting = null;
+        var granted = new List<bool>();
+        rig.Repo.Marking = context =>
+        {
+            if (context != Markers.SuiteContext("shop")) return;
+            waiting = rig.Leases.Acquire("dev-7", 0, CancellationToken.None);
+            granted.Add(waiting.IsCompleted);
+        };
+
+        var outcome = await rig.Run(rig.DaysCut());
+
+        Assert.Single(rig.Suites);
+        Assert.Single(rig.Repo.Dispatched);
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal([false], granted);
+        Assert.Equal("dev-7", (await waiting!.WaitAsync(TimeSpan.FromSeconds(5))).Holder);
+    }
 }

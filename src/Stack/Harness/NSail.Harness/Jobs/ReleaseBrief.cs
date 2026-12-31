@@ -22,14 +22,20 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     // the one the cut recorded (Markers.ReleaseMilestone).
     public int? Worn { get; init; }
 
-    // The issues that wear the release's milestone, open or closed, but itself, another open release issue
-    // and the reds: none for a preview, which wears no milestone.
+    // The issues that wear the release's milestone, open or closed, but itself, another release issue —
+    // an open one, or one closed with nothing published — and the reds: none for a preview, which wears no milestone.
     public IReadOnlyList<FamilyStory> Members { get; init; } = [];
 
     // Each of those and everything that hangs from it, however deep, open or closed, with what it hangs
     // from: the release, for the ones that wear its milestone, and one of them that hangs from another is
-    // there under both (Descend).
+    // there under both (Descend). With them, under the issue it hangs from, what the closed release issues
+    // and the closed reds that wear the milestone left under them (Left): their milestone places it as any
+    // closed issue's does — the reading the pass makes of the board (ReleaseIssues.Scope) —, so the
+    // analysis, the cut and what the cut must hold read one scope.
     public IReadOnlyList<(FamilyStory Story, int Parent)> Below { get; init; } = [];
+
+    // The closed release issues and the closed reds that wear the milestone: no scope themselves.
+    public IReadOnlyList<FamilyStory> Left { get; init; } = [];
 
     public string Prefix => Worker.TagPrefixOf(Product.ToLowerInvariant());
 
@@ -45,11 +51,21 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     // The release issues that published and are still open while their stories are walked.
     public IReadOnlySet<int> Published { get; init; } = new HashSet<int>();
 
+    // How the product's releases are walked before their version (ProductOptions.Ring); null where they publish at their cut.
+    public RingOptions? Ring => Options.RingOf(Product);
+
+    // Where the release issues of such products stand, this one among them (ReleaseRun).
+    public IReadOnlyDictionary<int, ReleaseRun> Runs { get; init; } = new Dictionary<int, ReleaseRun>();
+
+    public ReleaseRun Run => Runs.GetValueOrDefault(Issue.Number, ReleaseRun.None);
+
     public ReleaseIssues Tree => new(Stories, Label, ReleaseIssues.Products(Options), new HashSet<int>(), i => IsRed(i.Title))
     {
-        Above = Below.Where(b => b.Parent != Issue.Number && Stories.All(s => s.Number != b.Story.Number)).ToDictionary(b => b.Story.Number, b => b.Parent),
-        Worn = Below.Where(b => b.Story.Milestone is not null && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Story.Milestone!),
+        Above = Below.Where(b => b.Parent != Issue.Number && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Parent),
+        Worn = Below.Select(b => b.Story).Concat(Left).Where(b => b.Milestone is not null && Stories.All(s => s.Number != b.Number)).DistinctBy(b => b.Number).ToDictionary(b => b.Number, b => b.Milestone!),
         Published = Published,
+        Rings = ReleaseIssues.RingsOf(Options),
+        Runs = Runs,
         Prefixes = ReleaseIssues.PrefixesOf(Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
     };
 
@@ -71,14 +87,19 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         if ((cuts.FirstOrDefault(w => w.Enabled) ?? cuts.FirstOrDefault()) is not { } worker) return null;
         var children = await ctx.Board.SubIssues(n, ct);
         var worn = recorded ?? issue.Milestone?.Number;
-        IReadOnlyList<FamilyStory> members = worn is null ? []
-            : [.. (await ctx.Board.Wearing(worn.Value, null, ct)).Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !stories.Any(s => s.Number == m.Number && s.Has(label)))];
+        var asking = worn is null ? [] : (await ctx.Board.Wearing(worn.Value, label, ct)).Select(r => r.Number).ToHashSet();
+        var wearers = worn is null ? [] : await ctx.Board.Wearing(worn.Value, null, ct);
+        IReadOnlyList<FamilyStory> members = [.. wearers.Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !asking.Contains(m.Number))];
+        IReadOnlyList<FamilyStory> left = [.. wearers.Where(m => m.Number != n && !m.Open && (ReleaseJob.IsSuiteRed(ctx.Options, m.Title) || asking.Contains(m.Number)))];
+        var under = left.Count == 0 ? [] : await Descend(ctx.Board, n, left, stories, ct);
         return new ReleaseBrief(issue, product, worker, stories, children, await ctx.Board.BlockedBy(n, ct), label, ctx.Options)
         {
             Worn = worn,
             Members = members,
-            Below = await Descend(ctx.Board, n, members, stories, ct),
+            Below = [.. await Descend(ctx.Board, n, members, stories, ct), .. under.Where(b => b.Parent != n)],
+            Left = left,
             Published = await PublishedOf(ctx, stories.Where(i => i.Number != n && i.Has(label)), ct),
+            Runs = await ReleaseRun.All(ctx.Board, ctx.Options, ctx.Markers, ctx.Repo.Login, stories, ct),
         };
     }
 
@@ -128,7 +149,7 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
     }
 
     // Every story the release names: what wears its milestone, open or closed, with what hangs from each,
-    // however deep, and what blocks it.
+    // however deep, what a closed release issue or red of the milestone left under it, and what blocks it.
     public IReadOnlySet<int> Scope()
     {
         var scope = Below.Select(b => b.Story.Number).Concat(Blockers).ToHashSet();

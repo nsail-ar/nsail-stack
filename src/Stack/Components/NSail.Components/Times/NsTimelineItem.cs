@@ -19,6 +19,7 @@ public sealed record NsTimelineItem(string Id, string Label, DateOnly Start, Dat
     /// <summary>What hovering the bar says, domain text supplied by the caller.</summary>
     public string? Tooltip { get; init; }
 
-    /// <summary>A person may drag the bar to another day, which the timeline reports and never applies.</summary>
+    /// <summary>A person may drag the bar to another day, which the timeline reports and never applies.
+    /// In <see cref="NsTimelineScale.Months"/> no bar moves, whatever this says.</summary>
     public bool Movable { get; init; }
 }

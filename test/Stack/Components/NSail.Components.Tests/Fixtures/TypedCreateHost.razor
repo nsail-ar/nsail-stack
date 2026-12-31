@@ -1,0 +1,33 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+@using NSail.Components
+
+@* The session cascades because the create entry is gated on its page, and the popover provider is
+   here because the dropdown renders into a portal. *@
+<MudPopoverProvider />
+
+<CascadingAuthenticationState>
+    <TypedCreateLookup Create Asks="Asks" Label="Taller" @bind-Value="_value" />
+</CascadingAuthenticationState>
+
+@code {
+
+    Guid? _value;
+
+    [Parameter]
+    public bool Asks { get; set; } = true;
+
+    [Parameter]
+    public Guid? Held { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _value = Held;
+    }
+
+}

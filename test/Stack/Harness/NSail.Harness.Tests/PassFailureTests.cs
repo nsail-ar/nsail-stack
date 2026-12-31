@@ -74,12 +74,13 @@ public class PassFailureTests
             new("j1", new WorkItem(WorkKind.Dev, 4441, null, "rest", "rest"), 1, started, "j1.log"),
             new("j2", new WorkItem(WorkKind.Release, null, null, "rest", "rest", ProductName: "Acme"), 2, started, "j2.log"),
             new("j3", new WorkItem(WorkKind.Gate, null, 12, "rest", "rest"), 3, started, "j3.log"),
+            new("j4", new WorkItem(WorkKind.Main, null, null, "rest", "rest"), 4, started, "j4.log"),
         ];
 
         await HarnessLoop.RenewLocks(locks, running, "box", "aaaa", now, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
 
         Assert.Equal(
-            [("4441", new LockHolder("box", "j1", "Dev", now, "aaaa")), ("release-acme", new LockHolder("box", "j2", "Release", now, "aaaa"))],
+            [("4441", new LockHolder("box", "j1", "Dev", now, "aaaa")), ("release-acme", new LockHolder("box", "j2", "Release", now, "aaaa")), ("pin-12", new LockHolder("box", "j3", "Gate", now, "aaaa"))],
             locks.Renewed);
         Assert.All(locks.Renewed, r => Assert.Null(HarnessLoop.SweepReason(r.Holder with { Machine = "other" }, "box", "aaaa", false, now.Add(Markers.ClaimLapse))));
     }

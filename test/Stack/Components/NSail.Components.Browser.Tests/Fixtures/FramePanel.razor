@@ -1,0 +1,25 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using NSail.Components
+
+<NsPanel><Content>@Text(Lines)</Content></NsPanel>
+
+@code {
+
+    [Parameter]
+    public int Lines { get; set; }
+
+    // Indented, so the panel's ground shows bare down its start edge.
+    internal static RenderFragment Text(int lines)
+    {
+        return @<div style="padding-left: 48px">
+            @for (var i = 0; i < lines; i++)
+            {
+                <p style="height: 24px; flex: none">Line @i</p>
+            }
+        </div>;
+    }
+}

@@ -1,0 +1,100 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using MudBlazor
+@using NSail.Components
+
+@* A header with the guide's "?" in the place Host names: a screen of its own, a drawer, a
+   dialog, or an overlay's title bar no shell draws. *@
+<NsTheme Brand="@_brand" />
+<MudDialogProvider />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Drawer>
+        <NsNavMenu />
+    </Drawer>
+    <Content>
+        <CascadingValue Value="Routes">
+            @if (Host is "main" or "main-after")
+            {
+                <NsSurfaceContext>
+                    <NsContainer>@Panel</NsContainer>
+                </NsSurfaceContext>
+            }
+            else if (Host == "dialog")
+            {
+                <NsSurfaceContext Name="@Surfaces.Modal">
+                    <NsDialog>@Panel</NsDialog>
+                </NsSurfaceContext>
+            }
+            else if (Host == "bar")
+            {
+                <NsSurfaceContext Name="@Surfaces.Aside">
+                    <NsContainer>@Panel</NsContainer>
+                </NsSurfaceContext>
+            }
+        </CascadingValue>
+    </Content>
+    <Aside>
+        @if (Host == "drawer")
+        {
+            <CascadingValue Value="Routes">
+                <NsSurfaceContext Name="@Surfaces.Aside">
+                    <NsDrawer Mode="NsDrawerMode.Docked">@Panel</NsDrawer>
+                </NsSurfaceContext>
+            </CascadingValue>
+        }
+    </Aside>
+</NsMainLayout>
+
+@code {
+
+    readonly Brand _brand = new();
+
+    [Inject]
+    RouteTable Routes { get; set; } = null!;
+
+    /// <summary>main, main-after (another utility follows the "?"), drawer, dialog or bar.</summary>
+    [Parameter]
+    public string Host { get; set; } = "";
+
+    /// <summary>The "?" shows its word.</summary>
+    [Parameter]
+    public bool Worded { get; set; }
+
+    /// <summary>The header has no "?".</summary>
+    [Parameter]
+    public bool Unguided { get; set; }
+
+    /// <summary>A toolbar with one act stands under the title row.</summary>
+    [Parameter]
+    public bool Act { get; set; }
+
+    RenderFragment Panel => @<NsPanel>
+        <Header>
+            @if (Worded || Host == "main-after")
+            {
+                <NsTitleBar Title="Task">
+                    @Print
+                    <NsGuideLink Topic="tasks" Breakpoint="@(Worded ? NsBreakpoint.Always : NsBreakpoint.Never)" />
+                    @if (Host == "main-after")
+                    {
+                        @Print
+                    }
+                </NsTitleBar>
+            }
+            else
+            {
+                <NsPageHeader Title="Task" Caption="Print" Guide="@(Unguided ? null : "tasks")" Actions="@(Act ? New : null)" />
+            }
+        </Header>
+        <Content>Content</Content>
+    </NsPanel>;
+
+    RenderFragment New => @<NsButton As="NsAs.Main" Label="New" />;
+
+    RenderFragment Print => @<NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Icon="@NsIcons.Calendar" Label="Print" />;
+}

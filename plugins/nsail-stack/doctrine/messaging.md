@@ -217,8 +217,15 @@ The boundaries, each deliberate:
   about a commit that stood, and raising would report a failure for a save that did not fail.
   `RegisterOrRun(work, token)` is the same hook for a producer that cannot know whether its
   caller is an operation: it registers inside one and runs at once outside (`PushPublisher`).
-  The one `Register` caller is `PartyHandler.Invite`, whose `DeferredWork.Enqueue` the runner would
+  `PartyHandler.Invite` is the shape for a notice, whose `DeferredWork.Enqueue` the runner would
   otherwise win the race against — see the fire-and-forget section above.
+  **Registered work is gated as the caller's own**, whoever registered it, a reaction included:
+  a send she holds no grant for is refused, and the refusal reaches only the log. A derived send
+  is marked inside the work, `Register(() => DelegatedSend.Run(() => _mediator.SendApart(…)))`,
+  and a delegation opened there runs under the gate's verdict in force where the work was
+  registered ([permissions.md](permissions.md), Evaluation). The verdict crosses to the drain
+  through an `IAfterCommitCarrier`; nothing else on the registering flow does, or the work would
+  join an operation already closed or pass the gate as a reaction.
 - **A batch of independent operations sends each item with `Mediator.SendApart`.** The send
   starts with no unit on its flow, so it opens a scope, a `DbContext` and a transaction of its
   own, commits when it returns, and drains its own `AfterCommit` there. A refused item undoes

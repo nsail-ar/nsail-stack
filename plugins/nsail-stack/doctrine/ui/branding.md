@@ -261,7 +261,9 @@ key off. `NsTheme` is still the one place both schemes are in hand to choose bet
 each token's value for the lit scheme: the elevation ring is a white top edge in dark and a black
 one in light (a white ring is invisible on a light card, nsail#2744); the scroll shadow is black
 in both, faint in light and stronger in dark, because a black alpha darkens in proportion to its
-ground and light's faint band moves a dark surface by a step nobody sees; and the alert reads a
+ground, which keeps the ground's hue, and light's faint one moves a dark surface by a step nobody
+sees (the token is the shadow at its darkest, against the edge; `ns-scroll-shadow` in `ns-mud.css`
+fades it out from there); and the alert reads a
 light-only tint — dark's own pair restates the vendor's flat fill, so nothing moves there.
 
 The nav rail's scroll edge falls on the chrome, a free pick a dark scheme can wear light, so the

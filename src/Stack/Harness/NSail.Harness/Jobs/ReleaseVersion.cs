@@ -23,11 +23,33 @@ public static partial class ReleaseVersion
         return $"{prefix}v{version}";
     }
 
-    // Whether the tag names a pre-release, `vX.Y.Z-suffix`: a build published beside the versions, which is no
-    // release of its product — not its last one, not a line's newest, and nothing is walked for it.
+    // Whether the tag names a pre-release, `vX.Y.Z-suffix` (an image's, with no `v`): a build published beside the
+    // versions, which is no release of its product — not its last one, not a line's newest, and nothing is walked for it.
     public static bool PreRelease(string tag)
     {
         return Suffixed().IsMatch(tag);
+    }
+
+    // The version a pre-release's tag is a build of (`X.Y.Z`); null where it reads as none.
+    public static string? BuildOf(string prefix, string tag)
+    {
+        var start = $"{prefix}v";
+        return tag.StartsWith(start, StringComparison.Ordinal) && tag.IndexOf('-', start.Length) is var dash and > 0 ? Read(tag[start.Length..dash]) : null;
+    }
+
+    // How the tag of a preview's build ends, by the release issue that asked for it.
+    public static string Preview(int release)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"-preview.{release}");
+    }
+
+    // The next build of a version, `X.Y.Z-rc.N`: N one past the highest of its tags.
+    public static string NextBuild(string prefix, string version, IEnumerable<string> tags)
+    {
+        var start = $"{TagOf(prefix, version)}-rc.";
+        var last = tags.Where(t => t.StartsWith(start, StringComparison.Ordinal))
+            .Select(t => int.TryParse(t[start.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0).DefaultIfEmpty(0).Max();
+        return string.Create(CultureInfo.InvariantCulture, $"{version}-rc.{last + 1}");
     }
 
     // The newest tag `{prefix}vX.Y.Z` by its numbers (v0.10.0 is newer than v0.9.0); null with none.
@@ -148,6 +170,6 @@ public static partial class ReleaseVersion
 
     [GeneratedRegex(@"^([0-9]+)\.([0-9]+)\.([0-9]+)$")] private static partial Regex Numbers();
     [GeneratedRegex(@"^[0-9]+\.[0-9]+$")] private static partial Regex Short();
-    [GeneratedRegex(@"(^|/)v[0-9]+\.[0-9]+\.[0-9]+-")] private static partial Regex Suffixed();
+    [GeneratedRegex(@"(^|/)v?[0-9]+\.[0-9]+\.[0-9]+-")] private static partial Regex Suffixed();
     [GeneratedRegex(@"^feat(\(|!|:)")] private static partial Regex Feature();
 }

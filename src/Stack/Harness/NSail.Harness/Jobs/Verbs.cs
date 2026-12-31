@@ -71,8 +71,9 @@ public interface IHarnessVerbs
     // The story's job sent again, started on a pass after the analysis lets go of the story.
     Task<string?> Rerun(WorkItem item, CancellationToken ct = default);
 
-    // A named lock of this machine released, when no job of it runs.
-    Task<string?> Unlock(string name, CancellationToken ct = default);
+    // A named lock of this machine released, when no job of it runs. Refused: why it was not. Left: what the lock was the
+    // record of and may be there still.
+    Task<(string? Refused, string? Left)> Unlock(string name, CancellationToken ct = default);
 
     // The product's cut started on the next pass.
     Task<string?> Cut(string product, CancellationToken ct = default);

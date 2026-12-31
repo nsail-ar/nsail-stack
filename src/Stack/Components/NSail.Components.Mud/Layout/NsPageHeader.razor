@@ -134,7 +134,7 @@
     /// <summary>Window-level actions (refresh, export) shown before the close icon in the
     /// title row. Data actions go in Actions, filters in Filter — except on a screen whose
     /// footer is a composer, which has no footer row to carry an act and so brings every act
-    /// of its header here (intentional-ui.md).</summary>
+    /// of its header here, and except the menu of the acts that end a record (intentional-ui.md).</summary>
     [Parameter]
     public RenderFragment? Caption { get; set; }
 
@@ -146,8 +146,9 @@
     public RenderFragment? Subtitle { get; set; }
 
     /// <summary>Where in the guide this screen is explained — "{chapter}" or
-    /// "{chapter}#{section}". The header places the door itself, last in the title row, so
-    /// every screen's way into the guide sits in one place and no page positions it.</summary>
+    /// "{chapter}#{section}". The header places the door itself, past the title row's
+    /// other utilities and before an overlay's X, so every screen's way into the guide sits in
+    /// one place and no page positions it.</summary>
     [Parameter]
     public string? Guide { get; set; }
 

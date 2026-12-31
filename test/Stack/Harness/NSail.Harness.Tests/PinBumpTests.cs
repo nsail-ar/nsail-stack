@@ -33,8 +33,12 @@ public partial class PinBumpTests
     sealed class BumpRepo(string mainPin, bool conflicting = false, string body = "Story: nsail#4787.", string name = "acme/app", string remote = "unused") : DevJobRunTests.FileRepository(remote)
     {
         // The PR's head, and the PR as the list of open ones holds it.
-        public string Head { get; init; } = Sha;
-        public OpenPr? Listed { get; init; }
+        public string Head { get; set; } = Sha;
+        public OpenPr? Listed { get; set; }
+
+        // Whether the code host says it merges with main, and how many commits it holds that main does not.
+        public bool Conflicts { get; set; } = conflicting;
+        public int Commits { get; set; }
 
         public override Task<IReadOnlyList<OpenPr>> OpenPrs(CancellationToken ct = default)
         {
@@ -72,7 +76,7 @@ public partial class PinBumpTests
                 FailedReads++;
                 throw new ProviderException("the provider is down");
             }
-            return Task.FromResult(new PullRequest(number, $"stack: v{Version}", IsOpen, $"stack/v{Version}", Head, conflicting, body) { Merged = IsMerged });
+            return Task.FromResult(new PullRequest(number, $"stack: v{Version}", IsOpen, $"stack/v{Version}", Head, Conflicts, body) { Merged = IsMerged, Commits = Commits });
         }
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
@@ -316,7 +320,7 @@ public partial class PinBumpTests
         var plan = SampleWorkers.Plan(f.Build(), new PlannerOptions(Gate: true));
 
         Assert.DoesNotContain(plan.Items, i => i.Pr == 12);
-        Assert.Contains(plan.Notes, n => n.Contains("pin PR #12 (to 0.1.12) waits open on its red tests: #90"));
+        Assert.Contains(plan.Notes, n => n.Contains("pin PR #12 (to 0.1.12) waits open on its red: #90"));
         var held = Assert.Single(plan.HeldPins);
         Assert.Equal((12, "0.1.12", since), (held.Pr, held.Version, held.Since));
         Assert.Equal([90], held.Stories);
@@ -342,17 +346,6 @@ public partial class PinBumpTests
 
         Assert.Contains("0.1.1656", Assert.Single(repo.Closed).Why);
         Assert.Empty(repo.Merges);
-        Assert.True(outcome.Idle);
-    }
-
-    [Fact]
-    public async Task APinThatNoLongerMergesIsClosed()
-    {
-        var repo = new BumpRepo("0.1.1650", conflicting: true);
-
-        var outcome = await Run(Gate(repo, new MemoryBoard()));
-
-        Assert.Single(repo.Closed);
         Assert.True(outcome.Idle);
     }
 

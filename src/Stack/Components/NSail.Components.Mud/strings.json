@@ -209,6 +209,7 @@
   "Common.ExportTooLarge": "The export has more than {max} rows. Filter the list and export again.",
   "Common.TimeGridHiddenDay": "Showing {day}. 1 more day is hidden this week",
   "Common.TimeGridHiddenDay.Plural": "Showing {day}. {count} more days are hidden this week",
+  "Common.TimeGridFewer": "Show less",
   "Common.MonthGridDay": "{day}, 1 entry",
   "Common.MonthGridDay.Plural": "{day}, {count} entries",
   "Common.MonthGridMore": "+1 more",

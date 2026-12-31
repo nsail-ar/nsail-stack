@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
+using NSail.Messaging.Runtime;
 
 namespace NSail.Components.Browser.Tests.Fixtures;
 
@@ -38,7 +39,12 @@ public sealed class BrowserHost : IAsyncLifetime
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddAuthorizationCore();
+        builder.Services.AddMessaging();
         builder.Services.AddComponentServices();
+        builder.Services.AddScoped<INavMenuContributor, FrameMenu>();
+        builder.Services.AddRoutesFromAssembly(typeof(BrowserHost).Assembly);
+        builder.Services.AddGuidePage<GuidePage>();
         NSail.Localization.Setup.AddLocalization(builder.Services);
 
         _app = builder.Build();
@@ -65,12 +71,14 @@ public sealed class BrowserHost : IAsyncLifetime
     /// <summary>A page of its own on <paramref name="address"/>, recording every error the
     /// window reports in <c>window.nsErrors</c>: Playwright's own event leaves out the
     /// ResizeObserver's.</summary>
-    public async Task<IPage> Open(string address, int width = 1280, int height = 720)
+    public async Task<IPage> Open(string address, int width = 1280, int height = 720, bool deviceDark = false, bool touch = false)
     {
         var context = await _browser.NewContextAsync(new()
         {
             BaseURL = _app.Urls.Single(),
             ViewportSize = new() { Width = width, Height = height },
+            ColorScheme = deviceDark ? ColorScheme.Dark : ColorScheme.Light,
+            HasTouch = touch,
         });
 
         await context.AddInitScriptAsync("window.nsErrors = []; window.addEventListener('error', e => window.nsErrors.push(e.message));");

@@ -169,12 +169,12 @@ state and none of them survives being drawn inside the control it names:
   `:focus-visible` is what tells a keyboard's focus from the one a press leaves behind, so a
   button still focused after its own click does not re-open its name over what the click opened.
 
-**The text is declared, the opening is derived.** `data-ns-whisper` carries the bubble's whole
-text — the name, and the key where there is one (`NsButton`, `NsLink`, `NsSubmit`, `NsClose`,
-`NsChip`, `NsTooltip`); the four faces the VENDOR draws and nothing of ours can put an attribute
-on — a menu's icon face, a lookup's end adornment, a text field's camera, a table pager's arrows —
-are read off `aria-label` by their own four selectors. A disabled arrow takes no hit and no Tab,
-so it opens nothing. A boxed face with a label span is a trigger with no word declared, found by
+**The text is declared, the opening is derived.** `data-ns-whisper` carries the bubble's whole text
+— the name, and the key where there is one (`NsButton`, `NsLink`, `NsSubmit`, `NsClose`, `NsChip`,
+`NsTooltip`, `NsNavMenu`, an `NsSegmentedControl`'s options); the four faces the VENDOR draws and
+nothing of ours can put an attribute on — a menu's icon face, a lookup's end adornment, a text
+field's camera, a table pager's arrows — are read off `aria-label` by their own four selectors. A
+disabled arrow takes no hit and no Tab, so it opens nothing. A boxed face with a label span is a trigger with no word declared, found by
 script and never by `:has()`, which an older engine throws on. Whether the bubble opens is then one question asked of the RENDERED control: `ns.js`
 compares the text against the control's `innerText`, case-folded, and stays shut where the word is
 already on screen. **That is what makes the double cartel unrepresentable**, and it costs no gate:

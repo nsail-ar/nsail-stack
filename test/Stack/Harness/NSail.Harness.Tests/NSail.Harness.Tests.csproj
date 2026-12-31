@@ -30,6 +30,11 @@
     <None Include="harness-settings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- When nsail-stack's publish.yml opens the story that moves the Site's React packages. -->
+  <ItemGroup>
+    <None Include="..\..\..\..\.github\react-packages-behind.sh" Link="react-packages-behind.sh" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Stack\Harness\NSail.Harness\NSail.Harness.csproj" />
     <ProjectReference Include="..\..\..\..\src\Stack\Harness\NSail.Harness.GitHub\NSail.Harness.GitHub.csproj" />

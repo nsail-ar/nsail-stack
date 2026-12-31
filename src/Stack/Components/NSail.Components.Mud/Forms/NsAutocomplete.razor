@@ -179,6 +179,13 @@
     [Parameter]
     public string? CreateRoute { get; set; }
 
+    /// <summary>The same route carrying the text typed in the box, for a create page that opens
+    /// with it: asked with what the box shows, its ends trimmed, whether or not that text was
+    /// searched yet. CreateRoute still decides whether the entry exists, and is where it goes
+    /// while the box is blank or shows the reading of the value it holds.</summary>
+    [Parameter]
+    public Func<string, string?>? CreateRouteFor { get; set; }
+
     /// <summary>Where the create entry opens — NsLink's own Target vocabulary, handed
     /// straight to the entry's link and resolved there against the surface this field stands
     /// on.</summary>
@@ -419,6 +426,24 @@
     // (CreateContent): a route and a concept to name it by.
     bool HasCreateEntry => !string.IsNullOrEmpty(CreateRoute) && TryGetConcept(out _);
 
+    // Where the entry goes, for the click and for Enter alike. Off _typed and not _text: the term
+    // of the last search is an older text until the vendor's interval is over, and a Lazy box
+    // emptied keeps it. The held reading is the vendor's writing, not the person's.
+    string? EntryRoute
+    {
+        get
+        {
+            var text = _typed?.Trim();
+
+            if (CreateRouteFor is null || string.IsNullOrEmpty(text) || (_selectedItem is not null && text == GetItemText(_selectedItem).Trim()))
+            {
+                return CreateRoute;
+            }
+
+            return CreateRouteFor(text) ?? CreateRoute;
+        }
+    }
+
     // The entries the keyboard can reach are the ones drawn, in the order CreateContent draws them.
     List<Entry> Entries()
     {
@@ -546,7 +571,7 @@
                                that finished window one Back away from the form it just fed — the
                                resurrection a lookup create is capable of. Marked here, once, so no
                                lookup and no future lookup has to remember it. *@
-                            <NsLink Href="@CreateRoute" Target="@CreateTarget" Label="@label" NoHistory />
+                            <NsLink Href="@EntryRoute" Target="@CreateTarget" Label="@label" NoHistory />
                         </NsStack>
                     }
                     @quick
@@ -1047,7 +1072,7 @@
         // where no root surface is registered.
         var surface = Surface ?? Services.GetRequiredService<RootSurface>().Surface;
 
-        var href = surface.GetHref(CreateRoute!, CreateTarget);
+        var href = surface.GetHref(EntryRoute!, CreateTarget);
 
         // A browser target leaves the surfaces behind: Follow opens no surface for it, so the
         // tab is opened here, as the anchor's own click opens it, and the form stays standing.

@@ -37,9 +37,11 @@ public static class WorkerPlanner
     // What a read says of itself when its head was already read clean and only its merge waited.
     public const string Lands = "approved, nothing holds its merge";
 
-    public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, bool>? may = null)
+    // `may`: whether a worker may start a job on this machine now — asked with the item for a release
+    // issue's cut, which of several is planned only where its own job would start.
+    public static Plan Make(BoardSnapshot board, IReadOnlyList<Worker> workers, PlannerOptions options, Func<Worker, WorkItem?, bool>? may = null)
     {
-        may ??= _ => true;
+        may ??= (_, _) => true;
         var chores = new List<Chore>();
         var notes = new List<string>();
         var issues = Planner.ReleaseStaleLocks(board, options, chores, notes);
@@ -60,8 +62,9 @@ public static class WorkerPlanner
         var flight = board.Flight;
         var prsByStory = board.Prs.GroupBy(p => p.Story).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Number).ToList());
         var released = Released(board, issues, workers, options);
+        var pace = new MilestonePace(issues, released, i => SuiteRed(i, options), board.ReadAt, options.Zone);
 
-        foreach (var keeper in workers.Where(w => w.Kind is null && may(w)))
+        foreach (var keeper in workers.Where(w => w.Kind is null && may(w, null)))
         {
             // A story a job works is that job's to move.
             foreach (var i in issues.Where(i => Keeps(keeper, i, board, options) && !Busy(i, flight, options) && !(SuiteRed(i, options) && board.LockHolders.ContainsKey(i.Number)) && !Settling(keeper, i, board, options)
@@ -123,9 +126,10 @@ public static class WorkerPlanner
             notes.Add($"#{n}: its fix merged and no gate of main has judged a head that holds it — Develop waits");
         }
 
-        var sea = issues.Where(i => flight.DevStories.Contains(i.Number))
-            .SelectMany(i => i.Labels.Where(l => l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal)))
-            .ToHashSet();
+        // A product's own label is no area: most of its milestone's stories wear it, and the milestone that
+        // needs the highest pace would give every turn but one to the other products.
+        var wide = options.Products.Values.SelectMany(l => l).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sea = issues.Where(i => flight.DevStories.Contains(i.Number)).SelectMany(Areas).ToHashSet();
 
         // A lit andon's own work goes before everything, a bug included, and the WIP limit does not
         // hold it. A bug goes next: the workers on their own (a release, main's gate) wait behind it,
@@ -134,36 +138,50 @@ public static class WorkerPlanner
         notes.AddRange(board.RehearsalNotes);
         notes.AddRange(board.ReleaseNotes);
         notes.AddRange(board.Unread);
-        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds);
+        // A release is one to start where the job its worker would run next is its own — not its product's
+        // red, nor a cut in flight — and that job may start here. What kept it from the plan is said once.
+        var unplanned = new List<string>();
+        var builds = released.Unshipped();
+        var (asked, askedNotes) = released.Plan(workers, board.ReleaseHolds, (w, issue) =>
+            OnItsOwn(w, board, issues, options, unplanned, new Dictionary<string, Issue> { [w.Options.ReleaseKey!] = issue }, builds).FirstOrDefault(i => i.Kind == WorkKind.Release && i.Story == issue.Number) is { } cut && may(w, cut));
         notes.AddRange(askedNotes);
-        items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w))
-            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked))
+        items.AddRange(InTurn(workers.Where(w => w.Kind is not null && !w.OverStories && may(w, null))
+            .SelectMany(w => OnItsOwn(w, board, issues, options, notes, asked, builds))
             .Select(item => andon.Count > 0 && ReleaseAndon.Owns(item, andon) ? item with { Tier = ReleaseAndon.Tier } : item).ToList()));
+        notes.AddRange(unplanned.Except(notes).ToList());
         // A pin's PR is the first gate worker's, on its own: its job lands it or sends its red on.
-        if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w)) is { } gate)
+        if (options.Gate && workers.FirstOrDefault(w => w.Kind == WorkKind.Gate && may(w, null)) is { } gate)
         {
             items.AddRange(Bumps(gate, board, release, options, notes));
         }
         // A red main's story is swept with the p1 ones, whatever its labels, and the WIP limit does not hold it; the limit's note names the first story it holds.
         Sweep(i => !i.Has(Labels.Bug) && (i.Has(Labels.P1) || Red(i, options)), bug: false);
-        Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false);
+        if (pace.Note is { } order) notes.Add(order);
+        Sweep(i => !i.Has(Labels.Bug) && !i.Has(Labels.P1) && !Red(i, options), bug: false, pace);
         if (limit >= 0 && next is { } waiting) notes[limit] += $" — #{waiting} would be next";
         var stuck = Stuck(issues, prsByStory, taken, workers, board, options, lookup);
         notes.AddRange(stuck.Select(s => s.Note));
         notes.AddRange(Waiting(issues, board, notes, options));
         return new Plan(items, chores, notes) { Andon = andon, Stuck = stuck, HeldPins = HeldPins(board, issues) };
 
-        void Sweep(Func<Issue, bool> which, bool bug)
+        IEnumerable<string> Areas(Issue i)
         {
-            foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w)))
+            return i.Labels.Where(l => l.StartsWith(Labels.AreaPrefix, StringComparison.Ordinal) && !wide.Contains(l));
+        }
+
+        void Sweep(Func<Issue, bool> which, bool bug, MilestonePace? paced = null)
+        {
+            foreach (var w in workers.Where(w => w.Kind is not null && w.OverStories && may(w, null)))
             {
                 var holding = w.TakesNew && full && !bug;
-                var stories = Ordered(issues.Where(which), w, options, released);
-                // Lanes in different parts of the tree conflict less: a new story in an area no lane
-                // builds goes first.
-                if (w.TakesNew) stories = stories.Where(i => !sea.Any(i.Has)).Concat(stories.Where(i => sea.Any(i.Has))).ToList();
-                foreach (var i in stories)
+                var stories = Ordered(issues.Where(which), w, options, released, paced);
+                while (stories.Count > 0)
                 {
+                    // Lanes in different parts of the tree conflict less: a new story goes first while no
+                    // lane builds in its areas and no story this pass took wears them, whatever its
+                    // milestone's pace; with none such, the first in order, so no machine waits for an area.
+                    var i = w.TakesNew ? stories.FirstOrDefault(s => !sea.Any(s.Has)) ?? stories[0] : stories[0];
+                    stories.Remove(i);
                     if (taken.Contains(i.Number) || Busy(i, flight, options) || SuiteRed(i, options)) continue;
                     // A release issue is its product's release job's: only its analysis takes it, whatever hangs from it.
                     var asks = ReleaseIssues.Is(i, options.ReleaseLabel);
@@ -192,8 +210,9 @@ public static class WorkerPlanner
                         continue;
                     }
                     taken.Add(i.Number);
+                    if (w.TakesNew) sea.UnionWith(Areas(i));
                     chores.AddRange(ChoresOf(w, "Starting", i));
-                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.ReleaseOf(i) is not null);
+                    var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.OfARelease(i));
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
                 }
             }
@@ -256,11 +275,14 @@ public static class WorkerPlanner
 
     // A red main's or red suite's story first, whatever the worker; then oldest first, and a worker that starts new stories takes those of the
     // epics closest to done first. A release's stories go with the epics' from its first one, before any of theirs is done.
-    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options, ReleaseIssues released)
+    // `pace`, for the stories that are no bug, p1 or red: a worker that starts new stories, and the analyst, take
+    // first those of the milestone that needs the highest pace (MilestonePace), in that order inside each.
+    static List<Issue> Ordered(IEnumerable<Issue> issues, Worker w, PlannerOptions options, ReleaseIssues released, MilestonePace? pace)
     {
         var red = issues.OrderBy(i => Red(i, options) ? 0 : 1);
+        if (pace is not null && (w.TakesNew || w.Kind == WorkKind.Analyze)) red = red.ThenBy(pace.Rank);
         return w.TakesNew
-            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.ReleaseOf(i) is null ? 0 : double.Epsilon)).ThenBy(i => i.Number).ToList()
+            ? red.ThenByDescending(i => Math.Max(i.ParentPercent, released.OfARelease(i) ? double.Epsilon : 0)).ThenBy(i => i.Number).ToList()
             : red.ThenBy(i => i.Number).ToList();
     }
 
@@ -386,7 +408,12 @@ public static class WorkerPlanner
             StampedIn = board.StampedMilestones,
             Recorded = board.RecordedMilestones,
             Dispatched = board.Dispatched,
+            Analyzed = board.AnalyzedScopes,
             Unsettled = board.UnsettledReleases,
+            Live = board.LockHolders.Where(h => board.ReadAt - h.Value.At < Markers.ClaimLapse).Select(h => h.Key).ToHashSet(),
+            WalkedElsewhere = board.WalkedElsewhere,
+            Rings = options.Rings,
+            Runs = board.Runs,
             Now = board.ReadAt,
         };
     }
@@ -422,7 +449,7 @@ public static class WorkerPlanner
         return newest;
     }
 
-    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked)
+    static IEnumerable<WorkItem> OnItsOwn(Worker w, BoardSnapshot board, IReadOnlyList<Issue> issues, PlannerOptions options, List<string> notes, IReadOnlyDictionary<string, Issue> asked, IReadOnlyList<(string Product, string Tag)> builds)
     {
         var flight = board.Flight;
         switch (w.Kind)
@@ -434,6 +461,10 @@ public static class WorkerPlanner
                 if (w.Options.Product is { } product && board.Unshipped.TryGetValue(product.ToLowerInvariant(), out var tag) && !flight.ShipTags.Contains(tag))
                 {
                     yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{tag} published", wf, Worker: w.Name, ProductName: product, Tag: tag);
+                }
+                foreach (var (built, build) in builds.Where(b => ReleaseIssues.Cuts(w, b.Product) && w.Options.Repository is null && !flight.ShipTags.Contains(b.Tag)))
+                {
+                    yield return new WorkItem(WorkKind.Ship, null, null, "release", $"{build} built", wf, Worker: w.Name, ProductName: built, Tag: build);
                 }
                 if (flight.ReleaseWorkflows.Contains(wf)) break;
                 var fix = board.Releases.FirstOrDefault(r => r.Workflow == wf);
@@ -508,7 +539,12 @@ public static class WorkerPlanner
             if (board.Flight.ReviewPrs.Contains(b.Number) || b.Gate == CiState.Pending && !b.Conflict) continue;
             if (b.Gate == CiState.Red && b.Held is { } held && !b.Conflict)
             {
-                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its red tests: #{held}");
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its red: #{held}");
+                continue;
+            }
+            if (b.Conflict && b.Clash is { } clash)
+            {
+                notes.Add($"pin PR #{b.Number} (to {b.Version}) waits open on its conflict with main: #{clash}");
                 continue;
             }
             if (b.Waits && !(b.Story is { } s && release.Contains(s)))

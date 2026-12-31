@@ -33,6 +33,7 @@ sealed class Fixture
     readonly HashSet<int> _publishedReleases = [];
     readonly Dictionary<int, ReleaseDispatch> _dispatched = [];
     readonly HashSet<int> _unsettled = [];
+    readonly Dictionary<int, IReadOnlySet<int>> _analyzed = [];
     readonly List<Repositories.Release> _published = [];
     readonly Dictionary<int, string> _owesMain = [];
     readonly HashSet<int> _waived = [];
@@ -50,7 +51,14 @@ sealed class Fixture
     readonly HashSet<int> _stamped = [];
     readonly Dictionary<int, string> _stampedTags = [];
     readonly Dictionary<int, Milestone> _wornAbove = [];
-    readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
+    DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    // When the board is read: said before anything that counts from it.
+    public Fixture At(DateTimeOffset now)
+    {
+        _now = now;
+        return this;
+    }
 
     public Fixture Story(int n, string stage = "Ready", string labels = "", string? title = null,
         int subs = 0, int[]? blockers = null, double parentPercent = -1, int parent = 0, bool milestone = false, double ownPercent = 0, int? blockersTotal = null,
@@ -74,10 +82,11 @@ sealed class Fixture
         return this;
     }
 
-    // An open milestone of the board, whatever wears it.
-    public Fixture Planned(string title)
+    // An open milestone of the board, whatever wears it; `due`: its date, as the board gives it; `since`: when
+    // it was opened; `issues`: how many wear it, the closed ones the board does not read among them.
+    public Fixture Planned(string title, DateTimeOffset? due = null, DateTimeOffset? since = null, int issues = 0)
     {
-        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title));
+        if (_milestones.All(m => m.Title != title)) _milestones.Add(new Milestone(_milestones.Count + 1, title, Due: due, Issues: issues, Since: since));
         return this;
     }
 
@@ -172,9 +181,9 @@ sealed class Fixture
         return this;
     }
 
-    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false, bool waits = false, int? story = null, int? held = null, DateTimeOffset? heldSince = null)
+    public Fixture Bump(int number, string version, CiState? gate = null, bool conflict = false, bool waits = false, int? story = null, int? held = null, DateTimeOffset? heldSince = null, int? clash = null)
     {
-        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict, waits, story) { Held = held, HeldSince = heldSince });
+        _bumps.Add(new PinBump(number, "b0b0b0b0b0b0", version, gate, conflict, waits, story) { Held = held, HeldSince = heldSince, Clash = clash });
         return this;
     }
 
@@ -195,6 +204,13 @@ sealed class Fixture
     public Fixture Pressed(int release, TimeSpan ago, bool said = false, string? tag = null)
     {
         _dispatched[release] = new ReleaseDispatch(new string('a', 40), null, null, _now - ago, said, tag);
+        return this;
+    }
+
+    // The scope a release issue's last analysis recorded.
+    public Fixture Analyzed(int release, params int[] scope)
+    {
+        _analyzed[release] = scope.ToHashSet();
         return this;
     }
 
@@ -299,6 +315,7 @@ sealed class Fixture
             PublishedReleases = _publishedReleases,
             Dispatched = _dispatched,
             UnsettledReleases = _unsettled,
+            AnalyzedScopes = _analyzed,
             StampedReleases = _stamped,
             StampedTags = _stampedTags,
             WornAbove = _wornAbove,

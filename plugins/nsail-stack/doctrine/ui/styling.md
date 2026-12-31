@@ -311,9 +311,11 @@ which is why both write the same class rather than each deciding.
 **The one exception is the sign-in providers' block** (`.ns-sign-in-providers`): the ways in
 beside the sign-in button are `Default` links redrawn outlined — transparent, a 1px input-line
 border, no shadow — so they read as alternatives to the filled act above them rather than a
-rank of their own. They stand two to a row at equal widths, command or link alike, and one
-alone or an odd last takes its whole row. No other container does this, and a page still names
-only `As="Default"`. The «or continue with» line above them is an `NsText` wearing
+rank of their own. They stand one to a row at the block's full width, command or link alike, so
+none looks more important than the others; their icons share one column and their names another,
+and the two together, as wide as the longest name asks, are centred. A refusal text takes a row
+of its own and moves neither column. No other container does this, and a page still names only
+`As="Default"`. The «or continue with» line above them is an `NsText` wearing
 `ns-sign-in-divider`: its words in the muted rank, centred between two rules of that same
 input-line colour that run out to the edges. The house has no divider with words in it, so the
 sign-in page is that class's only wearer.

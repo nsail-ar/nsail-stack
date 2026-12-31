@@ -208,6 +208,8 @@ two-line whisper in a popover — never a chapter, never a link.
   would only turn into a refusal is never drawn either — nor one to a guide the session may
   read none of, or to a chapter it may not read, where the guide would open somewhere else.
 
-**`NsPageHeader Guide` is how a screen adds it**, and the header places it itself — last in the
-title row, past whatever utilities the page announced — so every screen's way into the guide is
-in the same corner and no page positions it.
+**`NsPageHeader Guide` is how a screen adds it**, and the header places it itself — past
+whatever utilities the page announced, last in the title row on a screen of its own and just
+before the X on an overlay — so every screen's way into the guide is in the same corner and no
+page positions it. Last in the row, its glyph ends flush with the row's edge; with a control
+after it, it keeps its whole box, so neither covers the other.

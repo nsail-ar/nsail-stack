@@ -64,4 +64,6 @@ feed, the commit tagged `v<version>`, and the release page with every package at
 ([src/Stack/Harness/README.md](src/Stack/Harness/README.md)). A product takes a change by
 bumping its pin, and restores from that feed. nuget.org and npm are the public shelf:
 [.github/workflows/publish.yml](.github/workflows/publish.yml), monthly or by hand, pushes the
-release page's files of a version a product released on, so no build of ours waits for them.
+release page's files of a version a product released on, so no build of ours waits for them, and
+then opens a story in the monorepo when its Site has fallen behind npm
+([.github/react-packages-behind.sh](.github/react-packages-behind.sh)).

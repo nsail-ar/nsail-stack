@@ -119,14 +119,16 @@ Cerrar** — the X covers escape, not closure (cases).
 carries a payload, which makes it a form on its own surface; a transition with nothing to ask
 still gets a confirm, never a fire-on-click. **The verb that fires it is the page's hero**:
 `Main`, at the bottom of the surface, text label pinned on. The other legal transitions stay
-ordinary actions (cases).
+ordinary actions (cases), and one used once in a record's life may leave the foot for the title
+row's menu (*The two exceptions*, below).
 
 **Important acts sit at the bottom with text; the top toolbar is for utilities.** Acts that
 move money or state — facturar, cobrar, autorizar, anular — render in the footer as full-size
 TEXT buttons beside the hero, secondary emphasis; output utilities — imprimir, exportar, enviar
 por correo, compartir — and pure navigation are top icons. The test: if refusing the act would
 need an explanation, it belongs at the bottom with a word on it; if nobody would miss it until
-they needed a paper, it is a top icon (cases). **An act that keeps its word never gives up its
+they needed a paper, it is a top icon (cases). What may leave the foot is in *The two
+exceptions*, below. **An act that keeps its word never gives up its
 content width: the footer row GROWS A LINE**, the same answer the title row and the toolbar row
 above it give — a row that cannot wrap has only shrink left, and a shrunk worded button cuts its
 LABEL short in `…` though a line of its own would have held it whole. The seated refusal is
@@ -142,15 +144,21 @@ does the hero in both of its colours — the filled accent of a document's save 
 danger of a destructive one ([ui/actions.md](ui/actions.md), the label and the enum that owns
 it).
 
-**The one exception: a screen whose footer is a COMPOSER carries its one state act in the title
-row.** A thread answered from the bottom has no footer left to put a verb in — the foot is
-`NsComposer` ([ui/forms.md](ui/forms.md), *The composer*), the box the reply is typed into, and
-a state act wedged above it reads as part of the message. So it rides the title row with the
-utilities, last of them, left of the guide's `?` (the ticket workspace's Resolver). **One act, not
-a row of them**: a second verb up there is a screen that owes itself a surface of its own for the
-transition, which is the rule above and not this carve-out. And **every act of such a header
-belongs in that row** — one left on a toolbar slot draws a second row under the title, which is
-the defect this answers.
+**The two exceptions.** **An act used once in a record's life — finish it, cancel it — may live
+in the title row's menu instead of the foot**, with its word on the row and its confirm: it ends
+the record, so all the visits before it would pay a footer button for one press. It reaches
+neither an act that moves money (facturar, cobrar, anular una venta) nor the page's next step:
+both stay at the foot, however rarely they are pressed.
+
+**And a screen whose footer is a COMPOSER carries its one state act in the title row.** A thread
+answered from the bottom has no footer left to put a verb in — the foot is `NsComposer`
+([ui/forms.md](ui/forms.md), *The composer*), the box the reply is typed into, and a state act
+wedged above it reads as part of the message. So it rides the title row with the utilities, last
+of them, left of the guide's `?` (the ticket workspace's Resolver). **One act, not a row of
+them**: a second verb up there is a screen that owes itself a surface of its own for the
+transition, which is the rule above and not this carve-out; the acts of the menu above are not
+counted. And **every act of such a header belongs in that row** — one left on a toolbar slot
+draws a second row under the title, which is the defect this answers.
 
 **A field nobody will type is not a field.** A value the user would have to look up elsewhere —
 an exchange rate, a tax index — never rides a document form: it lives in configuration, a
@@ -194,12 +202,15 @@ runtime's startup assert on a WebAssembly feature, Blazor's failed start) and ra
 that reloads the document when pressed. One failure reloads on its own: a failed download of a
 `_framework/` file. Either a retired release rendered the document, naming fingerprints the current
 release answers with 404, and the document is sent `no-cache`; or the connection broke, even while
-the browser compiled the runtime as it arrived. `ns.js` knows it by a message that names the file,
-or by a `TypeError` whose frames are all in the loader's own file (`dotnet.js`, fingerprinted or
-not), since the browser's message may name none. It loads the document afresh and posts nothing of
-the boot failure it answers (handled, not uncaught) — once per tab until a boot succeeds, the way a
-bundler's client answers a chunk a deploy retired. Every other failure, and a second download failure,
-waits for the press and is posted: a boot that fails that way fails again, and a loop hides the failure.
+the browser compiled the runtime as it arrived. `ns.js` knows it by a message that names the file;
+by a `TypeError` whose frames are all in the loader's own file (`dotnet.js`, fingerprinted or not),
+since the browser's message may name none; or, when no frame names a script either, by the browser's
+own message that the network cut the compile, matched only in a wording a browser was seen to write.
+Any other `TypeError` without frames may be the page's own request and is not the boot's. It loads
+the document afresh and posts nothing of the boot failure it answers (handled, not uncaught) — once
+per tab until a boot succeeds, the way a bundler's client answers a chunk a deploy retired. Every
+other failure, and a second download failure, waits for the press and is posted: a boot that fails
+that way fails again, and a loop hides the failure.
 
 **Icons are chosen, never defaulted.** A glyph is the entry's one-word name in pictures: it says
 what the thing IS — an envelope for messaging, never the catch-all gear. **No two siblings share
@@ -247,9 +258,11 @@ add it (the `new-icon` skill) rather than borrow a neighbour's (cases).
 ## Files
 
 **One file is one field; a set of them is a different field.** `NsFileUpload` holds one value,
-`NsMultiFileUpload` an ordered set; they take **the same parameters** (the list adds a cap on a selection's total size), and **no parameter turns
-one into the other** (cases). The contract — one action icon per line, deletion riding the save,
-the order being the value, where the bytes go — is [ui/fields.md](ui/fields.md).
+`NsMultiFileUpload` an ordered set; they take **the same parameters** (the list adds a cap on a
+selection's total size, a slot for a page that draws the files itself, and its button's name), and
+**no parameter turns one into the other** (cases). The contract — one action icon per line,
+deletion riding the save, the order being the value, where the bytes go — is
+[ui/fields.md](ui/fields.md).
 
 ---
 
@@ -382,8 +395,8 @@ holds. The industry's own name for it is the companion pane.
 - **Query values come from the surface, never from `[SupplyParameterFromQuery]`** — a defect
   anywhere in a page, because a page in a named surface is not routed by the browser's query.
   Read with `GetQuery<T>("Name")`, write with `SetQuery("Name", value)`; a write always
-  *replaces* the history entry — a tab or a filter is a view of where the user is, not a place
-  Back owes them (cases).
+  *replaces* the history entry — a tab, a filter or the option of an `NsSegmentedControl`
+  ([ui/hosts.md](ui/hosts.md)) is a view of where the user is, not a place Back owes them (cases).
 - **Query is applied where it is read, in `OnParametersSet` — never copied into a field at
   initialization.**
 - **A same-page link is the opposite of a query write: it *pushes*.** A section of a document,
@@ -524,7 +537,8 @@ host that mints it, never a target a card names ([ui/hosts.md](ui/hosts.md)). Fo
   a surface**. Most pages declare nothing ([ui/surfaces.md](ui/surfaces.md), cases).
 - **On the main surface the page's own title bar IS the chrome; the shell has no app bar at any
   width.** `NsTitleBar` draws the title, the glyph/spinner slot and the utility actions —
-  **wayfinding and utilities on top, acts at the foot**, completing the emphasis ladder. **An
+  **wayfinding and utilities on top, acts at the foot**, completing the emphasis ladder (*The two
+  exceptions*, above, name the acts that may ride the title row). **An
   overlay's chrome is the shell's**, drawn by its host at once, with the X the main surface never
   draws: the page's own bar announces there and draws nothing, so the row stands before the first
   read answers instead of waiting inside the form for it ([ui/surfaces.md](ui/surfaces.md), the

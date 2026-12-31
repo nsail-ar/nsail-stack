@@ -219,21 +219,31 @@
     }
 
     // The loader's own Error names the file. The browser's TypeError for a request that fails, or
-    // for a body that breaks while the runtime compiles, may name none: its frames say it.
+    // for a body that breaks while the runtime compiles, may name none: its frames say it, and with
+    // no frame either, Chromium's own message that the network cut the compile.
     function isDownloadFailure(reason) {
         if (isWebAssemblyError(reason))
             return false;
 
         return /\/_framework\//.test(messageOf(reason))
-            || !!reason && reason.name === "TypeError" && isFramedInLoader(reason);
+            || !!reason && reason.name === "TypeError" && (isFramedInLoader(reason) || isCutCompile(reason));
+    }
+
+    function isCutCompile(error) {
+        return scriptRows(error).length === 0
+            && /^WebAssembly compilation aborted: Network error/.test(messageOf(error));
+    }
+
+    // A row for the browser's own function or a Promise.all names no script and decides nothing.
+    function scriptRows(error) {
+        return frames(error).split("\n")
+            .filter(row => row && !/\((?:<anonymous>|index \d+)\)\s*$/.test(row));
     }
 
     // Every frame in _framework/dotnet.js or dotnet.<fingerprint>.js. dotnet.runtime.js and
     // dotnet.native.js sit beside it and run the app's code, so their frames are not the loader's.
-    // A row for the browser's own function or a Promise.all names no script and decides nothing.
     function isFramedInLoader(error) {
-        const rows = frames(error).split("\n")
-            .filter(row => row && !/\((?:<anonymous>|index \d+)\)\s*$/.test(row));
+        const rows = scriptRows(error);
 
         return rows.length > 0 && rows.every(row =>
             /\/_framework\/dotnet(?:\.(?!(?:runtime|native|diagnostics)\.)[^\s\/.:()]+)?\.js:\d+:\d+\)?\s*$/.test(row));
@@ -283,11 +293,15 @@
     // it is framed at (bias 0, at the top) without the C# side ever knowing how tall an hour
     // is. The target is an element or a selector: a component with an @ref hands the element
     // it already holds, a page that only knows its own class hands the class.
+    // What a box pins above its content is marked data-ns-pinned: it takes room in the box and in
+    // what the box scrolls, and is no part of either for the fraction.
     function scrollToFraction(target, fraction, bias) {
         var el = typeof target === "string" ? document.querySelector(target) : target;
         if (!el)
             return;
-        var top = fraction * el.scrollHeight - el.clientHeight * (bias ?? 0.3);
+        var mark = el.querySelector("[data-ns-pinned]");
+        var pinned = mark ? mark.offsetHeight : 0;
+        var top = fraction * (el.scrollHeight - pinned) - (el.clientHeight - pinned) * (bias ?? 0.3);
         el.scrollTop = Math.max(0, top);
     }
 
@@ -333,7 +347,7 @@
     // error. The next frame's fit runs before its layout, and one that finds the same room moves
     // nothing, so it ends there.
     var TIMELINE_PROBE = 100000;
-    var TIMELINE_FLOOR_ROWS = 2 + 5; // months and days, then the rows a timeline always shows
+    var TIMELINE_FLOOR_ROWS = 5; // under the scale's, the rows a timeline always shows
     var timelines = new Map();
     var timelinesQueued = new Set();
     var timelineFrame = false;
@@ -380,8 +394,9 @@
             watchTimeline(timeline, []);
             return;
         }
-        var floor = getComputedStyle(box.firstElementChild).gridTemplateRows.split(" ")
-            .slice(0, TIMELINE_FLOOR_ROWS)
+        var grid = getComputedStyle(box.firstElementChild);
+        var floor = grid.gridTemplateRows.split(" ")
+            .slice(0, Number(grid.getPropertyValue("--ns-timeline-scales")) + TIMELINE_FLOOR_ROWS)
             .reduce(function (sum, row) { return sum + parseFloat(row); }, box.offsetHeight - box.clientHeight);
         // A pixel short: the heights read are whole numbers of boxes that need not be.
         box.style.maxHeight = Math.max(floor, Math.min(Math.floor(room) - 1, window.innerHeight)) + "px";
@@ -392,7 +407,7 @@
     // boxes beside them, and with one added or removed there. A box that draws none of its own
     // (display: contents, as a tab's panel) answers through its children.
     function watchTimeline(timeline, path) {
-        var boxes = new Set([timeline.seat]);
+        var boxes = new Set([timeline.seat, timeline.box.firstElementChild]);
         timeline.added.disconnect();
 
         function watchChildren(parent) {
@@ -430,8 +445,10 @@
             timelinesQueued.clear();
             dropTimelines();
             queued.forEach(function (timeline) {
-                if (timelines.has(timeline.box))
+                if (timelines.has(timeline.box)) {
                     fitTimeline(timeline);
+                    readTimeline(timeline);
+                }
             });
         });
     }
@@ -442,6 +459,8 @@
                 return;
             timeline.sized.disconnect();
             timeline.added.disconnect();
+            timeline.scaled.disconnect();
+            timeline.folded.disconnect();
             timelines.delete(box);
         });
     }
@@ -465,6 +484,57 @@
         box.scrollLeft = rtl ? -left : left;
     }
 
+    // What a change of scale keeps: the day at the middle of what the names leave open, and how
+    // far down the rows are. Read whenever either may have moved and never at the change itself:
+    // a narrower grid pulls the scroll back as soon as it is laid out.
+    function timelineDays(box) {
+        var grid = box.firstElementChild;
+        var names = box.querySelector(".ns-timeline-corner").offsetWidth;
+        return {
+            open: box.clientWidth - names,
+            day: (grid.offsetWidth - names) / Number(getComputedStyle(grid).getPropertyValue("--ns-timeline-days")),
+        };
+    }
+
+    function readTimeline(timeline) {
+        var box = timeline.box;
+        if (timeline.arriving || timeline.rescaling || !box.clientWidth)
+            return;
+        var days = timelineDays(box);
+        timeline.middle = Math.floor((Math.abs(box.scrollLeft) + days.open / 2) / days.day);
+        timeline.top = box.scrollTop;
+    }
+
+    // Waits for a size, as the arrival does: the scale may change in a tab that is closed.
+    function rescaleTimeline(timeline) {
+        var box = timeline.box;
+        if (!timeline.rescaling || !box.clientWidth)
+            return;
+        timeline.rescaling = false;
+        if (timeline.arriving || timeline.middle === undefined)
+            return;
+        var days = timelineDays(box);
+        var left = Math.max(0, (timeline.middle + 0.5) * days.day - days.open / 2);
+        box.scrollLeft = getComputedStyle(box).direction === "rtl" ? -left : left;
+        box.scrollTop = timeline.top;
+        readTimeline(timeline);
+    }
+
+    // The group whose fold a person asked for stays in view: its name may have been pinned with
+    // its rows scrolled, and with them gone its own row is above what is seen. Answered as the
+    // caller's change is drawn, before it is painted; the days are not touched.
+    function settleFold(timeline, changes) {
+        var name = timeline.folding;
+        if (!name || !changes.some(function (change) { return change.target === name; }))
+            return;
+        timeline.folding = null;
+        var box = timeline.box;
+        var top = name.closest(".ns-timeline-group").offsetTop - box.querySelector(".ns-timeline-corner").offsetHeight;
+        if (box.scrollTop > top)
+            box.scrollTop = top;
+        readTimeline(timeline);
+    }
+
     // Opens a timeline (NsTimeline's box) as on arrival: now, or when it is first shown.
     function openTimeline(box) {
         if (!box)
@@ -475,9 +545,24 @@
             timeline = { box: box, seat: box.parentElement, arriving: false, watched: new Set() };
             timeline.sized = new ResizeObserver(function () {
                 arriveTimeline(timeline);
+                rescaleTimeline(timeline);
+                readTimeline(timeline);
                 queueTimeline(timeline);
             });
             timeline.added = new MutationObserver(function () { queueTimeline(timeline); });
+            // The box's class is its scale. Answered before the new one is painted.
+            timeline.scaled = new MutationObserver(function () {
+                if (box.className === timeline.scale)
+                    return;
+                timeline.scale = box.className;
+                timeline.rescaling = true;
+                rescaleTimeline(timeline);
+            });
+            timeline.scale = box.className;
+            timeline.scaled.observe(box, { attributeFilter: ["class"] });
+            timeline.folded = new MutationObserver(function (changes) { settleFold(timeline, changes); });
+            timeline.folded.observe(box, { subtree: true, attributeFilter: ["aria-expanded"] });
+            box.addEventListener("scroll", function () { readTimeline(timeline); }, { passive: true });
             timelines.set(box, timeline);
             watchTimeline(timeline, []);
         }
@@ -487,6 +572,93 @@
     }
 
     window.addEventListener("resize", function () { timelines.forEach(queueTimeline); });
+
+    // A timeline is dragged by the mouse from its rows and from what does not move on them. A
+    // finger scrolls it natively, a movable bar has the browser's own drag, and the names stay
+    // text to select, or the button that folds their group. Under the threshold the press is still
+    // a click.
+    var TIMELINE_PAN_FROM = ".ns-timeline-track, .ns-timeline-group, .ns-timeline-bar, .ns-timeline-mark";
+    var TIMELINE_PAN_NEVER = ".ns-timeline-movable, .ns-timeline-group > span";
+    var TIMELINE_PAN_THRESHOLD = 4;
+    var timelinePan = null;
+    var timelinePanned = false;
+
+    function endTimelinePan() {
+        if (!timelinePan)
+            return;
+        // The click of this release, if it brings one, comes before any timer.
+        if (timelinePan.moving) {
+            delete timelinePan.box.dataset.nsPanning;
+            timelinePanned = true;
+            setTimeout(function () { timelinePanned = false; });
+        }
+        timelinePan = null;
+    }
+
+    document.addEventListener("pointerdown", function (e) {
+        endTimelinePan();
+        timelinePanned = false;
+        if (e.pointerType !== "mouse" || e.button !== 0 || !(e.target instanceof Element)
+            || !e.target.closest(TIMELINE_PAN_FROM) || e.target.closest(TIMELINE_PAN_NEVER))
+            return;
+        var box = e.target.closest(".ns-timeline");
+        timelinePan = { box: box, id: e.pointerId, x: e.clientX, y: e.clientY, left: box.scrollLeft, top: box.scrollTop, moving: false };
+    }, true);
+
+    document.addEventListener("pointermove", function (e) {
+        var pan = timelinePan;
+        if (!pan || e.pointerId !== pan.id)
+            return;
+        // Released where the page could not hear it.
+        if (!(e.buttons & 1) || !pan.box.isConnected) {
+            endTimelinePan();
+            return;
+        }
+        var x = e.clientX - pan.x, y = e.clientY - pan.y;
+        if (!pan.moving) {
+            if (Math.hypot(x, y) < TIMELINE_PAN_THRESHOLD)
+                return;
+            pan.moving = true;
+            pan.box.dataset.nsPanning = "";
+            pan.box.setPointerCapture(pan.id);
+        }
+        pan.box.scrollLeft = pan.left - x;
+        pan.box.scrollTop = pan.top - y;
+    }, true);
+
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (name) {
+        document.addEventListener(name, function (e) {
+            if (timelinePan && e.pointerId === timelinePan.id)
+                endTimelinePan();
+        }, true);
+    });
+
+    // The press that may drag selects nothing on its way over the names.
+    document.addEventListener("selectstart", function (e) {
+        if (timelinePan)
+            e.preventDefault();
+    });
+
+    document.addEventListener("click", function (e) {
+        if (!timelinePanned)
+            return;
+        timelinePanned = false;
+        e.preventDefault();
+        e.stopPropagation();
+    }, true);
+
+    // The press that asks for a fold keeps the focus on the name: a folded bar goes when its group
+    // opens, and not every browser focuses a button it clicks.
+    document.addEventListener("click", function (e) {
+        var pressed = e.target instanceof Element && !e.defaultPrevented
+            && e.target.closest(".ns-timeline-group > span > button, .ns-timeline-group + .ns-timeline-bar");
+        var timeline = pressed && timelines.get(pressed.closest(".ns-timeline"));
+        if (!timeline)
+            return;
+        var name = pressed.closest(".ns-timeline-group") ? pressed : pressed.previousElementSibling.querySelector("button");
+        timeline.folding = name;
+        name.focus({ preventScroll: true });
+    }, true);
 
     // Firefox starts no drag that carries no data, and Blazor's dragstart sets none: a
     // timeline's movable bar is handed an empty payload so its drag begins everywhere.
@@ -1052,6 +1224,59 @@
     }
 
     document.addEventListener("keydown", onCellsKeyDown, true);
+
+    // THE SEGMENTED CONTROL's keys (NsSegmentedControl): the arrows move the cursor between the
+    // options and pick none, going round at the ends, and Enter and Space are the native button's
+    // press. Left and Right follow the eye, so they swap where the page reads right to left.
+    //
+    // The markup's one Tab stop is the picked option. While the cursor stands on another, Tab
+    // would find the picked one on its way out, so the stop is lent to the option it leaves from
+    // and goes back once the cursor is out.
+    function onSegmentKeyDown(e) {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element))
+            return;
+
+        const segment = e.target.closest(".ns-segment");
+
+        if (!segment)
+            return;
+
+        const segments = [...segment.parentElement.querySelectorAll(":scope > .ns-segment")];
+
+        if (e.key === "Tab") {
+            tabStopOn(segments, segment);
+            return;
+        }
+
+        if (e.shiftKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key))
+            return;
+
+        const rtl = getComputedStyle(segment).direction === "rtl";
+        const forward = e.key === "ArrowDown" || e.key === (rtl ? "ArrowLeft" : "ArrowRight");
+        const next = (segments.indexOf(segment) + (forward ? 1 : -1) + segments.length) % segments.length;
+
+        e.preventDefault();
+        segments[next].focus();
+    }
+
+    function onSegmentLeft(e) {
+        const group = e.target instanceof Element ? e.target.closest(".ns-segmented") : null;
+
+        if (!group || group.contains(e.relatedTarget))
+            return;
+
+        const segments = [...group.querySelectorAll(":scope > .ns-segment")];
+
+        tabStopOn(segments, segments.find(segment => segment.getAttribute("aria-checked") === "true") || segments[0]);
+    }
+
+    function tabStopOn(segments, stop) {
+        for (const segment of segments)
+            segment.setAttribute("tabindex", segment === stop ? "0" : "-1");
+    }
+
+    document.addEventListener("keydown", onSegmentKeyDown, true);
+    document.addEventListener("focusout", onSegmentLeft, true);
 
     // The cursor's own step onto another row, down the column being typed in. Where the host
     // opens one row at a time that step IS opening the row for editing -- the pencil's own code
@@ -1730,7 +1955,8 @@
     }
 
     function buttonLabel(el) {
-        return el.querySelector(":scope > .mud-button-label > .ns-button-label");
+        return el.querySelector(":scope > .mud-button-label > .ns-button-label")
+            || el.querySelector(":scope.ns-segment > .ns-button-label");
     }
 
     function whispers(el) {

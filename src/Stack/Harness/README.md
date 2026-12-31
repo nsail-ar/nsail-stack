@@ -57,7 +57,7 @@ the files it leaves.
     A story the harness files is born with its labels and found again by its title among the open
     issues (the list API, never the search index), so labels stay free to edit.
     The harness creates its own labels: a `Live` start reads the board's and creates each one of `Labels.All`
-    it lacks, through the label mapping below and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
+    it lacks (`walk-on-test` only where a product's `Ring` is `Own`), through the label mapping below and ignoring case (`HarnessLoop.EnsureLabels`, `IBoard.CreateLabel`). One the board
     holds is never written, two harnesses creating the same one at once is no error, and the prefixes (`area:`) and the
     labels a configuration names (`RedLabels`, `HarnessLabels`, a seat's `RuledLabel`) are not its to create. A token
     that may not create one (on GitHub it needs to write issues), or a board that does not answer, stops nothing: the
@@ -162,11 +162,27 @@ the files it leaves.
     other red (a build's) is closed and sends what failed to the story that owns the adaptation — the open
     stories the released story (`{key}#{n}` in the PR's body) blocks, else the ones an earlier red pin went
     to (`Texts:BumpOwns` in a comment, still being built), else a new p1 in Ready (`Texts:BumpRedTitle`).
-    One main has caught up with, or that no longer merges with it, is closed. Main never takes a pin its
-    gate found red.
+    One whose branch holds merged work is not closed on such a red: it waits open as on a red of its tests, what
+    failed gone once per head to the story built on its branch (`Texts:BumpBuildRed`), so a newer version is
+    offered over it, carrying the work, while nobody builds that story; the stories that own the adaptation are
+    told as well, and none is filed for it, since a PR of theirs that moves the pin lands this one's work once it
+    meets main.
+    Main never takes a pin its gate found red.
+    A pin main moved under meets main before its gate (`PinMeets`), so that what a story's PR merged into its
+    branch does not go with it. One that conflicts with main in its pin's line alone — a PR that lands the pin
+    with its adaptation moved it — takes main into its branch: the job merges main there in its slot, the pin's
+    file as main has it with the pin at the PR's version, and pushes it, never forced, under the pin's lock
+    (`Texts:PinMeets`). The next pass gates the new head whole; it bears no hold, so a red a story was settling
+    is judged again there and goes to the same story. One main has caught up with is closed when it holds no
+    merged work; with merged work it takes main in with main's own pin (`Texts:PinMeetsBehind`), or stands as
+    it is where it already merges, and its gate lands that work alone. A conflict that is not the pin's line —
+    another file's, or merged work in the pin's own — closes a PR that holds its pin commit alone; one that
+    holds merged work stays open, the conflict goes once per head to the story built on its branch, whose PR
+    merges main into it (`Texts:BumpClash`, `harness:pin:clash:<sha>:<story>` on the PR), and no job is planned
+    for the pin until its head moves or it merges.
     A release of the pinned repository opens its pin's PR and closes an older open one in its favour
-    (`Texts:PinSuperseded`) — unless that one is under a verdict (`PinOffers.Stands`): its whole run is under way, its
-    lock `pin-<pr>` held, since a run that takes hours would never reach its verdict under a repository that
+    (`Texts:PinSuperseded`) — unless that one is under a verdict (`PinOffers.Stands`): its gate is under way, its
+    lock `pin-<pr>` held, since a whole run takes hours and would never reach its verdict under a repository that
     releases more often; its head stands green, and lands by itself; or its red tests went to a story, at this
     head or an earlier one, whose work is on the pin's branch. The release then opens nothing and its log says
     so. An older one that only waits for its window is superseded. Each pass offers what those releases did not
@@ -272,7 +288,7 @@ the files it leaves.
     the harness writes for them (`guards.slnf`, beside the solution) replaces whatever stands at its path, and a link
     there is refused: that run judges nothing.
   - A seat's `close-pr.md` closes only a PR of its own story, and an analyst's `labels.txt` sets only the
-    board's `area:` and driver labels, `no-walk` and the labels under a prefix `AnalysisLabelPrefixes` names (none by
+    board's `area:` and driver labels, `no-walk`, `walk-on-test` where a product's releases have rings, and the labels under a prefix `AnalysisLabelPrefixes` names (none by
     default; `size:` where a deployment sizes its stories), each only when the board knows it and never a lock, a hold
     or `p1` (`Labels.SeatForbidden`); `labels-known.txt` lists what that story's may
     set. A product's red routed by its labels to another repository than its worker's own is refused (`RedRouted`): that fix is a part
@@ -372,7 +388,7 @@ the files it leaves.
     repository the harness gates (`RepositorySet.Gates`), is taken back, `harness:gate:lapsed:<sha>` with a pending status, and the story goes to Review to be gated again),
     `rerun gate|review|dev|qa` (the story's job of that kind, a gate or review on that PR, started on the passes after the analysis lets go of the
     story, for at most `HarnessLoop.AskedFor`), `unlock <lock>` (a named lock of this machine no job of it holds; another
-    machine's is its own sweep's) and `cut <product>` (that product's cut, on this machine's Release worker of it);
+    machine's is its own sweep's, and a ring's record is let go only while no product has a `Ring`) and `cut <product>` (that product's cut, on this machine's Release worker of it);
     `comment.md` says what it read. A line off the list is left out, said in the log; an `acted` with none of the list,
     on a story not stalled, or with every verb refused counts as an analysis with no verdict. Each verb run is said on
     the story with `harness:verb:<verb>:<cause>`, the cause being the newest wake since anyone last lifted a hold, the harness included
@@ -474,7 +490,14 @@ the files it leaves.
     because its tenant cannot say its build: it is then taken at the newest `Live.Tag`, which is the newest cut and
     not what it serves, so a walk can reach it before its deploy, and every walk's log says
     `{product} read at newest tag (no header)`; the start refuses a product that does neither, or both, naming it,
-    rather than guess its build. A build runs the story when its history holds the story's merge on main, or a
+    rather than guess its build. A product may declare how its releases are walked before that tenant takes them
+    (`Ring`; with none, they are walked there): `Mode: Own`, on a ring of the release's own — a clone of the test
+    environment, at `Ring.Url` where a hand keeps one address for every release of the product —, or `Mode: None`, on the
+    tenant itself. A `Ring` needs `Board:ReleaseLabel` and, unless it names a `Url`, an Ops to ask (`Harness:Ops:Rings`, below);
+    `Mode: Own` names a `Url` or the `Domain` its rings answer under (`shop.example.com` for `https://r7.shop.example.com`),
+    since the walker's user and password go to no other address: over `https`, at the `Url`'s host or under the `Domain`, on https' own port unless
+    that one names another (`shop.example.com:8443`), and with no character outside ASCII,
+    checked when a ring is said up and again before a walk; `Mode: None` needs an absolute `Tenant` and names no `Url`: the start refuses the product, naming it. A build runs the story when its history holds the story's merge on main, or a
     `cherry picked from commit <that merge>` (a cut from a release branch, which carries the fix as a pick), or the
     story's newest merge into a line's branch (`release/{product}/{X.Y}`: a patch holds that merge, and never its carry to main;
     a story worked again merges there again, and a build, a cut or a line's tip that holds only its earlier merge does not hold its work;
@@ -523,7 +546,18 @@ the files it leaves.
     The walker writes `VERDICT: ok|n/a|bug|unwalkable|not-live|doubt` and its report: the verdict is
     the event, and the board is the harness's. The verdict line is the first that is not blank, and the verdict its
     first word after `VERDICT:`, whatever its case and the punctuation around it (`VERDICT: OK`, `VERDICT: ok — it
-    printed`); what follows the word on the line opens the report, and any other word is no verdict. An `unwalkable` is a story that cannot be walked as it
+    printed`); what follows the word on the line opens the report, and any other word is no verdict.
+    A story of a release that has a ring is walked there (`ReleaseRing`): the open release issue of its milestone, or of
+    the nearest epic's above it, names the ring's address and the build it was given (`<!-- harness:ring {url} {tag} -->`,
+    the newest this harness's own login wrote: `MarkerAuthors` does not count for this one, and each login of a fleet says its own), that build is the
+    newest of what the issue asks for, its product's `Ring` is `Own`, and the story is walked for that product: it wears its
+    label or, wearing no product's or several, is in its release (with a `Ring` of any mode such a story is walked for its release's product
+    alone, and not for the `Default` one). The
+    product is then read and walked at that address — `Tenant`, `Live.Url` and `Live.SignIn.Url` move to it, each with its
+    path — with the same sign-in, in the pass and in the job alike, and a `Live.TagOnly` one is taken at the build the
+    issue names; every other product the story names, and every other story, is walked on the test tenant. A story
+    wearing `walk-on-test` (the analyst's word that a clone cannot prove it: what comes in by a message, what a schedule
+    runs) is walked on the test tenant whatever its release names, and so waits there for a build that holds it. An `unwalkable` is a story that cannot be walked as it
     stands (it needs an account, an environment, a person, a payment nobody provided): it stays
     Released wearing `unwalkable` with the report, a hold every worker leaves alone, and it is walked again once a
     hand takes the label off. It is not `ruling`: that is a question for whoever rules, and a story that cannot be
@@ -545,15 +579,19 @@ the files it leaves.
     order it is read: the board (each open column's stories and those closed since its last mail, then each
     hold's: `ruling`, `blocked`, `stalled`, `hand`, `unwalkable`) and the release andon of the loop's last plan;
     where `Board:ReleaseLabel` is set, the open milestones as that plan read them — per product, lowest
-    version first, each version with how many of its issues are closed of those and the open stories it
-    still places (a story's own milestone, else its nearest ancestor's), its date and the days to it or
-    past it, its release issue and stage, where that release stands — on course while its cut waits only
+    version first, each version with how many of its stories landed, of those closed and the open ones it
+    places (a story's own milestone, else its nearest ancestor's; an epic counts by its stories), its date and the days to it or
+    past it, how it runs against its time (`50% del tiempo, 5% mergeado: atrasado`: the two shares new work is
+    ordered by; ten points apart is behind or ahead), its release issue and stage, where that release stands — on course while its cut waits only
     for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
-    wait for, still to arm in Backlog, on its way out (`saliendo`) while its cut runs (In-Progress), in test
+    wait for, ready and waiting its turn behind the release that cuts, still to arm in Backlog or Analyze, on its way out (`saliendo`) while its cut runs (In-Progress) — or `cedió el turno`, where it stands in its cut and gave the fleet's turn up —, with its build
+    waiting for its ring, being walked there, or walked and on its way out where its product has a `Ring`, in test
     (`en test`) once published and being walked, whatever came back from the walk, or held, by its
     own hold and who can lift it, by what its cut waits for beyond its scope, by the plan's other notes about it, or by a story still to land that is itself held
     (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
-    hold; a version
+    hold; a version with no release issue is open and still being filled
+    (`abierta, se sigue llenando`), with how many landed and how many are left, its turn among its product's versions
+    and what holds its stories, and is never said held: nobody sent it; a version
     already published that places nothing open is left out; an open release issue that is no version's (a
     preview, or one whose milestone reads as none) has one line under its product, and a milestone whose
     title is no version one line with its count and its date — and a release issue is counted in neither
@@ -571,7 +609,7 @@ the files it leaves.
     on main's head, set whatever the run found: what failed waits for the next firing, and a run with a package
     that failed, or with no token to prune with, ends failed). Per package
     (`Pruning/PackagePrune.cs`): one with no tagged version is not touched; the `Keep` (default 5) newest tagged
-    versions stay, and every version wearing a tag `Pinned` lists for that package (package name to tags,
+    versions stay, as many of the newest that wear only a pre-release's tags (`1.4.0-rc.1`) beside them, and every version wearing a tag `Pinned` lists for that package (package name to tags,
     `"ops": ["0.36.0"]`); each kept tagged version keeps the untagged versions created in the 15 minutes before it,
     its own instant included, since a multi-arch list points at untagged platform manifests and deleting them breaks
     its pulls; every untagged version newer than the newest tagged one stays, a push in flight; the rest is deleted.
@@ -586,7 +624,23 @@ the files it leaves.
     workers on their own, then every story worker over the p1 stories and a red main's
     (the red first, and past the WIP limit too), then over the rest; at the limit (`WipLimit`, none
     unless a machine sets one: it counts the whole board, not that machine's stories), its note names
-    the first story it holds; one job per story per pass. A keeper's (`On.Executed`) `MoveTo` is written
+    the first story it holds; one job per story per pass. Over the rest, a worker that starts stories
+    and the analyst take first those of the milestone furthest behind: the share of its time gone, from the
+    day it was opened to the end of the day it is due, over the share of its stories landed, merged or
+    closed — so ten stories weigh as two do — and, between two as far behind, the one with more stories left
+    a day (the due day is the board's; the hour is read in the zone of the Standup's schedule, else of the
+    first worker by name that has one, else UTC). A milestone counts while it is open and reads as a version not yet published, with the
+    stories it places — an epic's own stories, never the epic, a release issue or a suite's red. One
+    past its date goes before every other, the furthest past first; one with no date after the dated
+    ones; and a story no such milestone places after them all, the one of an epic nearly done too.
+    Inside one milestone, and among the stories of none, the builder takes the epic closest to done
+    first, then the lowest number, and the analyst the lowest number. With two such milestones or more
+    the plan's notes say the order in one line (`milestones, the furthest behind first: shop/v1.3 (50% of
+    its time, 0 of 3 landed), clinic/v2.0 (87% of its time, 4 of 5 landed)`). Before that order a new story in an area (an `area:`
+    label) nobody builds goes first, whatever its milestone, and a story the pass takes makes its areas
+    built for the ones after it; with none left in a free area the next in order is taken, so no
+    machine waits for an area. A product's own label (`Harness:Products`, `Labels`) is no area: most
+    of its milestone's stories wear it. A keeper's (`On.Executed`) `MoveTo` is written
     only while the story's column is still the one the pass read: one a hand set since stays, the pass
     logs the dropped move, and the story gets no other chore that pass. A keeper whose filter asks for
     no open PR (`Pr: none`) reads an absence, so it takes a story In-Progress or in Review only when no job on any
@@ -791,7 +845,7 @@ the files it leaves.
   `Browsers`). The plan is walked in order and every item whose resources are free is taken; a
   worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop. A seat that left its ending before it met the wall (an analyst's verdict, a builder's ending file) ends its job as that ending, with every act and its event; the wall is the outcome only of a run that left none, and nothing of that run is applied.
   A suite (a release's: a cut, or a red the job takes to its cut; or a pin's gate running every browser suite)
-  holds its build turn (a red's job one turn through all its steps, whose builds ask for none of their own) alone against the gates
+  holds its build turn alone against the gates
   (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
   no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
@@ -812,6 +866,11 @@ the files it leaves.
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
   `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
   reorders who is next, never what the suite's rule lets be granted beside what.
+  A release's job keeps one turn (`BuildTurn.Release`), from its first build until it publishes or ends, green or
+  red: between its suites, through a red's steps (whose builds ask for none of their own) and while its image is
+  built and pushed. It goes before every waiter, an aged one too, so it waits once, for builds that already run; the
+  lanes go on with the machine's other turns, and with one turn alone they wait for the release. A rehearsal ships
+  nothing and stands in line by its rank.
   A build turn whose holder died returns to the line once older than the longest step the machine's
   enabled workers run (a main gate counts twice its minutes) plus ten, and a pin's gate's turn the
   browser suites' time later still (the time its clock adds, `GateJob.SuitesTime`), which a restart's
@@ -1036,10 +1095,24 @@ the files it leaves.
   Its red is the product's one red story, born and taken as a cut's is (above), and commented when open. Its
   fix ships by a carry only when a release branch holds the commit it was found at; else it closes on main's green.
   A cut on a head a rehearsal found green runs no suite again and ships it.
-- **The release issue** (`ReleaseIssues`, `ReleasePairs`, `ReleaseJob.Asked.cs`). Beside the day's cut, a release is asked
+- **The release issue** (`ReleaseIssues`, `ReleasePairs`, `ReleaseJob.Asked.cs`). A person does three
+  things, and the rest happens by itself:
+  1. Creates the version's milestone (`shop/v1.3`), with its date. It is open, and being filled.
+  2. Adds stories to it. They are planned, built and merged as any story, first where the milestone asks
+     the highest pace; nothing is cut.
+  3. Creates the release issue — any issue wearing `Board:ReleaseLabel` and that milestone — which sends it.
+
+  From there the harness gives the issue its product's label, puts it in Analyze and analyzes it; armed in
+  Ready, it waits for its stories to land, goes back to its analysis by itself when a story joins after
+  it, takes its turn among the releases of every product, cuts, mends its own reds, publishes, is walked in
+  QA and closes with its milestone. A hold (`hand`, `ruling`) or Backlog is how a person stops it; closing the issue before it
+  published gives the version back to being filled.
+
+  Beside the day's cut, then, a release is asked
   for by an issue: an open issue wearing `Board:ReleaseLabel` and the label of exactly one product
   (`Products[*].Labels`). The milestone is the plan and the membership, the release issue is the act and its
-  state, and the harness keeps the pair in step. A product's versions run in lines (`X.Y`): the version that
+  state: a person creates it to send the milestone — the harness files none — and the harness keeps the pair
+  in step. A product's versions run in lines (`X.Y`): the version that
   opens a line (`X.Y.0`) is cut from the default branch and leaves the line's branch (`release/{product}/{X.Y}`)
   where it published; a fix of the line (`X.Y.z`, third number above 0) is the same pair, whose stories are
   built on that branch and carried to the default one, and which is cut from that branch's tip. With the option
@@ -1047,8 +1120,8 @@ the files it leaves.
   run by release issues alone: its Release workers, and the check they `Need`, then name no `When.Schedule`,
   nothing is ever due on its own, and the start refuses a schedule-less Release only where the label is unset too.
   - **Its life.** It is no story: no builder, walk, keeper or chore takes it, it counts in
-    no WIP, and nothing that closes or moves an epic touches it until it has published. Its life: Backlog,
-    Analyze, Ready (armed), In-Progress (its cut runs), QA once it published — open while its version is
+    no WIP, and nothing that closes or moves an epic touches it until it has published. Its life: Analyze,
+    where the pass puts one created in no column (Backlog is a person's way of parking one), Ready (armed), In-Progress (its cut runs), QA once it published — open while its version is
     walked, no worker's, never cut again — and Closed once the version is walked: the walk of its tag stamped
     it (*The stamp*) — until then what shipped is not in its milestone yet —, every other issue that wears its
     milestone is closed, the stories the default branch carried into the cut with no milestone among them
@@ -1082,7 +1155,7 @@ the files it leaves.
     and neither is one whose carry landed while the suite ran: nothing is published from that cut, the
     issue says so once (`ReleaseOvertaken`, `harness:release-overtaken:<sha>`, once per merge) and stays armed, and once the
     default branch holds the carry the release is cut again from it, its suite run there. While an open
-    milestone of a product names a version past its newest tag — its release issue filed or not — no automatic
+    milestone of a product names a version past its newest tag — with a release issue or without — no automatic
     number — the day's cut's, a preview's, a
     red's cut's — takes that version or passes it: the cut is the newest tag's next patch, which the workflow is
     told as `version` where the code host publishes; where that patch is the version asked, the cut is not
@@ -1099,7 +1172,7 @@ the files it leaves.
     a blocker, stands merged with no merged PR and no commit named for it — no cut can be read as holding it, and
     published so it would lose the milestone as one the cut does not hold —; or it is a fix of a line the
     repository has neither a branch nor a version of, or whose branch does not hold the line's newest version.
-  - **Scope and arming.** It waits in Backlog; Ready arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
+  - **Scope and arming.** Ready, where its analysis leaves it, arms it, and a hold (`ruling`, `blocked`, `stalled`, `hand`,
     `unwalkable`) disarms it. Its scope is the open issues that wear its milestone — never itself, another
     release issue or a suite's red story — and every story linked as its blocker. A story keeps its epic and wears its
     milestone: what hangs from the release issue is no scope by hanging there, and a child of it that is no
@@ -1118,51 +1191,58 @@ the files it leaves.
   - **The release of a story** (`ReleaseIssues.ReleaseOf`) is the release issue of the milestone the story
     wears and, when it wears none, of its nearest ancestor that wears one. Every question of what belongs to
     a release asks it: the `epic` tier, the hold of a release another release blocks, the order of versions, a
-    fix's refusal. Only a title that reads `{a product's tag prefix}v{version}` is a version: any other
-    milestone — a sprint's, a draft titled `1.0`, whatever product is the default one — gets no release issue,
+    fix's refusal. A story placed by an open milestone
+    whose version is still to publish is a release's whether anybody created that release's issue yet or
+    not (`ReleaseIssues.OfARelease`): it is tiered, ordered, paced, built and merged the same, a fix's on
+    its line's branch. Only a title that reads `{a product's tag prefix}v{version}` is a version: any other
+    milestone — a sprint's, a draft titled `1.0`, whatever product is the default one — is no release's,
     holds and tiers nothing, is no earlier line of anything, and a story that wears it is placed as one that
     wears none, by its nearest ancestor that wears a version's. A fix's stories are told the same way
-    (`ReleaseIssues.PatchOf`): a story is of the fix whose milestone places it, that fix's release issue filed
-    yet or not, and what hangs from a fix's release issue is the fix's only by the milestone it wears. Only
+    (`ReleaseIssues.PatchOf`): a story is of the fix whose milestone places it, with a release issue or
+    without, and what hangs from a fix's release issue is the fix's only by the milestone it wears. Only
     an open milestone whose version is still to be published is a fix to build: a closed one, or an open one
     whose version is out, is the stamp of a cut made — an automatic cut's number is a patch too — and a story
     that wears it is built on the default branch. A story worked again (Analyze to Review) while it wears the
     milestone of a release that published is said once on that release's issue (`ReleaseReturned`,
     `harness:release-returned:<n>`): a person puts it in a new patch's milestone, where it is built on that
     line, or in the next version's.
-  - **The pair** (`ReleasePairs`). Once a pass, by whichever harness of the fleet gets there first — a lock
-    named for the milestone, the board asked again under it — an open milestone whose title reads as a
-    version of a product a Release worker cuts from the default repository, and that no release issue wears,
-    open or closed, gets its release issue: titled `Release {milestone}` (`HarnessTexts.ReleaseFiledTitle`,
-    `ReleaseFiled`), wearing the release label, the product's first label and the milestone, in Backlog. It
-    is filed once, however many machines and passes read the milestone bare: under the milestone's lock,
-    kept until the milestone's list of issues shows the new one (asked a few times, seconds apart); one left in no column — its
-    column write failed — is put in Backlog by the next pass. A milestone an open release issue recorded at
+  - **The pair** (`ReleasePairs`). The harness files no release issue. An open milestone whose title reads as a
+    version of a product a Release worker cuts from the default repository, and that no open release issue
+    wears, is still being filled: its stories are planned, built and merged, a fix's on its line, and nothing
+    of it is cut. Creating its release issue sends it, and takes the release label and the milestone
+    alone. Once a pass, by whichever harness of the fleet gets there first, an open release issue that
+    wears no product's label is given the first label of the product its milestone names (one that wears
+    another product's is a pair no job can cut, below), and one that stands in no column — a version's, or a
+    preview of one product — is put in Analyze, the board asked again before the write: Backlog is a
+    person's way of parking one, and the keeper that puts whatever stands in no column in Backlog takes no
+    release issue, as no keeper does before it published. A milestone an open release issue recorded at
     its cut (`harness:release-milestone`, with its press, its published word or its walk) has its issue,
-    whatever that issue wears since: no second one is filed for it. A build published with a suffix
+    whatever that issue wears since. A build published with a suffix
     (`x.y.z-suffix`, a pre-release) is no release of its product: it is neither its last release nor a line's
-    newest, a cut carries what landed since the last plain version, no walk is made for it, and its tag holds no
+    newest, a cut carries what landed since the last plain version, no walk is made for it, no test tenant is
+    awaited on it nor read at it (`Live.TagOnly`), and its tag holds no
     commit against a version, which may publish that same build. A milestone of a version the
     product has published or passed (at or under its newest tag) is the stamp of a cut already made: open or
-    not, it gets no issue, holds no later line and keeps no number — a pass lists the milestones before it
-    reads the releases, and asks the code host for the product's newest release again under the lock before
-    it files. A product the newest releases do not name is asked for by its prefix once, and the answer is kept,
+    not, it holds no later line and keeps no number — a pass lists the milestones before it
+    reads the releases. A product the newest releases do not name is asked for by its prefix once, and the answer is kept,
     none included, until a release of it shows among the newest; a read the code host fails fails no pass — the
     product reads as having no release, and is asked for again once that is old. A fix is measured within its own line where the line is there — its branch, or a version of it —:
-    at or under that line's newest tag, so the milestone of `1.3.2` gets its issue while `1.4.0` is out; a line
+    at or under that line's newest tag, so the milestone of `1.3.2` is still to publish while `1.4.0` is out; a line
     the newest releases do not name is asked of the code host by its tags, then by its branch, and an answer
     that the line is there is kept. A version under the product's newest, of a line it never had, is one no cut
-    will make: it gets no issue and the plan's notes say so (`milestone ... never had the line 1.2 ... no
-    release issue is filed for it`). A pair no job can cut — two open release
-    issues in one milestone, a release issue whose product is not the milestone's, a milestone whose title
+    will make: the plan's notes say so (`milestone ... never had the line 1.2 ...: it is not cut`). A pair no job can cut — two open release
+    issues in one milestone (where one of the two stands in Backlog, the refusal names it as the one to close if it is a spare), a release issue whose product is not the milestone's, a milestone whose title
     reads as no version of the issue's product, a milestone a person closed before its cut (a closed one is the
     stamp of a cut already made; one closed while its issue stands In-Progress, in its cut, refuses nothing), however its title names the version — is said in the plan's notes (`release #N (title): ... — no
     release job takes it until a person fixes it`) and planned by no pass; once its issue is armed the pass
     says it once on the issue (`HarnessTexts.ReleaseRefused`) and puts `hand` on it — a person fixes the
     pair and lifts the label. A milestone that reads as a version of a product `Harness:Products` names
-    with no label is said in the plan's notes and owed no issue. The harness opens no milestone a person plans with and removes
-    none. It closes a milestone when its release issue closes — in the pass whose keeper closes the issue,
-    or the next one for an issue a hand closed — and never before. An issue is closed before it is moved to
+    with no label is said in the plan's notes: a release issue of it would be no product's. The harness opens no milestone a person plans with and removes
+    none. It closes a milestone with the release issue that published its version — in the pass whose keeper
+    closes the issue, or the next one for a published issue a hand closed, under a lock named for the
+    milestone, the board asked again under it — and never before; a close the board refused is made again by the next pass. A release issue closed with nothing
+    published gives its version back: the milestone stays open and is being filled again, the closed issue
+    is no story of its scope, and the release issue a person creates for it next is its one release. An issue is closed before it is moved to
     Closed, by the release job and by a keeper's chores alike: one closed and left in its column is moved by
     the sweep of the closed, so a pass that dies between the two is finished by the next.
   - **Its analysis** takes it in Analyze, whatever
@@ -1171,11 +1251,33 @@ the files it leaves.
     how many issues wear it, the last published version, the milestone's issues with each one's stage, whether
     it merged and what hangs from it, what hangs from the release, its blockers, what the default branch
     carries beyond both — which ships in the cut too, and is walked too —, and the epics the cut would ship
-    half done; titles fenced) and ends `ready`, which arms it, or `ruling`
+    half done; titles fenced; for one that came back, that an earlier analysis stands on the issue and
+    which stories joined its scope and left it since that one read it, or that it recorded none) and ends `ready`, which arms it, or `ruling`
     (`hand` as ever). Its comment records what the issue asked for as the seat read it
     (`harness:release-analyzed`: the version, or a preview): a cut whose issue asks for something else by
     then — its milestone changed, or taken off — is not made, and the issue goes back to Analyze, said once
-    (`HarnessTexts.ReleaseChanged`). The cut is of the default branch whole, so an epic of the product is half done when
+    (`HarnessTexts.ReleaseChanged`). It records the scope it read too (`harness:release-scope`: the stories
+    of the milestone as the seat read them, with the ones its own `scope.txt` gave the milestone). The
+    analysis, the job and the pass read that scope one way (`ReleaseIssues.Scope`): a story that wears no
+    milestone is placed by its nearest ancestor's, a closed one's too — so what a closed release issue or a
+    closed red that wears the milestone left under it is scope for the three, the seat's list names it
+    (`left open under a closed issue of this milestone`), and the cut holds its merge as any story's of
+    the scope: the check a cut needs counts only on a commit that holds it, and a fix is cut only at a tip
+    of its line that does (`ReleaseBrief.Scope`). While
+    the issue waits armed in Ready, a story its scope holds and that record lacks joined after the analysis:
+    nothing is cut (`release #N (title) waits: #a, #b joined its scope after its analysis ...`), whichever
+    job reads the issue, and once this harness has read that same set for `ReleasePairs.Still` — a few
+    stories added in a row cost one analysis — the pass puts the issue back in Analyze and says it with their numbers
+    (`HarnessTexts.ReleaseJoined`, `harness:release-joined:<stories>`),
+    under the issue's lock, the board asked again. The stories of that word count as read from then on,
+    whatever the analysis that follows records (`ReleaseIssues.Counted`): a release goes back once for a
+    set of stories, and neither waits nor goes back for them again. No reason to analyze again: a story that left the
+    milestone, a suite's red, a story that shipped already (Released or QA: the walk's stamp placed it),
+    the part a story the analysis read leaves under it, and what the analysis itself added — its own word
+    never sends it back. An issue whose last analysis recorded no scope is left as it is, and so is one a
+    person holds. Once its cut began (In-Progress) nothing is read again: a story that joins then
+    holds no red's job, and on publishing one the cut does not hold leaves the milestone
+    (*The issue is the release's log*). The cut is of the default branch whole, so an epic of the product is half done when
     some of its stories merged and no release holds them yet — they go in this cut — while others are still
     to merge and are not this release's, whether or not the epic wears the release's milestone
     (`ReleaseBrief.HalfEpics`; one whose merged stories all shipped before is not). `release.md` lists each
@@ -1196,8 +1298,8 @@ the files it leaves.
     finished by the next one; a push that fails is said on the issue once (`LineNotOpened`,
     `harness:line-not-opened`), the release published all the same. Pressing a workflow opens none — the
     version is not there yet, and may never be. A line with a version and no branch gets one at the line's newest tag
-    (`{prefix}vX.Y.*`) when the first story of a fix of that line is taken — of a fix that has its release
-    issue: a story taken before the pass filed it waits, and nothing is pushed —, or when the fix is cut, once
+    (`{prefix}vX.Y.*`) when the first story of a fix of that line is taken — its milestone open is enough,
+    with a release issue or without —, or when the fix is cut, once
     nothing refuses it: a fix that is refused leaves no branch behind.
   - **A fix's stories.** A story a fix's milestone places (*The release of a story*) is built on its line's branch: its voyage starts from that
     branch's tip and its PR merges into it, gated and read against that branch (no merge queue; its red is its
@@ -1211,9 +1313,9 @@ the files it leaves.
     the line once the screen is lifted: it goes to that same ref, said the same, and a seat builds on the line.
     While the repository has neither that branch nor a tag of
     the line no builder takes
-    the story, said once on it (`LineMissing`, `harness:line-missing`), its release issue filed or not. A story routed to another repository is
-    built there as ever. Until a patch has a ring of its own, a patch of an older line cannot be walked on a
-    test tenant that follows the newest version: its stories wait for a hand.
+    the story, said once on it (`LineMissing`, `harness:line-missing`), with a release issue or without. A story routed to another repository is
+    built there as ever. A patch of an older line cannot be walked on a test tenant that follows the newest
+    version: where its product has no `Ring`, its stories wait for a hand.
     The fix is one story with two PRs. Its PR into the line merged (the reviewer's `Carry` event, said with
     `LineLanded`, which names the PR as `harness:line-merged:<pr>`), the story is back in Ready and owes main the
     same change: its next voyage is the carry. While the code host's list of merged PRs does not show that PR
@@ -1271,7 +1373,44 @@ the files it leaves.
     milestone, or whose parent does, or a job's checkout holds a line's branch (`RepositorySet.Lined`), a voyage
     does not read the board for its story's milestone, and a pass asks for the merges into lines only where the
     code host lists a line's branch.
-  - **The cut.** An armed issue with its scope resolved is due at once, for its product's release worker, on one
+  - **One at a time** (`ReleaseIssues.Turn`). Across products one release cuts at a time — a courtesy,
+    never a guarantee: branches, tags and marks are each product's own, so two that cut at once are only
+    slower, and in doubt the other one starts. A release is in its cut from its start (In-Progress) to its
+    published word, and holds the turn only while a live job's lock is on the issue, or while the board
+    moved the issue within the lapse a lock stands unrenewed — one clock for both. A red of its cut
+    reserves nothing, by its lock or by its moves, in work or not: builders that take a red and leave it
+    without end would hold the turn for good. Past that the release gives the turn up, whatever it waits
+    for — its red, a story, a check, a press with no answer, a machine that went off — and where no job
+    of its own starts says so (`release #N (title) gives the turn up ...`) in the plan's notes, as the
+    standup does (`cedió el turno`); it stands in line as any other. Those clocks are the board's and the
+    lock's — when the issue last moved, when its lock was last renewed —, so a restart resets
+    none. Of the releases that hold the turn, else of those this machine would start now, the first has
+    it, by: a fix of a line
+    before a version that opens one and before a preview, then the milestone's date — the furthest past,
+    then the nearest, one with no date last —, then the issue's number. A release is one to start here
+    when it has nothing left to wait for, its worker runs here and its `When` holds, the job that worker
+    would run next is the release's own — not its product's red, which does not hang from it — and that
+    job does not rest on this machine: a job that ended with nothing to do rests a while for a reason the
+    plan does not see (its suite already red at that head, a pin still to reach the default branch), and
+    its release keeps no other from starting meanwhile. Each of the others says whose turn
+    it is (`release #N (title) waits its turn behind release #M (title): one release cuts at a time`), in the
+    plan's notes and in the standup. One a person holds (`ruling`, `blocked`, `stalled`, `hand`,
+    `unwalkable`) holds no turn, and stands in that order once lifted; one that wears no one
+    product's label is nobody's to cut and holds none. Where the product has a `Ring`, one whose build is
+    out holds it only while a live job runs the release itself, however lately its walk touched it, and
+    stands in that order for its next build and for its version. Two machines read the plan
+    apart and may choose two releases, so the job takes the turn itself before its cut starts: under the fleet's one lock
+    (`releases-turn`) it reads the board and the locks again and moves its issue to In-Progress unless
+    another release has the turn; else it cuts nothing and says which. The
+    first under the lock stands In-Progress with its job's lock on it, which the second sees. The job's own
+    lock on the issue — the job that takes a red to its cut takes the issue's too — holds the turn for its
+    release as any job's does, and no lock on a red holds it for anyone: of
+    two that hold it the first in that order cuts. The lock is held for that step alone: a job that dies in its
+    cut leaves its own lock to lapse and the turn with it, and a lock a job died holding is let go by its
+    machine's next sweep, or by any machine's once it
+    lapsed. The order among a product's versions (*Version*) stands beside it. Only release issues take turns:
+    the day's cut, a rehearsal, a pin's gate and the default branch's gate are no release's turn.
+  - **The cut.** An armed issue with its scope resolved, whose turn it is, is due at once, for its product's release worker, on one
     machine: it takes the cut's lock (`HarnessLoop.CutOf`), so it never runs beside the day's cut, a red's or a
     rehearsal, and the issue's own story lock for the job's life. The job is the cut's, with these differences:
     a version is cut even with nothing new under the product's `Paths` (a preview with nothing new says so on
@@ -1415,14 +1554,141 @@ the files it leaves.
     (`#N waits: its release #R is blocked by the release #B, which has not cut its branch`). And with no
     link at all, a story standing in a version's milestone waits for every open
     milestone of the same product that opens an earlier line (`X.Y.0`) and whose release has neither started its cut nor
-    published, the one whose release issue is not filed yet included: a later
+    published, the one nobody created a release issue for included: a later
     version is not coded until every earlier line has cut (`#N waits: its release #R is blocked by
-    #M (1.3.0 has not cut its branch)`). A fix release (third number above 0) holds no other
-    line. The
+    #M (1.3.0 has not cut its branch)`), and the note of an earlier one that was never sent says so (`... is
+    blocked by the milestone `shop/v1.3` (1.3.0 has not cut its branch: nobody has created its release issue)`). A fix release (third number above 0) holds no other
+    line. Where the product's releases are walked before their version (`Ring`, below) its line's branch is there from the first
+    build, and what lands on it goes out in that version: a story of a later patch waits until every lower version of its line with an open
+    milestone is published (`#N waits: its release #R is a later patch of a line whose 1.3.0 (#M) is not published yet`). What a
+    release with a build out holds waits for none of this. The
     `blocked` label says nothing here, only the links. Only a story's start is held: its analysis takes it, a
     round on its open PR goes on, and a bug, the andon's own work, a red, what hangs from a red and the carry
     of a fix its line already holds are never held. Under an epic the note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,
     however deep, are ordered and tiered with the epics' (`epic`) from its first one.
+  - **A release walked before its version** (a product with a `Ring`; with none, everything above is all there
+    is). Its cut publishes a **build** of the version and not the version: `shop/v1.3.0-rc.1`, the next `rc` of
+    its tags, on its workflow or its machine as any cut, and as a pre-release, which no reader takes for the
+    product's newest version nor for a release of it. The issue says it with its commit (`HarnessTexts.ReleaseBuilt`,
+    `harness:release-built {tag} {sha}`) and stays In-Progress; the line's branch is born there when the version
+    opens its line, before that word, so what comes later is built on it. A job that stopped between the tag and
+    the word is finished by the next one. Only a release issue publishes such a product: the day's cut, a red's
+    cut and the last green run their suite and publish nothing, and one whose Release worker cuts packages, or
+    another repository, is refused at the start. `Ring.Needs` (`Repository`, `Version`) is the least a build
+    carries of a pinned repository to be put on a ring: a commit that pins less is refused before anything is
+    published, with `hand`. A story that joins a release whose build is out goes in its next build and sends it back to no
+    analysis. An issue closed unpublished leaves its milestone open and its ring goes; another one asked for the same version numbers its
+    builds on from there, the first cut from the default branch, and the line's branch the first issue left goes to that build where it is
+    a fast-forward, never forced. One that holds a commit the build does not stands where it is, and the release waits for a hand, with
+    `hand` and both tips named, before anything more is cut or published.
+    - **The rule**: a version is published only at a build in which every open story of the product, read from the commits it
+      carries since the last version the product published under it and whatever milestone each wears or none, was walked and closed.
+      The build's ship and the version's own job read it the same way (`BuildCarries`), by the prefix of the product's tags: a merged PR of the story the build
+      holds, whole or in part — a story's by its title, its branch, or a line of its own in its description, `Story: #N` or `Story: key#N` (in a pinned repository by the key alone), which links it here and nowhere else —, a commit its analysis named, or a commit that says it is of it — titled for it, with its number alone in
+      parentheses (`(#N)`, bare where the board's key is the repository's name, else `(key#N)`), in a `* ` line of a squash, or on a line of its own —,
+      which counts whatever the last version held of the story. A PR merged into another PR's branch counts by that one's merge, whatever story that one is of. A story
+      with stories of its own counts by its own PRs and commits as well as by them. A mention carries only a landed story with none of
+      these. A revert takes nothing out: the commits are in the build, nothing says the revert was the whole of it, and the story goes out by being walked or closed.
+      A story of another product alone is out, and one of two products or of none is in;
+      a red goes by the build's own green suite, and a `walk-on-test` story is walked after the version (below).
+    - **What cannot be told holds the version too**: a commit git does not read once it was asked of the remote (only `merge-base`'s 1 is a no), a pin's file that is not there
+      or does not match, a pinned repository that does not know the reference or the commit (`IRepository.Reaches`), a PR merged into a branch of
+      no story that no PR merged since, a landed story no PR links to and no commit names, one being built that a commit mentions where no PR of it came in since the last version, and a code host that
+      does not answer. The issue says it once for the same stories at the same build, a line for each with why and what settles it
+      (`HarnessTexts.BuildUnsure`, `harness:build-unsure {tag} {stories}`), nothing is published, and the version's job asks it all again. A landed story no PR links to is held until a person
+      names its commit — its merged PR titled `{key}#N: …` — or closes it.
+    - **What is of no story is said and holds nothing**: a merged PR of the default repository in the build that no title, branch, line of its description,
+      commit nor named fix places on a story is listed on the issue once, at the first build that holds it (`HarnessTexts.BuildStrays`, `harness:build-strays {prs}`),
+      so a person sees what goes out unwalked. A pinned repository's are not listed: what comes by the pin is there as the bump. The version's
+      job asks last, right before it publishes: a story it finds that no build's ship named is said on the issue
+      (`HarnessTexts.BuildHolds`), walked from there on, and the version waits. A story in progress whose first PR is already in the build holds it until it closes. One no worker takes from where it stands (Backlog, no column, a story with stories of its own
+      that has not landed) is said on the issue once (`HarnessTexts.BuildWaits`, `harness:build-waits {story}`): a person puts it in Released to have it walked, or closes it.
+    - **What it is** is read from the crew's words on its issue and from nothing in memory (`ReleaseRun`): a
+      harness that starts goes on from the word the last one left. A build counts for the version it is of: with the
+      milestone changed after one, that build is no longer this release's, said once on the issue
+      (`HarnessTexts.ReleaseOther`, `harness:release-other {tag}`). Its ring goes, no version is published from it, and
+      what the issue asks for now starts with a build of its own, cut from the default branch as any first one. A version
+      that was tagged at such a build and not said yet is still said and stamped by the milestone the build was cut under, unless
+      another release issue built that version.
+    - **Moved by a hand** out of Ready and In-Progress with a build out, no release job takes it: the plan's notes say
+      where it stands, its ring stays with its age, and nothing moves it back.
+    - **Turning it on**: every machine of the fleet runs a version that knows `Ring` first, and only then is the
+      setting written, on all of them. A harness with no `Ring` for the product leaves alone a release whose issue says
+      a build (`harness:release-built`, or a press for one), and notes it, since it would publish the version at a commit
+      nobody walked: in Ready as in In-Progress, so it holds no place of the product's worker, though a higher version still waits for it to publish; it still walks that release's stories on the test tenant and builds them on the default branch.
+      One in Ready whose thread does not read is left alone the same for that pass, with a note, and the pass goes on.
+    - **Its ship** (`ShipJob` on the build's tag, by whichever harness takes the `Ship` item while the issue does
+      not say it) is the stamp of a version's with these differences: what went in is this release's to walk, so a
+      landed story with no milestone is given the release's and a held one that wears a milestone of no version (a
+      sprint's, or another version's) keeps it and is this release's by the ship's word, said on the issue
+      (`HarnessTexts.BuildKept`) where it is another version's; another product's is neither. One that two releases' builds carry
+      is walked with the one its milestone names, and the other waits for that walk. It closes nothing, and says the stories it brought
+      (`harness:build-shipped {tag} {stories}`). `ReleaseIssues.ReleaseOf` answers this release for each.
+    - **Its ring** (`ReleaseRings`, once a pass, by whichever harness of the fleet takes the issue's lock). `Mode: Own`:
+      Ops is asked to make it at the build, with `hotfix` when the version is a patch, whose ring lives beside the
+      product's open release: that needs an Ops that reads the field, and one that does not refuses it while the other ring
+      lives (`ReleaseRingLives`), which is waited for. `Mode: None`: Ops is asked to update the product's test ring, one release of the
+      product at a time; once it is said up there, a hand that moves the test tenant to another build is not noticed. `Ring.Url`: a hand keeps it, and Ops is asked nothing. The ask is said
+      (`harness:ring-asked {tag}`), and the ring (`harness:ring {url} {tag}`) on Ops' `Done` alone: a build that runs
+      and whose records do not arrive is not up, and the ring still takes the next build and its removal. The issue's words and Ops' answers are read again under the lock
+      before anything is asked or said, so a word that was not written is written by the next pass and nothing is
+      asked for twice. Any login of the fleet that says the ring is up says it for all: no harness updates it, removes it nor holds it
+      as one that is not. The address is another matter, since the walker's user and password go there: a harness goes by its own
+      login's word alone, so where only another login said it, it takes no walk of the release until it has read the address
+      from Ops and said its own.
+    - **What it waits for and what it does not.** Ops silent, a 5xx or a 401: a note in the plan, and that ring
+      asked of again later, the others not held by it. A rule of Ops that ends by itself (another ring in its place, a server with no room, another act on
+      it) and a test environment where another release is walked: the same. Two hours (`ReleaseRings.Long`) after the
+      issue's last word of its builds and its ring, one still not up is said there once, with what it waits for
+      (`HarnessTexts.RingWaits`, `harness:ring-waits`) and no `hand`, since it ends by itself; it is said again only once the ring was up in between. The time the release was held counts for none of these waits: they start again when the last hold comes off. A ring not up
+      `Harness:Ops:Rings:Minutes` (60) after it was asked for, one that failed twice at a build — the first time it is
+      said (`harness:ring-failed`), and a failed make is removed and made anew; a failure at another build counts for none
+      of this one —, one Ops says is up at an address the `Ring` does not allow, and one Ops refuses by any other rule: said
+      once with Ops' reason (`harness:ring-held`), with `hand`, and asked for again once `hand` is lifted. A ring a
+      person took down in Ops, or is taking down, is said the same way (`HarnessTexts.RingTaken`) and made again
+      only once `hand` is lifted; taken down while the release already waits for a hand, it is made again with no second
+      word. The label goes before the word: where a harness stops between the two, the pass after it is lifted says it.
+      A ring that is removed to be made anew — it failed, or runs a version the milestone named before — is said so
+      (`harness:ring-anew`) and its removal asked for again every ten minutes where it fails, a hand's past the same `Minutes`. A held release keeps its ring; the plan's note says how long ago each was asked for.
+    - **Its removal** is a pass's too, for a ring that no open release wants: whoever closed the issue, or deleted it.
+      The ring is on record from before it is asked for until Ops says it is gone, as a lock named
+      `ring-{product}-{issue}` that no job holds and no sweep releases. The issue says it is removed
+      (`harness:ring-gone`) before Ops is asked, which is what tells it from a person's removal. A removal that fails is asked for again
+      after ten minutes, and then as long after as it has been failing, up to four hours (`ReleaseRings.Rarely`); two hours after the ring was said gone the issue,
+      closed or not, says once that it stays (`HarnessTexts.RingStays`, `harness:ring-stays`). It waits for a walk that runs there, as an update does, and neither for longer than `ReleaseRings.Long`
+      since this harness saw that very walk, of any story a build of the release brought: one that hangs keeps no ring. Taking `Ring` off every product leaves what lives: with nothing configured no pass reads
+      the records, so close its releases first, or take the rings down in Ops; a record left behind is let go by
+      an analyst's `unlock ring-{product}-{issue}`, on any machine, whose answer names the ring that may still be living in Ops, or by deleting that lock's ref in the repository.
+    - **Its next builds.** From its first build on a release is its line's: a story its milestone places is built on
+      the line's branch and carried to the default one, as a fix's (*A fix's stories*), a new one and one the walk
+      sent back alike. Once everything it holds landed and some of it after the build (it stands Merged), or all of it
+      is walked and the branch holds a commit the last build does not, whoever closed the story it is of, the
+      release job takes the issue again and publishes the next `rc` at that branch's tip, the whole suite and the
+      check it needs run there; its red is a story of the release. Nothing of the default branch holds it, nor does an
+      earlier line's fix owed to that branch. A story that landed anywhere else, or a branch that does not hold the build
+      before, is refused with `hand`: nothing is left out in silence. The words name the ways out there are: a PR into the line's branch; for a story no build carries, leaving
+      the milestone; for one a build carries, whatever milestone it wears, a person closing it. The next build's ship moves and names only what it brings,
+      and only that is walked again. The ring goes to it once no walk of the release's stories runs, and
+      from the build's word until the ring runs it no walk starts there.
+    - **A preview** (an issue with no milestone) is a build of the next version, `shop/v1.4.0-preview.{issue}`,
+      whatever lines the product has. It gets a ring, is walked by whoever asked for it, publishes no version and
+      brings nothing to the board; closing its issue removes its ring. A product of `Mode: None` has no ring to give one: it is refused.
+    - **Its version.** Once every story it holds is walked and closed, the ones its build brought with no milestone
+      or a sprint's included, two things follow, neither waiting for the other. Its ring of its own is removed;
+      a story that enters the release after that asks for none at a build it is not in: the ring comes with the next
+      `rc`. And the release job publishes the version, `shop/v1.3.0`, at the last build's commit, unless the line's
+      branch holds one past it, which the next `rc` brings first: no suite runs again,
+      and the workflow or the machine **builds that commit once more** under the version's number — the same source as
+      what was walked, not the same image. From its word on (`harness:release-published`) all is a version's as above:
+      the issue waits in QA, its ship stamps, the pass closes the issue and its milestone. A fix merged into an earlier
+      line after the release's first build is in no build of it: said once with `hand` before the version
+      (`ReleaseWithout`, `harness:release-without {story}`), which publishes without it once the label is lifted.
+    - **What only the test tenant proves**, a story with `walk-on-test` of a product with rings of its own, is walked
+      last: it holds neither the ring nor the version, and does hold the close. Its walk waits for the product's test
+      tenant to run a build that holds it, or its carry, and that tenant takes no pre-release: that is the version, or
+      a later one. One its walk sends back is fixed as any published version's story. A preview has none, and nothing
+      of it reaches the test tenant. A product of `Mode: None` makes no difference of the label, and needs a tenant
+      that says which build it runs (`Live.Header`): one read at its newest tag would never show a build.
   - **Limits.** A release issue is for a product released from the default repository: one whose Release worker
     names a `Repository`, or that no Release worker of the fleet cuts (a worker's `Product` is the product's
     name in `Harness:Products`), is said in the plan's notes and never cut. A milestone is one repository's: a
@@ -1641,6 +1907,17 @@ what it holds, and the last ten jobs; a list that can grow shows a few rows and 
 page), `GET /plan` the whole plan and every held story (searched, filtered by tier, 25 a page each),
 `GET /jobs` every job this machine remembers (searched, filtered by role, result and story, 25 a page),
 `GET /jobs/{id}` one job and its log, and `GET /jobs/{id}/log?tail=` its log as plain text, read backwards from its end up to a cap, a log cut says so on its first line (both need the control token: a header, or the `/login` cookie).
+
+The rings of the releases (`Rings.OpsRings`, `Harness:Ops:Rings`: `Url`, `Token` or `TokenFile`) are asked of the
+Ops that keeps the products' **test** rings, since a release's ring is a clone of its product's: where that is not
+the Ops this Harness reports to, name it here with a token that Ops issued (for any of its boxes). With no
+`Rings:Url` it is `Harness:Ops`' own `Url` and token; a `Rings:Url` with no token of its own is refused at the
+start, since a token of one Ops is sent to no other. Its doors are `release-rings` and `test-rings` under
+`api/ops/node/`. An ask answers at once with where the act stands, or with the rule that refuses it, and is
+safe to repeat: asking again is how it is followed. An Ops that is down, answers a 5xx or a page that is not
+its own, or does not know the token (said once in the log, as a warning) fails nothing: what asked waits and
+says why, and nothing is asked again for two minutes. `Minutes` is how long a ring asked for is waited for
+before a hand is.
 
 The report to Ops (`OpsReporter`, `Harness:Ops`: `Url`, `Token` or `TokenFile`, every `Minutes`): a
 `HarnessReport` POSTed to `api/ops/node/harness` — the machine, its version, its status and its stats,

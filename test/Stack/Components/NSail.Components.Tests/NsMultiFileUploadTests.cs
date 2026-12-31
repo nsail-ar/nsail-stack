@@ -163,15 +163,111 @@ public sealed class NsMultiFileUploadTests : UploadBunitContext
         Assert.Equal(savedBefore, FileStore.Saved.Count);
     }
 
-    /// <summary>Two components, one vocabulary: the list field takes the parameters the
-    /// single one takes, plus its selection cap — its Value is simply the ordered set. Nothing named Values survives,
-    /// because a parameter that switches a component between two shapes is what this story
-    /// removed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhenThePageDrawsTheFiles_EachNameIsOnTheScreenOnceAndTheFieldDrawsNone(bool preview)
+    {
+        var model = new UploadValuesModel { Images = [FileStore.Seed("a.png"), FileStore.Seed("b.png")] };
+
+        var cut = Render<UploadValuesHost>(ps => ps
+            .Add(p => p.Store, FileStore)
+            .Add(p => p.Preview, preview)
+            .Add(p => p.DrawsFiles, true)
+            .Add(p => p.Model, model));
+
+        AssertTheFieldDrawsNoFile(cut);
+        Assert.Equal(["a.png", "b.png"], cut.FindAll(".page-files li").Select(li => li.TextContent));
+        Assert.Equal(2, cut.Markup.Split("a.png").Length);
+        Assert.Equal(2, cut.Markup.Split("b.png").Length);
+        Assert.Equal("Subir", cut.Find(".ns-upload-actions button").TextContent.Trim());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhenThePageDrawsTheFiles_NoneHeldDrawsNoEmptyState(bool preview)
+    {
+        var cut = Render<UploadValuesHost>(ps => ps
+            .Add(p => p.Store, FileStore)
+            .Add(p => p.Preview, preview)
+            .Add(p => p.DrawsFiles, true));
+
+        AssertTheFieldDrawsNoFile(cut);
+        Assert.Single(cut.FindAll(".page-files"));
+        Assert.DoesNotContain("Ningún archivo elegido", cut.Markup);
+        Assert.Single(cut.FindAll(".ns-upload-actions button"));
+    }
+
+    [Theory]
+    [InlineData("Subir archivos", "Subir archivos")]
+    [InlineData(null, "Subir")]
+    [InlineData(" ", "Subir")]
+    public void TheUploadButton_ReadsAndIsAnnouncedByTheNameThePageGives(string? given, string expected)
+    {
+        var cut = Render<UploadValuesHost>(ps => ps
+            .Add(p => p.Store, FileStore)
+            .Add(p => p.UploadLabel, given));
+
+        var button = cut.Find(".ns-upload-actions button");
+
+        Assert.Equal(expected, button.TextContent.Trim());
+        Assert.Equal(expected, button.GetAttribute("aria-label"));
+    }
+
+    [Fact]
+    public void WhenThePageDrawsTheFiles_OneSelectionIsAddedAfterTheHeldInOneChangeAndRefusesByName()
+    {
+        var held = FileStore.Seed("antes.png");
+        var model = new UploadValuesModel { Images = [held] };
+
+        var cut = Render<UploadValuesHost>(ps => ps
+            .Add(p => p.Store, FileStore)
+            .Add(p => p.MaxSize, 20)
+            .Add(p => p.DrawsFiles, true)
+            .Add(p => p.Model, model));
+
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        PickMany(cut, ("uno.png", png), ("grande.png", new byte[30]), ("dos.png", png), ("otro.exe", new byte[1]));
+
+        var raised = Assert.Single(cut.Instance.Raised);
+
+        Assert.Equal(held, raised[0]);
+        Assert.Equal(["antes.png", "uno.png", "dos.png"], raised.Select(id => FileStore.GetName(id)));
+        Assert.Equal(["antes.png", "uno.png", "dos.png"], cut.FindAll(".page-files li").Select(li => li.TextContent));
+        Assert.Contains("grande.png: El archivo supera los 20 B", cut.Markup);
+        Assert.Contains("otro.exe: Tipo no aceptado", cut.Markup);
+        AssertTheFieldDrawsNoFile(cut);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void WhenThePageDrawsTheFiles_AReadOnlyOrDisabledFieldUploadsNothing(bool readOnly, bool disabled)
+    {
+        var cut = Render<UploadValuesHost>(ps => ps
+            .Add(p => p.Store, FileStore)
+            .Add(p => p.DrawsFiles, true)
+            .Add(p => p.ReadOnly, readOnly)
+            .Add(p => p.Disabled, disabled));
+
+        Assert.Single(cut.FindAll(".page-files"));
+        Assert.True(cut.Find(".ns-upload-actions button").HasAttribute("disabled"));
+    }
+
+    static void AssertTheFieldDrawsNoFile(IRenderedComponent<UploadValuesHost> cut)
+    {
+        Assert.Empty(cut.FindAll(".ns-upload-line, .ns-upload-cards, .ns-upload-card, .ns-upload-empty, .ns-upload-clear"));
+    }
+
+    /// <summary>Two components, one vocabulary: the list field takes the parameters the single one
+    /// takes, plus its selection cap, the page's own drawing of the set and the upload button's
+    /// name. None of them switches a field between holding one file and holding a set.</summary>
     [Fact]
     public void NsMultiFileUpload_ExposesTheSameShapeAsTheSingleField()
     {
         Assert.Equal(
             NsFileUploadTests.GetParameterNames(typeof(NsFileUpload)),
-            NsFileUploadTests.GetParameterNames(typeof(NsMultiFileUpload)).Where(name => name != "MaxTotalSize"));
+            NsFileUploadTests.GetParameterNames(typeof(NsMultiFileUpload)).Where(name => name is not ("Content" or "MaxTotalSize" or "UploadLabel")));
     }
 }

@@ -36,8 +36,10 @@ rather than one input. `NsFileUpload` and `NsRadioGroup` are built on it. They i
 - **`NsRadioGroup` is for a closed, unchanging option set small enough to show whole** — the
   Items/ItemValue/ItemText projection is the same one `NsSelect` reads (an `IOption` sequence
   from `GetItems<TEnum>`, or a caller's own projection), so a screen swaps one for the other
-  without touching how the list is built. `MudRadioGroup` draws no floating label of its own,
-  so it composes `NsField` for that chrome rather than the raw vendor input `NsSelect` wraps.
+  without touching how the list is built. A choice of how a screen draws what it shows is no
+  form's value: that is `NsSegmentedControl` ([hosts.md](hosts.md)). `MudRadioGroup` draws no
+  floating label of its own, so it composes `NsField` for that chrome rather than the raw vendor
+  input `NsSelect` wraps.
 - **Masks**: `NsTextField` takes a `Mask` in NSail's own vocabulary (`0` digit, `a` letter,
   `*` either, everything else a literal), presentation only — the bound value stays raw. The
   patterns are the consuming kit's knowledge (`PartyMasks`). **A date field wears none**, and
@@ -1143,6 +1145,16 @@ with partial matches, on empty results).
   `QuickAdd` escape hatch and the empty set's door below go together — one sentence, one gate,
   and no facade repeats it.
 - Its label is composed (`Common.CreateNew` + the concept), never written per entity.
+- **It can carry the text typed in the box**, so the create page opens with it. A facade asks by
+  overriding `NsLookupBase.GetCreateParameters(text)`, which answers its `CreateParameters` plus
+  the parameter that text is, and by passing `CreateRouteFor="GetCreateRoute"` beside
+  `CreateRoute`. What the text means (a name, a mail, a code) is the facade's answer, never the
+  Stack's; a facade that does not ask opens the plain route.
+  - It is **what the box shows** when the entry is taken, by click or by Enter, its ends trimmed:
+    not the term of the last search, which is an older text while the next one is still out. That
+    is why the field asks for the route, instead of the facade keeping `OnSearch`'s text.
+  - It carries **none** when the box is blank, or when it shows the reading of the value it holds,
+    which nobody typed.
 - Header fields and line-editor rows alike, zero per-row chrome.
 - **It is never smaller than the rows it follows** (cases).
 - **The `QuickAdd` entry reads in the list's type.** It stays a button, but the button's case,
@@ -1218,7 +1230,8 @@ is a place nobody opens (core doc's rule and its exception; cases). Contract:
   its own field. `StoreSelect` and `TenderMethodSelect` carry it today; any picker with a create
   route adopts it in three lines. A screen writes nothing.
 - **`CreateRoute` is the raw app route** and nothing else: the same shape
-  `NsAutocomplete.CreateRoute` takes, gated by the destination page's own attributes through the
+  `NsAutocomplete.CreateRoute` takes (there is no box here, so no typed text to carry),
+  gated by the destination page's own attributes through the
   same single gate, resolved at the anchor against the surface the field stands on.
 - **Both sentences are derived.** The concept is `Metadata.KeyFor(typeof(TItem))` — the same key
   the search prompt and the create entry read — and the act is `Common.CreateNew`; the fact is
@@ -1233,8 +1246,9 @@ is a place nobody opens (core doc's rule and its exception; cases). Contract:
 
 **One file is one field; a set of them is a different field.** `NsFileUpload` holds ONE value
 (`@bind-Value`, `Guid?`); `NsMultiFileUpload` holds an ordered set (`IReadOnlyList<Guid>`).
-They take **the same parameters** (the list field adds `MaxTotalSize`) — the list field's `Value` is simply the list — and `Preview`
-decides whether what is held is shown. **No parameter turns one into the other** (cases).
+They take **the same parameters** (the list field adds `MaxTotalSize`, `Content` and
+`UploadLabel`) — the list field's `Value` is simply the list — and `Preview` decides whether what
+is held is shown. **No parameter turns one into the other** (cases).
 
 - **A field line carries exactly ONE action icon.** Without a preview it is the upload trigger
   while empty and the **clear** once filled (replacing is clear-then-browse). **With a preview
@@ -1242,20 +1256,31 @@ decides whether what is held is shown. **No parameter turns one into the other**
   keeps the trigger, so replacing is in-place.
 - **Picking over a value REPLACES it.** The single field never holds two, never lists, never
   shows a second clear.
-- **The presentation is the house's, all of it.** The vendor is the picker and nothing else;
-  its selected-files template is suppressed. Reference case for **no `Mud*` chrome leaking
-  through an `Ns*` component**, pinned by class name in the component tests.
-- **Multi always shows the trigger.** Without a preview the files are a list, each line with
-  its own clear; with one they are thumbnail cards, each with its own clear. One selection is
-  one edit.
+- **No vendor chrome in the presentation, whoever draws it.** The vendor is the picker and
+  nothing else; its selected-files template is suppressed. Reference case for **no `Mud*` chrome
+  leaking through an `Ns*` component**, pinned by class name in the component tests. The house
+  draws the files, or the page does with `Ns*` pieces (`Content`, below).
+- **A page draws the files itself (`Content`, list field only) when lines or cards are not how it
+  shows them** — photos in a grid beside documents in a list — because drawing them outside the
+  field would show each one twice. The field then draws none of its own, no empty state either,
+  and `Preview` has no effect; the button, the picking, the checks and the refusals stay the
+  field's. **Removing a file is then the page's gesture on the same value**: a new list without
+  the id, and reordering likewise. The field does not see that edit, so the component that makes
+  it reports it, `SurfaceContext.SetDirty(this)` ([forms.md](forms.md)), and offers it only while
+  the field is writable.
+- **`UploadLabel` names the list field's button** where «Subir» does not say enough («Subir
+  archivos»): the text drawn and the name announced. Blank keeps the house's word.
+- **Multi always shows the trigger.** Unless the page draws them, the files without a preview are
+  a list, each line with its own clear; with one they are thumbnail cards, each with its own
+  clear. One selection is one edit.
 - **The order IS the value.** A multi field with a preview reorders by drag and drop and raises
   `ValueChanged` with the new order. **The cover is `Value[0]` — there is no cover flag, ever.**
 - **The list field is founded by its consumers, never in advance.**
 - **Deletion rides the SAVE.** Clearing removes an id from the value and nothing else; the
   submit carries the final set and its handler diffs. *Accepted debt: an abandoned form leaves
   an orphan asset; no sweep exists.*
-- **Empty states show the shape of what will land there** plus the trigger, so the box does not
-  change size when the first file arrives — the dashed frame carries `NsIcons.Image` as an
+- **The house's empty states show the shape of what will land there** plus the trigger, so the box
+  does not change size when the first file arrives — the dashed frame carries `NsIcons.Image` as an
   **illustration**, the one case `ns-mud.css` sizes a glyph outside the three steps.
 - **`MaxSize` defaults to 5 MB and is per control**; `NsMultiFileUpload` also caps one selection
   with `MaxTotalSize`. A file over either is refused *on the field*, named, with the limit in

@@ -87,6 +87,42 @@ public class LockSweepTests
         Assert.DoesNotContain(log.Seen, r => r.Level == LogLevel.Error);
     }
 
+    // The record of a release's ring lives as long as the ring: no job holds it, and no sweep releases it.
+    [Fact]
+    public async Task TheRecordOfAReleasesRingIsNoStaleLockHoweverOldItIs()
+    {
+        var hub = new FakeGitHub { Cuts = ["ring-acme-7", "release-acme"], LockAge = Stale };
+        using var harness = new FakeGitHub.Harness(hub, new HarnessOptions
+        {
+            Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }],
+            Products = { ["acme"] = new ProductOptions { Name = "Acme", Labels = ["area:acme"], Ring = new RingOptions { Domain = "acme.test" } } },
+        });
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.Equal(1, hub.Deletes);
+        Assert.Contains("is no job's", (await harness.Loop.Unlock("ring-acme-7")).Refused);
+        Assert.Equal(1, hub.Deletes);
+    }
+
+    // With no product's releases walked on a ring any more nothing reads the record: it stays until a hand asks for it to go.
+    [Fact]
+    public async Task TheRecordOfARingIsLetGoByAHandOnceNoProductHasRings()
+    {
+        var hub = new FakeGitHub { Cuts = ["ring-acme-7"], LockAge = Stale };
+        using var harness = new FakeGitHub.Harness(hub, new HarnessOptions { Machine = "another", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = FakeGitHub.Repo }] });
+
+        await harness.Start();
+        Assert.Equal(0, hub.Deletes);
+
+        var (refused, left) = await harness.Loop.Unlock("ring-acme-7");
+
+        Assert.Null(refused);
+        Assert.Contains("the ring of acme's release #7, which may still be living in Ops", left);
+        Assert.Equal(1, hub.Deletes);
+    }
+
     [Fact]
     public async Task ACutLockWhoseDeleteGitHubFailsStaysForTheNextPassAndThePassPlansOn()
     {
@@ -152,6 +188,22 @@ public class LockSweepTests
         Assert.Equal("cut lock sweep left for the next pass — the provider answered {ProviderStatus}", skipped.Template);
         Assert.Equal(503, skipped.Value("ProviderStatus"));
         Assert.DoesNotContain("Server Error", skipped.Flattened, StringComparison.Ordinal);
+    }
+
+    // The lock the fleet's turn is taken under is held for one step and renewed by no beat: one a job died
+    // holding is released by the cuts' sweep, and the turn is the next release's to take.
+    [Fact]
+    public async Task TheTurnsLockADeadJobLeftIsSweptAsACutsIs()
+    {
+        var hub = new FakeGitHub { Cuts = [ReleaseJob.TurnLock], LockAge = Markers.ClaimLapse + TimeSpan.FromMinutes(1) };
+        var log = new Records();
+        using var harness = new FakeGitHub.Harness(hub, log: log);
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.Equal(1, hub.Deletes);
+        Assert.Contains(log.Seen, r => r.Template == "{Lock}: lock released — {Why}" && Equals(r.Value("Lock"), ReleaseJob.TurnLock));
     }
 
     // A pin's gate's lock (HarnessLoop.CutOf) is the cuts' sweep's: one a dead harness left unrenewed is released.

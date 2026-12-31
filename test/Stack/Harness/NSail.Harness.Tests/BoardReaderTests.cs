@@ -173,6 +173,10 @@ public class BoardReaderTests
         Assert.Equal(new Milestone(4, "shop/v1.2", false), worn.ParentMilestone);
         Assert.Equal(2, worn.OpenSubIssues);
         Assert.Equal(new Milestone(13, "Sprint 12", false), bare.Milestone);
+        // The board's own list says when each was opened: its time is counted from there.
+        Assert.Contains("nodes{number title createdAt dueOn", GitHubBoard.MilestonesQuery);
+        using var listed = System.Text.Json.JsonDocument.Parse("""{"number":14,"title":"shop/v1.4","createdAt":"2026-12-29T20:17:00Z","dueOn":null,"state":"OPEN","issues":{"totalCount":2}}""");
+        Assert.Equal(new Milestone(14, "shop/v1.4", true, null, 2, new DateTimeOffset(2026, 12, 29, 20, 17, 0, TimeSpan.Zero)), GitHubBoard.MilestoneIn(listed.RootElement));
         Assert.Null(bare.ParentMilestone);
         Assert.Null(Parse("null").Milestone);
         Assert.False(Parse("null").InVersion);

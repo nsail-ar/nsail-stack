@@ -84,6 +84,11 @@ The footer rule in its crispest form: facturar is important — big, at the bott
 but not `Main`. On a document's page the *next* transition IS the dominant next action, so
 making it the hero applies the emphasis rule rather than bending it.
 
+Finalizar and Cancelar on a long record, a project, are the opposite case: each is pressed at most
+once, and at the foot it would stand beside the next step on every visit until then. So an act that
+ends a record may stand in the title row's menu. Anular on a sale ends it too and stays at the foot,
+because it moves money.
+
 ## A field nobody will type is not a field
 
 The case was the cotización: the exchange rate reads from Banco Nación through a service, never
@@ -366,7 +371,8 @@ correct only because a rooted main-surface resolution happens to be the identity
 The cascade crosses with the fragment instead. `NsAutocomplete` holds the hosting surface as a
 cascading parameter of its own, and a `CascadingValue` provides where it RENDERS, not where it
 was written — so the create entry opens with one, and the `NsLink` inside it sees the surface
-the lookup stands on. The lookup hands down the raw route (`CreateRoute`) and the target
+the lookup stands on. The lookup hands down the raw route (`CreateRoute`, and `CreateRouteFor`
+where it carries the typed text) and the target
 (`CreateTarget`); the leaf resolves them; the keyboard's Enter on the entry resolves through the same surface and `Follow`; a browser
 target never reaches `Follow` (it opens no surface), so Enter opens that tab itself, as the anchor's
 click does. A field with no cascade provides null and
@@ -407,8 +413,9 @@ which one, does not open it).
 
 On the Branding Logo tab, a field that rendered as a list because a second binding happened to
 be supplied was one component wearing two shapes — a logo tab, where the tabs ARE the variant
-split, read as a multi-file control. Hence: same parameters (the list adds a selection total cap), and no parameter turns
-`NsFileUpload` into `NsMultiFileUpload`.
+split, read as a multi-file control. Hence: same parameters, and no parameter turns
+`NsFileUpload` into `NsMultiFileUpload`. What the list adds (a selection total cap, `Content`,
+`UploadLabel`) leaves it holding a set.
 
 ---
 

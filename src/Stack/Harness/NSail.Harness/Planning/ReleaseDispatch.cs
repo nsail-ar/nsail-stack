@@ -15,14 +15,14 @@ public sealed record ReleaseDispatch(string Sha, string? Version, string? Before
     // The milestone the issue wore when it said the press (Markers.ReleaseMilestone); none for a preview.
     public int? Milestone { get; init; }
 
-    // Null for an issue that pressed nothing, or published since.
+    // Null for an issue that pressed nothing, or published since — its version, or the build it pressed for.
     public static ReleaseDispatch? Last(IReadOnlyList<StoryComment> comments, Markers markers, string login)
     {
         ReleaseDispatch? last = null;
         foreach (var c in comments.Where(c => markers.Wrote(c, login)))
         {
             if (Markers.ReleaseDispatchedOf(c.Body) is { } pressed) last = new ReleaseDispatch(pressed.Sha, pressed.Version, pressed.Before, c.At) { Milestone = Markers.ReleaseMilestoneOf(c.Body) };
-            else if (markers.Says(c, Markers.ReleasePublished, login)) last = null;
+            else if (markers.Says(c, Markers.ReleasePublished, login) || Markers.ReleaseBuiltOf(c.Body) is not null) last = null;
             else if (last is not null && markers.Says(c, Markers.ReleaseOverdue(last.Sha), login)) last = last with { Said = true };
         }
         return last;

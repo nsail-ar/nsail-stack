@@ -168,7 +168,9 @@ npm. `npm run build` writes `dist/` — `@nsail/stack`'s `build.mjs` also copies
 catalog from `NSail.Components.Mud` into it, so the tarball needs nothing outside itself.
 A release packs both at the NuGet version and attaches them to its page, and `publish.yml` puts
 a version on npm once a product has released on it, by npm's Trusted Publishing; the checkout's
-own `0.1.0` never reaches npm.
+own `0.1.0` never reaches npm. A client that takes them from npm is not moved by the Stack's pin,
+which moves the NuGet packages alone: after its `publish` job, `publish.yml` opens a story in the
+monorepo when its Site has fallen behind (`.github/react-packages-behind.sh` says when).
 
 A kit or app package imports both; nothing below `@nsail/ui` names a component.
 
@@ -199,7 +201,7 @@ caller's `signal`, whose abort stays an `AbortError`.
 | `NsSelect` | ui | A pick inside an `NsForm` over options the page hands it, as `{ value, text }` pairs — the text is data in hand (a product's name), never a sentence typed in a page — drawn in `NsField`'s box, labelled by the member's key (or `label`), with an empty first option while the member is nullable or unset and its refusals under it; a pick over an enum is `NsField`'s own |
 | `NsPasswordField` | ui | A string member typed masked in `NsField`'s box, labelled and bounded as `NsField` is, its refusals under it; a control at its end comes with the first character and shows and hides what was typed, named by `Components.NsPasswordField.Show` / `.Hide`; `autoComplete` is the screen's (`current-password` on a sign-in, `new-password` where one is set) — the strength bar and the stored mark are the Blazor twin's alone |
 | `NsLink`, `NsIcon` | ui | A link whose `text` is a key, its `icon` a glyph beside the word, an anchor in every face (`inline`, or `NsButton`'s `default` and `primary`) so it is followed from the keyboard and a plain click goes to `onNavigate` (a modified one stays the browser's); an empty `href`, a scheme other than `http`, `https`, `mailto`, `tel` or `otpauth`, or one the browser reads as another host or scheme, draws it disabled with no `href`, as the Blazor twin does ([ui/actions.md](ui/actions.md)); a glyph is a path on the 960 grid drawn in the ink of what it names, or a mark — `{ viewBox, paths }` in the space it was drawn in (a brand's `0 0 24 24`), each path keeping its own fill |
-| `NsRadioGroup`, `NsEmpty` | ui | A segmented choice over an enum member, every value in sight and one always the answer; a region that arrived empty, said by a key with the act that fills it (`NsTable`'s empty answer) — never a read that failed, which is `NsLoad`'s |
+| `NsRadioGroup`, `NsEmpty` | ui | A choice over an enum member of a form, every value in sight and one always the answer; a region that arrived empty, said by a key with the act that fills it (`NsTable`'s empty answer) — never a read that failed, which is `NsLoad`'s |
 
 **The Stack's sentences are the Blazor catalog's.** `Strings` reads `Common.*`,
 `Actions.*` and `Problems.*` from the very `strings*.json` that

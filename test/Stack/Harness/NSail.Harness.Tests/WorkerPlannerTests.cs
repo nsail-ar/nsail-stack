@@ -174,7 +174,7 @@ public class WorkerPlannerTests
     {
         var f = new Fixture().Story(1, "Ready").Story(2, "Analyze");
 
-        var plan = WorkerPlanner.Make(f.Build(), Workers, new PlannerOptions(), w => w.Name != "develop");
+        var plan = WorkerPlanner.Make(f.Build(), Workers, new PlannerOptions(), (w, _) => w.Name != "develop");
 
         Assert.Equal(["analyze #2 (analyze)"], plan.Items.Select(i => i.ToString()));
     }
