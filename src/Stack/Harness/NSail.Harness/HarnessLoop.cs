@@ -1793,6 +1793,7 @@ public sealed class HarnessLoop(
                     await ReleasePairs.Refuse(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Refusals(), o.Texts, log, stop);
                     await ReleasePairs.Tell(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Words(o.Texts), o.Texts, _told, log, stop);
                     await ReleasePairs.Return(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Regrown(), o.Texts, _joined, DateTimeOffset.UtcNow, log, stop);
+                    await ReleasePairs.Start(board, pairs.Unstarted(), log, stop);
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
                         pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, _stamps, log, stop,
                         columnless: pairs.Columnless(), unlabelled: pairs.Unlabelled(), published: async (release, ct) => await ReleaseIssues.SaysPublished(board, release, jobs.Markers, await jobs.Repo.Login(ct), ct));

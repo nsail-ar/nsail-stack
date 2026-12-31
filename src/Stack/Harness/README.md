@@ -1226,7 +1226,11 @@ the files it leaves.
     another product's is a pair no job can cut, below), and one that stands in no column — a version's, or a
     preview of one product — is put in Analyze, the board asked again before the write: Backlog is a
     person's way of parking one, and the keeper that puts whatever stands in no column in Backlog takes no
-    release issue, as no keeper does before it published. A milestone an open release issue recorded at
+    release issue, as no keeper does before it published. The stories of a fix (`X.Y.Z`, Z above 0) are sent with
+    it: while its release issue stands in Analyze or Ready under no hold but `blocked`, a story it places that
+    stands in Backlog is put in Analyze too (`ReleaseIssues.Unstarted`), unless something holds it — a hold's
+    label, an open blocker, parts of its own. So Backlog parks no story of a sent fix: a hold does, or taking it
+    off the milestone. A version that opens a line leaves its Backlog alone. A milestone an open release issue recorded at
     its cut (`harness:release-milestone`, with its press, its published word or its walk) has its issue,
     whatever that issue wears since. A build published with a suffix
     (`x.y.z-suffix`, a pre-release) is no release of its product: it is neither its last release nor a line's
@@ -1259,10 +1263,10 @@ the files it leaves.
   - **Its analysis** takes it in Analyze, whatever
     hangs from it, with the same seat and prompt: the seat reads `release.md` (the product, the version its
     milestone names and whether its tag is free — or that it is a preview —, the milestone with its due date and
-    how many issues wear it, the last published version, the milestone's issues with each one's stage, whether
-    it merged and what hangs from it, what hangs from the release, its blockers, what the default branch
-    carries beyond both — which ships in the cut too, and is walked too —, and the epics the cut would ship
-    half done; titles fenced; for one that came back, that an earlier analysis stands on the issue and
+    how many issues wear it, the last published version — a fix's, of its line, with the branch it is cut from —, the milestone's issues with each one's stage, whether
+    it merged and what hangs from it, what hangs from the release, its blockers, what the branch it is
+    cut from — the default one, or a fix's line's — carries beyond both, which ships in the cut too, and is walked too, and the epics the cut would ship
+    half done (a fix's ships none); titles fenced; for one that came back, that an earlier analysis stands on the issue and
     which stories joined its scope and left it since that one read it, or that it recorded none) and ends `ready`, which arms it, or `ruling`
     (`hand` as ever). Its comment records what the issue asked for as the seat read it
     (`harness:release-analyzed`: the version, or a preview): a cut whose issue asks for something else by

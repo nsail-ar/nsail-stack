@@ -422,6 +422,22 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             .Select(i => i.Number).Order()];
     }
 
+    // The stories of a fix (`X.Y.Z`, Z above 0) whose release issue was sent — it stands in Analyze or Ready, and no person
+    // stopped it — that still stand in Backlog, where no worker takes them, each with that release: the pass puts them in
+    // Analyze (ReleasePairs.Start). A version that opens a line is still being filled, and its Backlog may be on purpose.
+    // Not one something holds: a label of a person's or of the machine's, an open blocker, parts of its own, a walked
+    // build that carries it, or a merge into the line whose carry it owes.
+    public IReadOnlyList<(int Release, int Story)> Unstarted()
+    {
+        if (label is null) return [];
+        var sent = issues.Where(i => IsRelease(i) && i.Stage is Stages.Analyze or Stages.Ready && !Labels.Held.Any(l => l != Labels.Blocked && i.Has(l)) && !Published.Contains(i.Number)
+            && i.Milestone is { Open: true } && VersionOf(i) is { } version && !ReleaseVersion.OpensLine(version) && !Passed(ProductOf(i.Labels, products)!, version) && Mispaired(i) is null).Select(i => i.Number).ToHashSet();
+        if (sent.Count == 0) return [];
+        return [.. issues.Where(s => s.Stage == Stages.Backlog && !IsRelease(s) && !red(s) && s.SubIssues == 0 && s.OpenBlockers.Count == 0
+                && !Labels.Held.Concat(Labels.Locks).Any(s.Has) && !OwesMain.ContainsKey(s.Number) && CarriedBy(s) is null).OrderBy(s => s.Number)
+            .Select(s => (Release: ReleaseOf(s)?.Number, Story: s.Number)).Where(s => s.Release is { } release && sent.Contains(release)).Select(s => (s.Release!.Value, s.Story))];
+    }
+
     // The open release issues that wear a version's milestone and no product's label, each with the first
     // label of the product its milestone names: the pass adds it (ReleasePairs). One that wears another
     // product's label, or those of several, is a person's to fix (Mispaired).

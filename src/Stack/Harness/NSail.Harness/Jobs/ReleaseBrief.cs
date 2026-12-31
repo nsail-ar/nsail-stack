@@ -175,13 +175,18 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         return log.ExitCode == 0 ? ShipJob.Named(log.Output, key) : [];
     }
 
+    // Whether it asks for a fix of a line (`X.Y.Z`, Z above 0): built on the line's branch and cut from it.
+    public bool Fix => Version is { } version && !ReleaseVersion.OpensLine(version);
+
     // The open epics of the product the cut would ship half done: the default branch is cut whole, so the
     // stories of an epic that merged and no release holds yet (`Merged`) go in this cut, while others of it
     // are still to merge and are not this release's (`Outside`: they wear another milestone, or none that
     // places them here). An epic may span two versions on purpose: whether it holds the release is its
-    // analysis's to say. One whose merged stories all shipped before has nothing in this cut.
+    // analysis's to say. One whose merged stories all shipped before has nothing in this cut. A fix ships
+    // none: what merged into the default branch is not in its cut.
     public IReadOnlyList<(Issue Epic, IReadOnlyList<Issue> Merged, IReadOnlyList<Issue> Outside)> HalfEpics()
     {
+        if (Fix) return [];
         var labels = ReleaseIssues.Products(Options).GetValueOrDefault(Product) ?? [];
         var tree = Tree;
         var half = new List<(Issue, IReadOnlyList<Issue>, IReadOnlyList<Issue>)>();
