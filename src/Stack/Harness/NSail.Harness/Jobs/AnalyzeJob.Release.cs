@@ -18,7 +18,7 @@ namespace NSail.Harness.Jobs;
 public sealed partial class AnalyzeJob
 {
     // What a story's analysis writes and a release's does not use.
-    static readonly string[] StoryOutputs = ["parts", "root", "tests.txt", "fix.txt", "triage.txt", "protected.txt", "body.md"];
+    static readonly string[] StoryOutputs = ["parts", "root", "tests.txt", "fix.txt", "triage.txt", "protected.txt", "waits.txt", "body.md"];
 
     // How deep `release.md` follows what hangs from an issue of the release's milestone.
     const int TreeDepth = 4;
@@ -191,6 +191,7 @@ public sealed partial class AnalyzeJob
         var (numbers, unread) = Numbered(written, ctx.Names.Key);
         var refused = unread.ToList();
         var inside = new List<string>();
+        var rings = new List<string>();
         var linked = await ctx.Board.BlockedBy(n, ct);
         var release = numbers.Any(b => !linked.Contains(b)) ? await ReleaseBrief.Read(ctx, n, ct) : null;
         var releases = release?.Tree;
@@ -204,6 +205,11 @@ public sealed partial class AnalyzeJob
                     inside.Add($"#{blocker}");
                     continue;
                 }
+                if (releases?.WaitsFor(blocker, n) is { } ring)
+                {
+                    rings.Add(ReleaseIssues.Said(ring));
+                    continue;
+                }
                 await ctx.Board.Block(n, blocker, ct);
             }
             catch (ProviderException)
@@ -211,7 +217,7 @@ public sealed partial class AnalyzeJob
                 refused.Add($"#{blocker}");
             }
         }
-        return string.Join(" ", new[] { NotTaken(ctx.Texts.ReleaseBlockersRefused, refused), NotTaken(ctx.Texts.ReleaseBlockersInside, inside) }.OfType<string>()) is { Length: > 0 } said ? said : null;
+        return string.Join(" ", new[] { NotTaken(ctx.Texts.ReleaseBlockersRefused, refused), NotTaken(ctx.Texts.ReleaseBlockersInside, inside), NotTaken(ctx.Texts.ReleaseBlockersRing, rings) }.OfType<string>()) is { Length: > 0 } said ? said : null;
     }
 
     // `scope.txt`: each open story that wears no milestone takes the release's, and keeps what it hangs

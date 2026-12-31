@@ -946,6 +946,105 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.NotEqual("Unwalkable", outcome.Event);
     }
 
+    // The four forms in which an analysis said what its story does not wait for, and the harness linked it.
+    [Theory]
+    [InlineData("**Waits** — nothing here. Not waited on: #2 and #3.")]
+    [InlineData("**Waits** — #2, #3 touch the same screen: a rebase, not a wait.")]
+    [InlineData("**Waits** — No open story. #2 and #3 change the same file, a rebase, not a wait.")]
+    [InlineData("**Waits** — Known collision: #2, this half lands first.")]
+    public async Task AnAnalysisLinksWhatItsFileNamesAndNothingItsWordsDo(string waits)
+    {
+        void Others(MemoryBoard b)
+        {
+            foreach (var n in new[] { 3, 4 }) b.Add(n, stage: Stages.Ready);
+            b.Cards[2].Stage = Stages.Ready;
+            b.Cards[2].ClosedAt = null;
+        }
+
+        var (none, first) = await Run(new Analyst(null, comment: waits) { Reading = Leaves(("waits.txt", "")) }, "a story", Others);
+        Assert.Equal("Ready", first.Event);
+        Assert.Empty(none.Cards[1].Blockers);
+        Assert.DoesNotContain(Labels.Blocked, none.Cards[1].Labels);
+
+        var (one, second) = await Run(new Analyst(null, comment: waits) { Reading = Leaves(("waits.txt", "#4\nthe seam\n")) }, "a story", Others);
+        Assert.Equal("Ready", second.Event);
+        Assert.Equal([4], one.Cards[1].Blockers);
+        Assert.Contains(Labels.Blocked, one.Cards[1].Labels);
+        Assert.Contains("Not linked as blockers (`waits.txt`), each line is one story of this board, `#123`: `the seam`.", one.Cards[1].Comments[0].Body);
+    }
+
+    [Fact]
+    public async Task AnAnalysisWhoseWordsNameAWaitAndThatLeftNoFileIsSentAgain()
+    {
+        var (board, outcome) = await Run(new Analyst(null, comment: "**Waits** — #3 (its seam)"), "a story", b => b.Add(3, stage: Stages.Ready));
+
+        Assert.True(outcome.Failed);
+        Assert.Empty(board.Cards[1].Blockers);
+        Assert.Contains("name #3 as a story to wait for, and it left no `waits.txt`", Assert.Single(board.Cards[1].Comments).Body);
+    }
+
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("ruling")]
+    public async Task ABlockerThatWaitsForTheStoryItselfIsNeverLinked(string verdict)
+    {
+        var (board, outcome) = await Run(new Analyst(null, verdict) { Reading = Leaves(("waits.txt", "#3\n#5\n")) }, "a story", b =>
+        {
+            b.Add(3, stage: Stages.Backlog).OpenBlockers.Add(4);
+            b.Add(4, stage: Stages.Ready).OpenBlockers.Add(1);
+            b.Add(5, stage: Stages.Ready);
+        });
+
+        Assert.DoesNotContain(3, board.Cards[1].Blockers);
+        if (verdict == "ruling")
+        {
+            Assert.Equal("Ruling", outcome.Event);
+            Assert.Equal([5], board.Cards[1].Blockers);
+            return;
+        }
+        Assert.True(outcome.Failed);
+        Assert.Empty(board.Cards[1].Blockers);
+        Assert.Contains("neither would ever be built: #3 → #4 → #1.", Assert.Single(board.Cards[1].Comments).Body);
+    }
+
+    // One of a later version of the same product is built only once this story's version has cut.
+    [Fact]
+    public async Task ABlockerOfALaterVersionIsRefusedAndOneOfAnEarlierIsLinked()
+    {
+        _releaseLabel = "release";
+        void Planned(MemoryBoard b)
+        {
+            b.Cards[1].Milestone = b.Plan("shop/v1.4.0").Number;
+            b.Add(3, stage: Stages.Ready, labels: ["area:shop"]).Milestone = b.Plan("shop/v1.5.0").Number;
+            b.Add(4, stage: Stages.Ready, labels: ["area:shop"]).Milestone = b.Plan("shop/v1.3.0").Number;
+        }
+
+        var (later, refused) = await Run(new Analyst(null) { Reading = Leaves(("waits.txt", "#3\n")) }, "a story", Planned, "area:shop");
+        Assert.True(refused.Failed);
+        Assert.Empty(later.Cards[1].Blockers);
+        Assert.Contains("#3 → #1.", Assert.Single(later.Cards[1].Comments).Body);
+
+        var (earlier, ready) = await Run(new Analyst(null) { Reading = Leaves(("waits.txt", "#4\n")) }, "a story", Planned, "area:shop");
+        Assert.Equal("Ready", ready.Event);
+        Assert.Equal([4], earlier.Cards[1].Blockers);
+    }
+
+    // A part names an earlier one by its token in its own file too, and its words link nothing more.
+    [Fact]
+    public async Task APartLinksWhatItsFileNamesAndOneThatOnlySaysItInWordsIsRefused()
+    {
+        var seat = Splitter();
+        seat.Parts[1]["body.md"] = "Use the seam. Near #2, and it waits on #2 for nothing.";
+        var (refused, no) = await Run(seat, "a story", "area:shop");
+        Assert.True(no.Failed);
+        Assert.Empty(refused.Cards[1].Children);
+
+        seat.Parts[1]["waits.txt"] = "__PART_1__\n";
+        var (board, outcome) = await Run(seat, "a story", "area:shop");
+        Assert.Equal("Split", outcome.Event);
+        Assert.Equal([100], board.Cards[101].Blockers);
+    }
+
     // A change in the library and its use in the product: the second waits on the first.
     static Analyst Splitter()
     {

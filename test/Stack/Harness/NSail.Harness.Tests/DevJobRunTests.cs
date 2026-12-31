@@ -1366,6 +1366,28 @@ public partial class DevJobRunTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("waits for no hand"));
     }
 
+    // Before a voyage, words link only where no analysis filed the story's blockers: one a hand took off stays off.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStorysWordsLinkABlockerBeforeItsVoyageOnlyWhereNoAnalysisShapedIt(bool shaped)
+    {
+        await Seed();
+        var board = Board();
+        board.Cards[1].Body = "Blocked by #2";
+        board.Add(2, title: "other", stage: Stages.Ready);
+        if (shaped) board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow, "**Waits** — #2, a rebase, not a wait.\n\n— Timo", board.Actor));
+
+        await Run(new Asking("handoff.md", "Nothing changed."), board, new Lines(), configure: o =>
+        {
+            o.Seats["timo"] = new AgentOptions { Signature = "— Timo", Model = "m", Prompt = "analyze" };
+            o.Workers["analyze"] = new WorkerOptions { Type = "Analyze", Seat = "timo" };
+        });
+
+        int[] linked = shaped ? [] : [2];
+        Assert.Equal(linked, board.Cards[1].Blockers);
+    }
+
     [Fact]
     public async Task AWallLinksTheBlockerItNamesSoTheBlockedRuleCanLiftIt()
     {

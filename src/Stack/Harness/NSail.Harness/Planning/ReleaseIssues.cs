@@ -650,9 +650,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
 
     // The open issues as a job reads them, with what places this story among them; null where the board has no
     // release issues, or the story is not open.
-    internal static async Task<(ReleaseIssues Tree, Issue Story)?> Around(IBoard board, IRepository repo, HarnessOptions options, int story, CancellationToken ct)
+    // `any`: read with no release issues too, where only links and epics hold a story. `published`: which of these
+    // release issues say they published.
+    internal static async Task<(ReleaseIssues Tree, Issue Story)?> Around(IBoard board, IRepository repo, HarnessOptions options, int story, CancellationToken ct,
+        bool any = false, Func<IEnumerable<Issue>, Task<IReadOnlySet<int>>>? published = null)
     {
-        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
+        var label = options.Board.ReleaseLabel is { Length: > 0 } set ? set : null;
+        if (label is null && !any) return null;
         var issues = await board.Stories(ct);
         if (issues.FirstOrDefault(i => i.Number == story) is not { } issue) return null;
         var open = issues.Select(i => i.Number).ToHashSet();
@@ -670,6 +674,7 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
         {
             Above = above,
             Worn = worn,
+            Published = published is null || label is null ? new HashSet<int>() : await published(issues.Where(i => i.Has(label))),
             Rings = RingsOf(options),
             Runs = await ReleaseRun.All(board, options, new Markers(options.ReviewMarker, options.MarkerAuthors), repo.Login, issues, ct),
             Prefixes = PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
@@ -800,13 +805,137 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // their version: the line's branch is there from its first build, and what lands on it goes out in that version.
     (Milestone Milestone, Issue? Issue, string Version)? Below(Milestone worn)
     {
-        if (!worn.Open || VersionOf(worn) is not { } mine || !Rings.ContainsKey(mine.Product) || Passed(mine.Product, mine.Version)) return null;
+        return BelowOnes(worn).Select(v => ((Milestone, Issue?, string)?)v).FirstOrDefault();
+    }
+
+    IEnumerable<(Milestone Milestone, Issue? Issue, string Version)> BelowOnes(Milestone worn)
+    {
+        if (!worn.Open || VersionOf(worn) is not { } mine || !Rings.ContainsKey(mine.Product) || Passed(mine.Product, mine.Version)) return [];
         return Milestones.Concat(issues.Select(i => i.Milestone).OfType<Milestone>()).Where(m => m.Open && m.Number != worn.Number).DistinctBy(m => m.Number)
             .Select(m => (Milestone: m, Named: VersionOf(m))).Where(m => m.Named is { } theirs && string.Equals(theirs.Product, mine.Product, StringComparison.OrdinalIgnoreCase)
                 && ReleaseVersion.LineOf(theirs.Version) == ReleaseVersion.LineOf(mine.Version) && ReleaseVersion.Compare(theirs.Version, mine.Version) < 0 && !Passed(theirs.Product, theirs.Version))
             .OrderBy(m => m.Named!.Value.Version, Comparer<string>.Create(ReleaseVersion.Compare))
-            .Select(m => ((Milestone, Issue?, string)?)(m.Milestone, ReleaseIn(m.Milestone), m.Named!.Value.Version)).FirstOrDefault();
+            .Select(m => (m.Milestone, ReleaseIn(m.Milestone), m.Named!.Value.Version));
     }
+
+    // Why a story waits for another, as numbers from the one to the other: the shortest way, each waiting for the
+    // next (Holders). Null where the first does not wait for the other.
+    public IReadOnlyList<int>? WaitsFor(int story, int other)
+    {
+        var from = new Dictionary<int, int>();
+        var next = new Queue<int>([story]);
+        while (next.TryDequeue(out var at))
+        {
+            foreach (var holder in Holders(at))
+            {
+                if (holder != other && (holder == story || from.ContainsKey(holder))) continue;
+                from[holder] = at;
+                if (holder != other)
+                {
+                    next.Enqueue(holder);
+                    continue;
+                }
+                var way = new List<int> { other };
+                for (var back = at; ; back = from[back])
+                {
+                    way.Insert(0, back);
+                    if (back == story) return way;
+                }
+            }
+        }
+        return null;
+    }
+
+    // A way of WaitsFor in words.
+    public static string Said(IReadOnlyList<int> way)
+    {
+        return string.Join(" → ", way.Select(n => $"#{n}"));
+    }
+
+    // The rings of the board: open issues that wait for each other in a circle, so that none of them can start.
+    // One way round for each set of issues that wait for one another, opened by its lowest number.
+    public IReadOnlyList<IReadOnlyList<int>> Circles()
+    {
+        var rings = new List<IReadOnlyList<int>>();
+        var known = new HashSet<int>();
+        foreach (var number in issues.Select(i => i.Number).Order())
+        {
+            if (known.Contains(number) || Holders(number).Count == 0 || WaitsFor(number, number) is not { } ring) continue;
+            rings.Add(ring);
+            known.UnionWith(issues.Select(i => i.Number).Where(i => i == number || WaitsFor(number, i) is not null && WaitsFor(i, number) is not null));
+        }
+        return rings;
+    }
+
+    readonly Dictionary<int, IReadOnlyList<int>> _holders = [];
+
+    // The open issues this one waits for before it can start — or, a release, before it can cut — as the plan holds it: its
+    // blockers still to land, those of an epic above it, and what must cut or publish before its version is built
+    // (Blocked). What waits for an epic waits for its open parts, and what waits for a release for all its cut does.
+    IReadOnlyList<int> Holders(int number)
+    {
+        if (_holders.TryGetValue(number, out var read)) return read;
+        return _holders[number] = _byNumber.TryGetValue(number, out var issue) && !Resolved(issue, []) ? [.. HoldersOf(issue).Where(h => h.Number != number || issue.OpenBlockers.Contains(number)).Select(h => h.Number).Distinct().Order()] : [];
+    }
+
+    IEnumerable<Issue> HoldersOf(Issue issue)
+    {
+        IEnumerable<Issue> Open(IEnumerable<int> blockers)
+        {
+            return blockers.Select(b => _byNumber.GetValueOrDefault(b)).OfType<Issue>().Where(b => !Resolved(b, []));
+        }
+        if (IsRelease(issue))
+        {
+            return HasCut(issue) ? [] : Open(issue.OpenBlockers).Concat(issue.Milestone is { } worn ? Parts(worn) : []);
+        }
+        if (issue.SubIssues > 0) return Children[issue.Number].Where(c => !Resolved(c, []));
+        var own = Open(issue.OpenBlockers);
+        // Only a story's start is held by what stands above it, and a red's or a bug's by nothing but its own.
+        return label is null || red(issue) || issue.Has(Labels.Bug) || Stages.Building(issue.Stage) ? own : own.Concat(OverIt(issue)).Concat(Before(issue));
+    }
+
+    // The blockers of the epics above the story, but the ones that hang from the epic they block.
+    IEnumerable<Issue> OverIt(Issue story)
+    {
+        var seen = new HashSet<int> { story.Number };
+        for (var above = Over(story); above is not null && !IsRelease(above) && !red(above) && seen.Add(above.Number); above = Over(above))
+        {
+            foreach (var b in above.OpenBlockers.Select(b => _byNumber.GetValueOrDefault(b)).OfType<Issue>())
+            {
+                if (b.Number != above.Number && b.Number != story.Number && !Under(b, above) && !(IsRelease(b) && HasCut(b)) && !Resolved(b, [])) yield return b;
+            }
+        }
+    }
+
+    // What must cut or publish before the story's version is built: the release that blocks its release, every
+    // version that opens an earlier line and has not cut, and the lower ones of a patch's own line — each by its release
+    // issue, or by its stories where nobody created one.
+    IEnumerable<Issue> Before(Issue story)
+    {
+        var (worn, release) = Placed(story);
+        if (release is not null && (Walking(release) is not null || Published.Contains(release.Number))) return [];
+        IEnumerable<Issue> held = release is not null && Behind(release) is { } ahead ? [ahead] : [];
+        if (worn is null) return held;
+        return held.Concat(EarlierOnes(worn).Concat(BelowOnes(worn)).SelectMany(v => v.Issue is { } issue ? [issue] : Parts(v.Milestone)));
+    }
+
+    // What a version still waits for by its scope: each open story of its milestone, and for one that has parts its open parts.
+    IReadOnlyList<Issue> Parts(Milestone milestone)
+    {
+        if (_parts.TryGetValue(milestone.Number, out var read)) return read;
+        var parts = new SortedDictionary<int, Issue>();
+        var seen = new HashSet<int>();
+        void Add(Issue story)
+        {
+            if (!seen.Add(story.Number) || IsRelease(story) || red(story)) return;
+            if (story.SubIssues == 0 && !Resolved(story, [])) parts[story.Number] = story;
+            foreach (var part in Children[story.Number].Where(c => !Elsewhere(c, milestone.Number))) Add(part);
+        }
+        foreach (var story in issues.Where(i => (Versioned(i.Milestone) ?? Through(i))?.Number == milestone.Number)) Add(story);
+        return _parts[milestone.Number] = [.. parts.Values];
+    }
+
+    readonly Dictionary<int, IReadOnlyList<Issue>> _parts = [];
 
     // The release issue that blocks this one and has neither started its cut nor published: what the
     // blocked one's milestone holds is built on that one's branch.
@@ -832,8 +961,13 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // has published or passed is a cut already made: it holds nothing, and nothing holds what wears it.
     (Milestone Milestone, Issue? Issue, string Version)? Earlier(Milestone worn)
     {
-        if (!worn.Open || VersionOf(worn) is not { } mine || Passed(mine.Product, mine.Version)) return null;
-        (Milestone Milestone, Issue? Issue, string Version)? first = null;
+        return EarlierOnes(worn).OrderBy(v => v.Version, Comparer<string>.Create(ReleaseVersion.Compare)).Select(v => ((Milestone, Issue?, string)?)v).FirstOrDefault();
+    }
+
+    // Every one of those.
+    IEnumerable<(Milestone Milestone, Issue? Issue, string Version)> EarlierOnes(Milestone worn)
+    {
+        if (!worn.Open || VersionOf(worn) is not { } mine || Passed(mine.Product, mine.Version)) yield break;
         foreach (var other in Milestones.Concat(issues.Select(i => i.Milestone).OfType<Milestone>()).Where(m => m.Open && m.Number != worn.Number).DistinctBy(m => m.Number))
         {
             if (VersionOf(other) is not { } theirs || !string.Equals(theirs.Product, mine.Product, StringComparison.OrdinalIgnoreCase)) continue;
@@ -841,10 +975,8 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
             if (!ReleaseVersion.OpensLine(named) || !ReleaseVersion.LineBefore(named, mine.Version) || Passed(mine.Product, named)) continue;
             var release = ReleaseIn(other);
             if (release is not null && HasCut(release)) continue;
-            if (first is { } lowest && ReleaseVersion.Compare(named, lowest.Version) >= 0) continue;
-            first = (other, release, named);
+            yield return (other, release, named);
         }
-        return first;
     }
 
     // One release cuts at a time, across products, as a courtesy and no guarantee: two that cut at once are

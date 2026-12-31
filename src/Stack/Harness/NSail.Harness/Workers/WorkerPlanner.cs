@@ -62,6 +62,13 @@ public static class WorkerPlanner
         var flight = board.Flight;
         var prsByStory = board.Prs.GroupBy(p => p.Story).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Number).ToList());
         var released = Released(board, issues, workers, options);
+        // Stories that wait for each other are said together, once, and not each as one that waits.
+        var ringed = new HashSet<int>();
+        foreach (var ring in released.Circles())
+        {
+            ringed.UnionWith(ring);
+            notes.Add($"a ring of waits: {string.Join(", ", ring.Zip(ring.Skip(1), (story, holder) => $"#{story} waits for #{holder}"))} — none of them can start until a person takes one of these waits off");
+        }
         var pace = new MilestonePace(issues, released, i => SuiteRed(i, options), board.ReadAt, options.Zone);
 
         foreach (var keeper in workers.Where(w => w.Kind is null && may(w, null)))
@@ -201,7 +208,7 @@ public static class WorkerPlanner
                     var carries = w.TakesNew && (board.OwesMain.ContainsKey(i.Number) || board.Waived.Contains(i.Number));
                     if (w.TakesNew && !bug && !owned && !carries && released.Blocked(i) is { } blocked)
                     {
-                        if (!notes.Contains(blocked)) notes.Add(blocked);
+                        if (!ringed.Contains(i.Number) && !notes.Contains(blocked)) notes.Add(blocked);
                         continue;
                     }
                     if (holding && !owned && !carries && !Red(i, options) && !asks)

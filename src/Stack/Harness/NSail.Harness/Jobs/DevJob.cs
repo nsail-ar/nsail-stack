@@ -82,11 +82,12 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         var labels = await board.Labels(n, ct);
         var model = ctx.ModelOf(labels, Seat);
 
-        // A new voyage on a story whose body or refinery comment names a blocker in words waits for it as
-        // if the board linked it: the link is made, and the story held while the blocker is open.
-        if (Item.Pr is null)
+        // A new voyage on a story no analysis shaped, whose body names a blocker in words, waits for it as if
+        // the board linked it: the link is made, and the story held while the blocker is open. An analysis
+        // files its own (`waits.txt`): what a hand takes off after it stays off.
+        if (Item.Pr is null && (await RefineryComment(n, ct)).Length == 0)
         {
-            var waiting = await WrittenBlockers.Link(board, n, $"{body}\n{await RefineryComment(n, ct)}", ctx.Names.Key, ct, ctx.Repos);
+            var waiting = await WrittenBlockers.Link(board, n, body, ctx.Names.Key, ct, ctx.Repos);
             if (waiting.Count > 0)
             {
                 await board.RemoveLabel(n, Labels.Claimed);

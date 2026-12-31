@@ -7,7 +7,10 @@ using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Board;
 
-// The blockers a story names in words: only a link the board keeps holds a story, so one written in
+// The blockers of a story. An analysis says them in a file, `waits.txt`, a `#<n>` a line: its prose links
+// nothing, since it also names what the story does not wait for (Unfiled finds one it forgot to file).
+// Words are read where there is no file: a story no analysis shaped, a builder's wall or hand-off, and the
+// `Blocked by #<n>` of a split's part (Declared). Only a link the board keeps holds a story, so one written in
 // prose — `blocked by #<n>`, `waits on #<n>`, `waits for #<n>`, `depends on #<n>`, or a `Waits:` line —
 // would let it be built before what it needs has landed. A `Waits` line is the analyst's heading
 // (`Waits:`, `Waits —`): a line that waits on or for something is the phrase's, read to its clause's
@@ -47,12 +50,35 @@ public static partial class WrittenBlockers
             .ToList();
     }
 
-    // Links every blocker the text names that the board does not link yet, and holds the story
+    // The rest of a phrase that opens with its references and holds nothing else.
+    [GeneratedRegex(@"(?<!\bnot\s+)\bblocked\s+by\s+(?<refs>[\w.-]*#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)[\w.-]*#\d+)*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Declaration();
+
+    // The blockers the text declares: `Blocked by #<n>`, one or a list of them right after the words.
+    public static IReadOnlyList<int> Declared(string text, string key)
+    {
+        return Named(string.Join('\n', Declaration().Matches(text).Select(m => $"blocked by {m.Groups["refs"].Value}")), key);
+    }
+
+    // The blockers an analysis names in words and files nowhere: none once it left a `waits.txt` (`written`), an
+    // empty one included.
+    public static IReadOnlyList<int> Unfiled(string text, string? written, string key)
+    {
+        return written is null ? Named(text, key) : [];
+    }
+
+    // Links every blocker the text names.
+    public static Task<IReadOnlyList<int>> Link(IBoard board, int story, string text, string key, CancellationToken ct = default, RepositorySet? repos = null)
+    {
+        return Link(board, story, Named(text, key), ct, repos);
+    }
+
+    // Links every one of these blockers that the board does not link yet, and holds the story
     // (`blocked`) while any named blocker has not landed — for one merged in a pinned repository,
     // while no release of it holds the merge (`repos`). Answers the blockers still open.
-    public static async Task<IReadOnlyList<int>> Link(IBoard board, int story, string text, string key, CancellationToken ct = default, RepositorySet? repos = null)
+    public static async Task<IReadOnlyList<int>> Link(IBoard board, int story, IReadOnlyList<int> blockers, CancellationToken ct = default, RepositorySet? repos = null)
     {
-        var named = Named(text, key).Where(n => n != story).ToList();
+        var named = blockers.Where(n => n != story).Distinct().ToList();
         if (named.Count == 0) return [];
         var linked = (await board.BlockedBy(story, ct)).ToHashSet();
         var open = new List<int>();

@@ -97,6 +97,15 @@ public sealed class HarnessTexts
     public string TestsRefused { get; set; } = "Not taken into the tests to run, no such project or class in the tree: {lines}.";
     // After it, or alone: how many of those lines hold an edge of an HTML comment and are not quoted.
     public string TestsUnquoted { get; set; } = "Lines of the list that do not read and are not quoted here: {count}.";
+    // A verdict whose words name a story it waits for, with no `waits.txt` that says so.
+    public string WaitsUnfiled { get; set; } = "The analysis's words name {blockers} as a story to wait for, and it left no `waits.txt`: only that file links a blocker, one `#123` per line, each a story that must be merged before this one is built. A collision or a story that is only near goes in the Dev notes, not in the file; where this story waits for nothing, the file is there and empty.";
+
+    // A verdict whose `waits.txt` names a story that itself waits for this one: linked, neither would be built.
+    public string WaitsRing { get; set; } = "`waits.txt` names a story that itself waits for this one, so with the link neither would ever be built: {rings}. An arrow reads \"waits for\": by a blocker the board links, an epic's part, or a version that is built only once an earlier one has cut its branch. If this story does not need the other merged first, leave it out of the file and name it in the Dev notes. If it does, one of the two is in the wrong version: end `ruling` and ask which milestone moves, which a person approves.";
+
+    // Under an analysis's words: the lines of its `waits.txt` that name no story.
+    public string WaitsRefused { get; set; } = "Not linked as blockers (`waits.txt`), each line is one story of this board, `#123`: {lines}.";
+
     // On the story of a split's part refined in full, with the list its own `tests.txt` names.
     public string PartTests { get; set; } = "Filed with the tests its analysis lists, which a gate of its PR runs first.";
     // The line that closes the body of the story an analysis's `root/` asks for, and what the failure's thread says of it.
@@ -303,6 +312,8 @@ public sealed class HarnessTexts
     public string ReleaseVerdict { get; set; } = "The analysis of a release ends `ready` or `ruling`, each with its `comment.md`, or `hand`: a release is never split, sent elsewhere, closed or done by its analysis.";
     public string ReleaseBlockersRefused { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each line is one open issue, `#123`: {lines}.";
     public string ReleaseBlockersInside { get; set; } = "Not linked as blockers of this release (`blockers.txt`), they are in its milestone and hold it as its scope already: {lines}.";
+    // The same, of the ones that wait for this release themselves.
+    public string ReleaseBlockersRing { get; set; } = "Not linked as blockers of this release (`blockers.txt`), each waits for it already (an arrow reads \"waits for\"): {lines}.";
     public string ReleaseScopeRefused { get; set; } = "Not given this release's milestone (`scope.txt`), each line is one open story that wears no other: {lines}. One that wears another milestone is that one's, or holds the release as a blocker; another product's story ships in that product's own release, and holds this one only as a blocker; a release that wears none is a preview, with none to give.";
     public string ReleaseAsked { get; set; } = "This release names no story: it is cut where {check}'s suite first goes green from `{sha}` on, and that suite is asked for there.";
     public string ReleaseNothingNew { get; set; } = "Nothing reaches {product} since `{last}`: there is no preview to cut. Closed with nothing published.";
