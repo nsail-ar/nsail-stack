@@ -107,15 +107,15 @@ public static class WorkerTypes
             }, Minutes: 45),
         // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Answered:
         // the builder answered its review's findings in words, with nothing to push: to Review, where the
-        // same head is read again. Ruling: the builder's
-        // question waits for a hand's word. Reanalyze: a release red's question, a change that has to land
-        // in another repository first, or the builder's word that main already carries the story's work,
-        // which goes to the analyst with no hold. Held: the builder asks for a hand, or its wall names no story:
-        // it waits `stalled` in Analyze, which the job put on, until a hand lifts the label. HandedOff: the next voyage takes it. Walled: something
+        // same head is read again. Ruling: the builder's question waits for a hand's word. Reanalyze: a
+        // release red's question, a change that has to land in another repository first, or the builder's
+        // word that main already carries the story's work, which goes to the analyst with no hold. Held: the
+        // builder asks for a hand, or its wall names no story: it waits `stalled` in Analyze, which the job
+        // put on, until a hand lifts the label. HandedOff: the next voyage takes it. Walled: something
         // outside the story must change first, so it waits blocked in Backlog, where the rule that lifts
-        // `blocked` lifts it. Landed: it
-        // rode main meanwhile. Unfinished: the voyage ended with no PR open (it died, its push was refused,
-        // the quota wall), so a builder takes it again. Stalled: two dead voyages, for the analyst.
+        // `blocked` lifts it. Landed: it rode main meanwhile. Unfinished: the voyage ended with no PR open
+        // (it died, its push was refused, the quota wall), so a builder takes it again. Stalled: two dead
+        // voyages, for the analyst.
         ["Develop"] = new("Develop", WorkKind.Dev, true, true,
             new FilterOptions { Status = Stages.Ready, SubIssues = "0", Pr = "none", Unblocked = true, Labels = Holds },
             [.. WorkerType.BaseEvents, "Started", "Opened", "Pushed", "Answered", "Ruling", "Reanalyze", "Held", "HandedOff", "Walled", "Landed", "Unfinished", "Stalled"],

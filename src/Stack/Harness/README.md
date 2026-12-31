@@ -442,8 +442,8 @@ the files it leaves.
     machine's), kept across restarts in `state.json`; a board that does not say when a story was
     touched never holds one settled. A Review with `Merge: false` merges nothing: a clean read marks
     the head `harness/review` success (a check a branch rule can require), its word on the PR is
-    `approved` — the `Checks` state no reviewer and no round takes — and it ends `Approved`; the story's
-    move once a hand merges is a keeper's (`Pr: none`, `PrMerged: true`). A Release also walks each release of its product once
+    `approved` — the `Checks` state no reviewer and no round takes — and it ends `Approved`, unless its gate's red stalled the story during
+    the read, a stall no approval lifts; the story's move once a hand merges is a keeper's (`Pr: none`, `PrMerged: true`). A Release also walks each release of its product once
     published — oldest first, back to the last one walked (a version closed, or the walk's word on the release issue that published it), so a line's patch and a later version published before either walk are both walked, and a walk that died is taken up again before the release after it; what stands under a walked release is never gone back for, and of a product with no release found walked only the newest is; a walk started three times with none finished is given up until the harness restarts, said in the plan, and the walk of the release after it ends that walk too — the word on its release issue, else its version closed —, so none stays unwalked under a walked one: every story its commits name ships in its version (a milestone titled as its tag; where an issue may be a release the stamp spares every plan — *The stamp*, below), every Merged story
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — a story fixed on a
     line's branch is two PRs, the one into the line and its carry to main (`{prefix}/{key}-{n}-carry`), and a tag that holds

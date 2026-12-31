@@ -119,14 +119,18 @@ public class ReviewDecideTests : IDisposable
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("died without a verdict"));
     }
 
-    // The selected run's red may stall the story while it is read: the read's approval lifts no such stall.
+    // The selected run's red may stall the story while it is read: the read's approval lifts no such stall,
+    // from a reviewer that merges or one that does not.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ACleanReadWhoseGateWentRedLiftsNoStallThatRedPutOn(bool stalled)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task ACleanReadWhoseGateWentRedLiftsNoStallThatRedPutOn(bool stalled, bool merge)
     {
-        var (job, repo, board) = Arrange(gate: true);
-        await repo.Comment(7, Markers.Gate(false, Sha));
+        var (job, repo, board) = Arrange(worker: new WorkerOptions { Type = "Review", Seat = "vigia", Merge = merge }, gate: true);
+        await repo.Comment(7, $"{Markers.Gate(true, Sha, "c1c1c1c1")}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        await repo.Comment(7, $"{Markers.GateLapsed(Sha, "c1c1c1c1")}\n{Markers.Gate(false, Sha)}");
         if (stalled) await board.AddLabels(1, Labels.Stalled);
 
         var ending = await Decide(job, "VERDICT: clean\nAll good.");

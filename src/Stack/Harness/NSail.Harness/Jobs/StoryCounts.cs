@@ -48,7 +48,8 @@ public sealed class StoryCounts(JobContext ctx, JobHistory history)
     }
 
     // The `stalled` a builder's ending (an `elsewhere`, a `done`, a red's question) put on only to route a story
-    // with a PR open to the analysis, which it says right after (DevJob.Deliver): the last one put on within RoutedWithin before each such comment. No stall.
+    // with a PR open to the analysis, which it says right after (DevJob.Deliver): the last one put on within
+    // RoutedWithin before each such comment. No stall.
     static HashSet<DateTimeOffset> Routing(IReadOnlyList<DateTimeOffset> stalled, IReadOnlyList<DateTimeOffset> asked)
     {
         var routing = new HashSet<DateTimeOffset>();

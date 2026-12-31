@@ -120,7 +120,7 @@ public partial class DevJobRunTests : IDisposable
 
         public List<(int Pr, string Body)> Said { get; } = [];
 
-        public Task Comment(int pr, string body)
+        public virtual Task Comment(int pr, string body)
         {
             Said.Add((pr, body));
             return Task.CompletedTask;

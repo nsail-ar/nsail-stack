@@ -942,9 +942,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // What the builder committed goes up first, unless it touches a protected path: work is never lost to the axe.
-    // Then its ending, exactly one: a PR's words, a hand asked for, a wall, a change that lands elsewhere first, work
-    // already on main, a ruling, a hand-off; none is a dead voyage. Commits the
-    // screen refuses are kept on this machine and the story held for a hand's word.
+    // Then its ending, exactly one: a PR's words, a hand asked for, a wall, a change that lands elsewhere first,
+    // work already on main, a ruling, a hand-off; none is a dead voyage. Commits the screen refuses are kept on
+    // this machine and the story held for a hand's word.
     async Task<Ending> Deliver(int n, string title, IRepository repo, string dir, string branch, string? startedAt, string since, DateTimeOffset claimedAt, AgentResult result, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;

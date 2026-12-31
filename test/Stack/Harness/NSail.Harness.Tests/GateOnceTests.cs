@@ -19,14 +19,16 @@ public class GateOnceTests
     static readonly ShellResult TimedOut = new(-1, "Build succeeded.\n", TimedOut: true);
 
     // The PR's one thread, shared by every harness that reads it, and the statuses set on its head.
-    internal sealed class OneThread() : DevJobRunTests.FileRepository("unused"), IRepository
+    internal sealed class OneThread() : DevJobRunTests.FileRepository("unused")
     {
-        readonly List<DateTimeOffset> _at = [];
+        readonly List<(int Pr, PrNote Note)> _notes = [];
 
-        public new Task Comment(int pr, string body)
+        public new IReadOnlyList<(int Pr, string Body)> Said => [.. _notes.Select(n => (n.Pr, n.Note.Body))];
+
+        public override Task Comment(int pr, string body)
         {
-            _at.Add(DateTimeOffset.UtcNow);
-            return base.Comment(pr, body);
+            _notes.Add((pr, new PrNote(DateTimeOffset.UtcNow, body, "harness")));
+            return Task.CompletedTask;
         }
 
         public List<(string Sha, string State)> Statuses { get; } = [];
@@ -38,7 +40,7 @@ public class GateOnceTests
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Zip(_at).Where(s => s.First.Pr == pr).Select(s => new PrNote(s.Second, s.First.Body, "harness"))]);
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. _notes.Where(n => n.Pr == pr).Select(n => n.Note)]);
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)

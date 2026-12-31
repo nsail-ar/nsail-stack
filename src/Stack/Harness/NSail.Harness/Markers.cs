@@ -165,13 +165,14 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     static readonly Regex RootLine = new(@"^<!-- harness:root:(\d{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
 
-    // On what a builder's `elsewhere`, `done` or red's question says on a story with a PR open, which marks it `stalled`
-    // only so the analysis reads it: no death.
-    // On a product's red's `elsewhere`, PR or none: until the analysis answers, its two hours revert nothing.
+    // On what a builder's `elsewhere`, `done` or red's question says on a story with a PR open, which marks it
+    // `stalled` only so the analysis reads it: no death. On a product's red's `elsewhere`, PR or none: until the
+    // analysis answers, its two hours revert nothing.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
 
-    // On the comment that holds a `stalled` story for a hand (the analyst's or the builder's `hand`, a wall that names
-    // no story, a stall nothing moved since the one before, a PR red again past its fourth red): no analysis takes it until a hand lifts `stalled`.
+    // On the comment that holds a `stalled` story for a hand (the analyst's or the builder's `hand`, a wall that
+    // names no story, a stall nothing moved since the one before, a PR red again past its fourth red): no analysis
+    // takes it until a hand lifts `stalled`.
     public const string HandHeld = "<!-- harness:hand-held -->";
 
     // On the comment that stalls a story for its PR's fourth own red with no green between: the PR's next own red
