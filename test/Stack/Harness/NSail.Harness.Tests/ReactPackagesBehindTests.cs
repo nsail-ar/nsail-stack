@@ -161,7 +161,7 @@ public sealed class ReactPackagesBehindTests : IDisposable
     {
         Refuse(refused);
 
-        RedWithNoStory();
+        RedWithNoStory("no answer");
     }
 
     [TheoryOn("unix")]
@@ -173,7 +173,7 @@ public sealed class ReactPackagesBehindTests : IDisposable
     {
         SiteNames(stack, ui);
 
-        RedWithNoStory();
+        RedWithNoStory("::error::the Site names no one exact version");
     }
 
     [FactOn("unix")]
@@ -181,7 +181,7 @@ public sealed class ReactPackagesBehindTests : IDisposable
     {
         SiteNames("0.1.2316", "0.1.2316");
 
-        RedWithNoStory();
+        RedWithNoStory("::error::npm does not say when it took 0.1.2316");
     }
 
     [TheoryOn("unix")]
@@ -194,7 +194,7 @@ public sealed class ReactPackagesBehindTests : IDisposable
         var (code, output) = Run();
 
         Assert.NotEqual(0, code);
-        Assert.Contains("::error::", output);
+        Assert.Contains($"::error::the board did not take {Url} into Ready", output);
         Assert.Equal(Url, Call("issue-close")[2]);
     }
 
@@ -207,12 +207,12 @@ public sealed class ReactPackagesBehindTests : IDisposable
         Assert.False(Called("issue-create"));
     }
 
-    void RedWithNoStory()
+    void RedWithNoStory(string reason)
     {
         var (code, output) = Run();
 
         Assert.NotEqual(0, code);
-        Assert.DoesNotContain("unexpected", output);
+        Assert.Contains(reason, output);
         Assert.False(Called("issue-create"));
     }
 
