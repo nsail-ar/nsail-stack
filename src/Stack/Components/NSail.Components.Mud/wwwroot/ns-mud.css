@@ -2601,57 +2601,54 @@ div.mud-input-slot.mud-input-root::placeholder {
     }
 }
 
-/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds) are laid
-   out two to a row at equal widths; one alone, or an odd last, takes its whole row. Each vendor
-   renders one ordinary NsLink As="NsAs.Default" (icon + label): this class lays them out and
-   redraws the filled face as an outlined, flat, full-width button, icon beside name. A provider
-   may also draw a refusal text beside its link: whatever is not a button takes a whole row, and
-   only buttons are counted for the pairing. A command is the block's own child and a link's
-   button sits in the link's display:contents wrapper, so the wrapper is what is counted and
-   the button inside it is what takes the row. display and gap are !important because the
-   container is an NsStack, whose d-flex and gap-N the vendor writes with !important. */
+/* A sign-in page's contributed provider buttons (whatever each sign-in provider adds) stand one
+   to a row, their icons in one column and their names in another, and the two columns together
+   (the icons and the longest name) centred. Each vendor renders one ordinary NsLink
+   As="NsAs.Default" (icon + label): this class lays them out and redraws the filled face as an
+   outlined, flat, full-width button. The columns are the block's own and each button is a
+   subgrid of them, because a button that centred its own content would start its name wherever
+   its length put it. The edge columns carry the button's inline padding as their floor, so the
+   name's column, which has none, is what gives way and the name ends in an ellipsis. A provider
+   may also draw a refusal text beside its link: it spans every column, and a flexible one among
+   them keeps its length out of the icons' and the names'. A link's button sits in the link's
+   display:contents wrapper, so the button and not the wrapper is what takes the row. display
+   and gap are !important because the container is an NsStack, whose d-flex and gap-N the vendor
+   writes with !important. */
 .ns-sign-in-providers {
     display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px !important;
+    grid-template-columns: minmax(12px, 1fr) auto minmax(0, max-content) minmax(12px, 1fr);
+    gap: 12px 0 !important;
     width: 100%;
 }
 
-.ns-sign-in-providers > :not(.mud-button-root) {
-    grid-column: 1 / -1;
-}
-
-.ns-sign-in-providers > :nth-last-child(
-    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-):nth-child(
-    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-),
-.ns-sign-in-providers > :nth-last-child(
-    1 of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-):nth-child(
-    odd of :is(.mud-button-root, :is(.ns-link-intercept, .ns-link-leaves):has(> .mud-button-root))
-) > .mud-button-root {
+.ns-sign-in-providers > *,
+.ns-sign-in-providers .mud-button-root,
+.ns-sign-in-providers .mud-button-label {
     grid-column: 1 / -1;
 }
 
 .ns-sign-in-providers .mud-button-root.mud-button-filled {
-    width: 100%;
+    display: grid;
+    grid-template-columns: subgrid;
     min-width: 0;
-    padding: 8px 12px;
+    padding: 8px 0;
     background-color: transparent;
     border: 1px solid var(--mud-palette-lines-inputs);
     box-shadow: none;
 }
 
 .ns-sign-in-providers .mud-button-label {
-    gap: 8px;
+    grid-template-columns: subgrid;
 }
 
 .ns-sign-in-providers .mud-button-icon-start {
+    grid-column: 2;
     margin: 0;
+    margin-inline-end: 8px;
 }
 
 .ns-sign-in-providers .ns-button-label {
+    grid-column: 3;
     text-transform: none;
 }
 
