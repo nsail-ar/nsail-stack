@@ -4304,9 +4304,18 @@ div.mud-input-slot.mud-input-root::placeholder {
     align-items: flex-start;
     font-size: 1.125em;
     font-weight: 600;
-    background:
-        linear-gradient(var(--mud-palette-table-lines), var(--mud-palette-table-lines)) 0 calc(var(--ns-timeline-header) - 1px) / 100% 1px no-repeat,
-        linear-gradient(var(--ns-timeline-ground), var(--ns-timeline-ground)) 0 0 / 100% var(--ns-timeline-header) no-repeat;
+}
+
+/* It takes no room, so the name stands over its start. */
+.ns-timeline-group::before {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: var(--ns-timeline-header);
+    margin-inline-end: -100%;
+    background-color: var(--ns-timeline-ground);
+    border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
 /* The name covers what passes behind it as a task's does: the column's width at least and its own
@@ -4338,6 +4347,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     flex: 1;
     display: flex;
     align-items: center;
+    justify-content: start;
     align-self: stretch;
     padding-block: 0;
     padding-inline: 2px 6px;

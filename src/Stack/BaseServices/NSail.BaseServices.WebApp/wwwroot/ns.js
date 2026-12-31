@@ -575,7 +575,8 @@
 
     // A timeline is dragged by the mouse from its rows and from what does not move on them. A
     // finger scrolls it natively, a movable bar has the browser's own drag, and the names stay
-    // text to select, or the button that folds their group. Under the threshold the press is still a click.
+    // text to select, or the button that folds their group. Under the threshold the press is still
+    // a click.
     var TIMELINE_PAN_FROM = ".ns-timeline-track, .ns-timeline-group, .ns-timeline-bar, .ns-timeline-mark";
     var TIMELINE_PAN_NEVER = ".ns-timeline-movable, .ns-timeline-group > span";
     var TIMELINE_PAN_THRESHOLD = 4;
@@ -646,8 +647,8 @@
         e.stopPropagation();
     }, true);
 
-    // The press that asks for a fold keeps the focus on the name: a folded bar goes when its group opens, and not every
-    // browser focuses a button it clicks.
+    // The press that asks for a fold keeps the focus on the name: a folded bar goes when its group
+    // opens, and not every browser focuses a button it clicks.
     document.addEventListener("click", function (e) {
         var pressed = e.target instanceof Element && !e.defaultPrevented
             && e.target.closest(".ns-timeline-group > span > button, .ns-timeline-group + .ns-timeline-bar");

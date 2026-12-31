@@ -669,10 +669,10 @@ so one of a single day is still seen and pressed. The control that picks the sca
 allow, and the rows where they were scrolled (cases).
 
 **A mouse drags the timeline from its rows**, on both axes: from an empty part, or from a bar or a
-mark that does not move. The pointer is an open hand there, closed while it drags. The names and the
-dates start no drag, so an item's name can be selected and a group's that folds is pressed. A press that moved less than the threshold in
-`ns.js` is a click; past it, the release clicks nothing. A finger scrolls the timeline natively, and
-the scrollbars stay as the way without a drag.
+mark that does not move. The pointer is an open hand there, closed while it drags. The names and
+the dates start no drag, so an item's name can be selected and a group's that folds is pressed. A
+press that moved less than the threshold in `ns.js` is a click; past it, the release clicks
+nothing. A finger scrolls the timeline natively, and the scrollbars stay as the way without a drag.
 
 **It opens on `Now`**, centred beside the labels, or on `From` when `Now` is null or outside the
 range, when it first has a size: one drawn in a tab nobody has opened waits for the tab. It opens
