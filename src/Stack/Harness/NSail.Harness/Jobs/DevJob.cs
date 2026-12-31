@@ -714,7 +714,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // The endings Deliver reads before a PR's words.
-    static readonly string[] BeforePr = ["wall.md", "elsewhere.md", "done.md", "ruling.md", "handoff.md"];
+    static readonly string[] BeforePr = ["hand.md", "wall.md", "elsewhere.md", "done.md", "ruling.md", "handoff.md"];
 
     // The protected paths the voyage's commits touch: none when a hand lifted the screen.
     async Task<IReadOnlyList<string>> Touched(int n, IRepository repo, string dir, string since)
@@ -942,8 +942,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     }
 
     // What the builder committed goes up first, unless it touches a protected path: work is never lost to the axe.
-    // Then its ending, exactly one: a PR's words, a ruling, a hand-off, a wall; none is a dead voyage. Commits the
-    // screen refuses are kept on this machine and the story held for a hand's word.
+    // Then its ending, exactly one: a PR's words, a hand asked for, a wall, a change that lands elsewhere first,
+    // work already on main, a ruling, a hand-off; none is a dead voyage. Commits the screen refuses are kept on
+    // this machine and the story held for a hand's word.
     async Task<Ending> Deliver(int n, string title, IRepository repo, string dir, string branch, string? startedAt, string since, DateTimeOffset claimedAt, AgentResult result, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
@@ -1061,14 +1062,22 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending($"nothing left to build — {evidence}", "Landed");
         }
 
-        // A release red never waits for a hand: its question goes to the analyst, or to the next round when a PR is open.
+        // The analysis reads a story with a PR open only through `stalled`: the label routes it, and the marker the
+        // builder's words then carry tells the analysis it is no stall. Labeled before the marker: a `stalled`
+        // labeled after it is another stall (RoutedElsewhere). It counts no voyage.
+        async Task<bool> Routed()
+        {
+            if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) return false;
+            await board.AddLabels(n, Labels.Stalled);
+            return true;
+        }
+
+        // A release red's question waits for no hand: it goes to the analyst, a PR open or not.
         async Task<Ending?> RedQuestion()
         {
             if (!ctx.Texts.IsRed(title)) return null;
-            await Say($"{ctx.Texts.RedQuestion} {ctx.Texts.Signature}");
-            return (await repo.PrsOf(n, "open", ct)).Count == 0
-                ? new Ending("a release red's question — to the analyst", "Reanalyze")
-                : new Ending("a release red's question — the next round decides it", "HandedOff");
+            await Say($"{ctx.Texts.RedQuestion} {ctx.Texts.Signature}{(await Routed() ? $"\n{Markers.ElsewhereAsked}" : "")}");
+            return new Ending("a release red's question — to the analyst", "Reanalyze");
         }
 
         // A round that pushed nothing on a PR whose head another hand moved past the one it was planned on
@@ -1194,12 +1203,40 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return (await DeadVoyages(ctx, n, ct, (claimedAt, DateTimeOffset.UtcNow))).Tries >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
         }
 
+        // Held as the analyst's `hand` holds a story, a red too: no analysis or voyage takes it until a hand lifts it.
+        async Task<Ending> Held(string words, string why)
+        {
+            await board.HoldForHand(n, Words(words), ct, Say);
+            return new Ending($"{why} — held for a hand until one lifts `{Labels.Stalled}`", "Held");
+        }
+
+        if (Out("hand.md") is { Length: > 0 } act)
+        {
+            if (await NothingToBuild(act) is { } landed) return landed;
+            return await Held(act, "asks for a hand");
+        }
+
         if (Out("wall.md") is { Length: > 0 } wall)
         {
             if (await NothingToBuild(wall) is { } landed) return landed;
+            if (ctx.Texts.IsRed(title))
+            {
+                await Say(Words(wall));
+                if (await RedQuestion() is { } red) return red;
+            }
+            IReadOnlyList<int> linked;
+            try
+            {
+                (linked, _) = await WrittenBlockers.Tie(board, n, WrittenBlockers.Named(wall, ctx.Names.Key), ct, ctx.Repos);
+            }
+            catch (ProviderException)
+            {
+                await Say(Words(wall));
+                throw;
+            }
+            // Nothing would lift `blocked` off a story with no blocker linked.
+            if (linked.Count == 0) return await Held(wall, "a wall that names no story");
             await Say(Words(wall));
-            if (await RedQuestion() is { } red) return red;
-            await WrittenBlockers.Link(board, n, wall, ctx.Names.Key, ct, ctx.Repos);
             return new Ending("a wall — blocked until it is lifted", "Walled");
         }
 
@@ -1207,11 +1244,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Out("elsewhere.md") is { Length: > 0 } elsewhere)
         {
             if (await NothingToBuild(elsewhere) is { } landed) return landed;
-            // The analysis reads a story with a PR open only through `stalled`; the label routes it and the marker
-            // tells the analysis it is no stall. It counts no voyage.
-            var routed = (await ctx.Repos.PrsOf(n, "open", ct)).Count > 0;
-            // Labeled before the marker: a `stalled` labeled after it is another stall (RoutedElsewhere).
-            if (routed) await board.AddLabels(n, Labels.Stalled);
+            var routed = await Routed();
             // A product's red carries it with no PR too: its release job reverts nothing past that word (ReleaseJob.Steps).
             await Say(Words(elsewhere) + (routed || ReleaseJob.IsSuiteRed(ctx.Options, title) ? $"\n{Markers.ElsewhereAsked}" : ""));
             return new Ending("needs a change in another repository first — to the analyst", "Reanalyze");
@@ -1222,7 +1255,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (Out("done.md") is { Length: > 0 } done)
         {
             if (await NothingToBuild(done) is { } landed) return landed;
-            await Say(Words(done));
+            await Say(Words(done) + (await Routed() ? $"\n{Markers.ElsewhereAsked}" : ""));
             return new Ending("its work is already on main — to the analyst", "Reanalyze");
         }
 

@@ -84,6 +84,54 @@ public sealed partial class RedCulpritTests
         Assert.Equal("2", await rig.At("main", "shop/price.txt"));
     }
 
+    // A red's builder whose PR is open and red says its work is on main, or asks: the analysis is seated next, and
+    // what holds it for a hand there stops the job.
+    [TheoryOn("linux")]
+    [InlineData("done.md")]
+    [InlineData("ruling.md")]
+    [InlineData("wall.md")]
+    public async Task ABuildersWordOnARedsOpenPrIsReadByTheAnalysisNext(string file)
+    {
+        using var rig = new RedRig();
+        var (_, tip) = await Broken(rig, TimeSpan.FromMinutes(30));
+        rig.Board.Cards[5].Stage = Stages.Review;
+        await rig.Repo.CreatePr("story/app-5", "app#5: a try", "");
+        await rig.Push(tip, "story/app-5");
+        await rig.Repo.Comment(70, Markers.Gate(false, tip, tip));
+        rig.Seats.Builder = (run, _) => File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", file), "main ya tiene esto.");
+        rig.Seats.Analyst = async (run, _) =>
+        {
+            Assert.False(File.Exists(Path.Combine(run.WorkDir, ".analysis", "stalled.txt")));
+            await rig.Board.Comment(5, $"A hand's.\n{Markers.HandHeld}");
+        };
+
+        await rig.Run(rig.GoesOn(5));
+
+        Assert.Equal(["builder", "analyst"], rig.Seats.Took);
+        Assert.Contains(Labels.Hand, rig.Board.Cards[5].Labels);
+        Assert.Empty(rig.Repo.Merged);
+    }
+
+    // Its fourth own red stalls it and stops the job for a hand, though its builder's word routed it to an analysis before.
+    [FactOn("linux")]
+    public async Task ARedsFourthOwnRedStopsItsJobWithAHand()
+    {
+        using var rig = new RedRig();
+        var (_, tip) = await Broken(rig, TimeSpan.FromMinutes(30));
+        rig.Board.Cards[5].Stage = Stages.Review;
+        await rig.Repo.CreatePr("story/app-5", "app#5: a try", "");
+        await rig.Push(tip, "story/app-5");
+        foreach (var sha in new[] { "aaaaaaaa1", "aaaaaaaa2", "aaaaaaaa3" }) await rig.Repo.Comment(70, $"red\n{Markers.Gate(false, sha)}\n{Markers.GateOwn(sha)}");
+        await rig.Say($"main has it.\n{Markers.ElsewhereAsked}", TimeSpan.FromMinutes(10));
+
+        await rig.Run(rig.GoesOn(5));
+
+        Assert.Empty(rig.Seats.Took);
+        Assert.Contains(Labels.Stalled, rig.Board.Cards[5].Labels);
+        Assert.Contains(Labels.Hand, rig.Board.Cards[5].Labels);
+        Assert.Contains(rig.Board.Cards[5].Comments, c => c.Body.Contains(Markers.RedsStalled(70), StringComparison.Ordinal));
+    }
+
     [FactOn("linux")]
     public async Task ACulpritThatDoesNotRevertEndsTheJobWithAHandAndOneCommentOfWhatWasTried()
     {

@@ -107,17 +107,18 @@ public static class WorkerTypes
             }, Minutes: 45),
         // Started: a builder took it. Opened, Pushed: to Review, where the gate decides what follows. Answered:
         // the builder answered its review's findings in words, with nothing to push: to Review, where the
-        // same head is read again. Ruling: the builder's
-        // question waits for a hand's word. Reanalyze: a release red's question, a change that has to land
-        // in another repository first, or the builder's word that main already carries the story's work,
-        // which goes to the analyst with no hold. HandedOff: the next voyage takes it. Walled: something
+        // same head is read again. Ruling: the builder's question waits for a hand's word. Reanalyze: a
+        // release red's question, a change that has to land in another repository first, or the builder's
+        // word that main already carries the story's work, which goes to the analyst with no hold. Held: the
+        // builder asks for a hand, or its wall names no story: it waits `stalled` in Analyze, which the job
+        // put on, until a hand lifts the label. HandedOff: the next voyage takes it. Walled: something
         // outside the story must change first, so it waits blocked in Backlog, where the rule that lifts
-        // `blocked` lifts it. Landed: it
-        // rode main meanwhile. Unfinished: the voyage ended with no PR open (it died, its push was refused,
-        // the quota wall), so a builder takes it again. Stalled: two dead voyages, for the analyst.
+        // `blocked` lifts it. Landed: it rode main meanwhile. Unfinished: the voyage ended with no PR open
+        // (it died, its push was refused, the quota wall), so a builder takes it again. Stalled: two dead
+        // voyages, for the analyst.
         ["Develop"] = new("Develop", WorkKind.Dev, true, true,
             new FilterOptions { Status = Stages.Ready, SubIssues = "0", Pr = "none", Unblocked = true, Labels = Holds },
-            [.. WorkerType.BaseEvents, "Started", "Opened", "Pushed", "Answered", "Ruling", "Reanalyze", "HandedOff", "Walled", "Landed", "Unfinished", "Stalled"],
+            [.. WorkerType.BaseEvents, "Started", "Opened", "Pushed", "Answered", "Ruling", "Reanalyze", "Held", "HandedOff", "Walled", "Landed", "Unfinished", "Stalled"],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 ["Started"] = [MoveTo(Stages.InProgress)],
@@ -126,6 +127,7 @@ public static class WorkerTypes
                 ["Answered"] = [MoveTo(Stages.Review)],
                 ["Ruling"] = [Add(Labels.Ruling), MoveTo(Stages.Analyze)],
                 ["Reanalyze"] = [MoveTo(Stages.Analyze)],
+                ["Held"] = [MoveTo(Stages.Analyze)],
                 ["HandedOff"] = [MoveTo(Stages.Ready)],
                 ["Walled"] = [Add(Labels.Blocked), MoveTo(Stages.Backlog)],
                 ["Landed"] = [MoveTo(Stages.Merged)],
@@ -159,14 +161,17 @@ public static class WorkerTypes
         // OutOfTime: a PR's head red by time alone (the clock ran out with nothing failed, past the one
         // retry a saturated machine earns); no builder can make the machine faster, so the analyst reads it
         // (`stalled`), and may have the head gated again (Jobs.Verbs).
-        // Stalled: red again at the one more gate a round's words bought (DevJob.Rerun), for the analyst and a hand.
+        // Stalled: red again at the one more gate a round's words bought (DevJob.Rerun), for the analyst and a hand, or
+        // the PR's fourth red of its own with no green between, for the analyst. Held: another own red after that
+        // stall, still with no green: it waits `stalled` in Analyze until a hand lifts the label.
         ["Verify"] = new("Verify", WorkKind.Gate, true, false,
             new FilterOptions { Status = PrStages, Pr = "open", Checks = "ungated", Labels = Holds },
-            [.. WorkerType.BaseEvents, Jobs.GateJob.OutOfTimeEvent, Jobs.GateJob.StalledEvent],
+            [.. WorkerType.BaseEvents, Jobs.GateJob.OutOfTimeEvent, Jobs.GateJob.StalledEvent, Jobs.GateJob.HeldEvent],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
                 [Jobs.GateJob.OutOfTimeEvent] = [Add(Labels.Stalled), MoveTo(Stages.Analyze)],
                 [Jobs.GateJob.StalledEvent] = [MoveTo(Stages.Analyze)],
+                [Jobs.GateJob.HeldEvent] = [MoveTo(Stages.Analyze)],
             }, Minutes: 45),
         // One story walked in a browser on the test tenant, the one its release went live on; its
         // events are the walker's verdicts, and {report} in a comment is what the walker wrote. Ok and

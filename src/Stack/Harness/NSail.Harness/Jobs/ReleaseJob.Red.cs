@@ -139,10 +139,11 @@ public sealed partial class ReleaseJob
             if (landing.Waits) return new JobOutcome($"#{red}'s fix is another repository's: it waits for the pin that carries it", Failed: true);
             if (r.Labels.Contains(Labels.Hand)) return new JobOutcome($"#{red} waits for a hand", Failed: true);
             if (r.Labels.Contains(Labels.Screened)) return new JobOutcome($"#{red} waits for a hand's `{Labels.AllowProtected}`", Failed: true);
-            // The fix was said to be a pinned repository's, by the halving or the builder: the analysis answers first.
-            var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || r.Comments.Any(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login)));
-            // The builder's `stalled` only routes the story, unless the analysis held it for a hand since.
-            var routing = routed && r.Labels.Contains(Labels.Stalled) && !await ctx.Board.HeldForHand(red, ctx.Markers, r.Login, ct);
+            // The halving found the fix a pinned repository's, or the builder's ending asks the analysis: it answers first.
+            var asked = r.Comments.Where(c => c.At >= r.Lit && ctx.Markers.Says(c, Markers.ElsewhereAsked, r.Login)).Select(c => c.At).DefaultIfEmpty().Max();
+            var routed = r.Stage == Stages.Analyze && (PinCulprit(r) || asked != default);
+            // The builder's `stalled` only routes the story, unless it was labeled again or held for a hand since.
+            var routing = routed && r.Labels.Contains(Labels.Stalled) && (await ctx.Board.LabeledAt(red, [Labels.Stalled], ct)).GetValueOrDefault(Labels.Stalled) <= asked && !await ctx.Board.HeldForHand(red, ctx.Markers, r.Login, ct);
             if (new[] { Labels.Stalled, Labels.Ruling, Labels.Unwalkable, Labels.Blocked }.FirstOrDefault(l => r.Labels.Contains(l) && !(l == Labels.Stalled && routing)) is { } hold)
             {
                 return await Stopped(red, $"its step ended with `{hold}` on it", tried, ct);

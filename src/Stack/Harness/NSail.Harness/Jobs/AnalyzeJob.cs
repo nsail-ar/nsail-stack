@@ -675,8 +675,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return named.Count == 1 ? named[0] : null;
     }
 
-    // A `stalled` that a builder's elsewhere put on a story with a PR open is routing: it was labeled before the
-    // marker, and no voyage or analysis of the story died after it.
+    // A `stalled` that a builder's ending put on a story with a PR open, only so an analysis reads it (DevJob.Deliver),
+    // is routing: it was labeled before the marker, and no voyage or analysis of the story died after it.
     async Task<bool> RoutedElsewhere(int n, CancellationToken ct)
     {
         var login = await ctx.Repo.Login(ct);
@@ -704,8 +704,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // hand lifts the label. The Held event moves nothing.
     async Task<Ending> HoldForHand(int n, string said, CancellationToken ct)
     {
-        if (!(await ctx.Board.Labels(n, ct)).Contains(Labels.Stalled)) await ctx.Board.AddLabels(n, Labels.Stalled);
-        await ctx.Board.Comment(n, $"{said.TrimEnd()}\n{Markers.HandHeld}");
+        await ctx.Board.HoldForHand(n, said, ct);
         return new Ending($"held for a hand until one lifts `{Labels.Stalled}`", "Held");
     }
 

@@ -120,7 +120,7 @@ public partial class DevJobRunTests : IDisposable
 
         public List<(int Pr, string Body)> Said { get; } = [];
 
-        public Task Comment(int pr, string body)
+        public virtual Task Comment(int pr, string body)
         {
             Said.Add((pr, body));
             return Task.CompletedTask;
@@ -477,10 +477,23 @@ public partial class DevJobRunTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task AReleaseRedsQuestionGoesToTheAnalystWithNoHold()
+    // With a PR open its `stalled` is the route an analysis takes it by, said as one: no stall.
+    void Routed(MemoryBoard board, bool open)
+    {
+        Assert.Equal(open, board.Cards[1].Labels.Contains(Labels.Stalled));
+        Assert.Equal(open, board.Cards[1].Comments.Any(c => c.Body.Contains(Markers.ElsewhereAsked)));
+        if (open) Assert.True(board.Labeled[(1, Labels.Stalled)] <= board.Cards[1].Comments.Last(c => c.Body.Contains(Markers.ElsewhereAsked)).At);
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body));
+        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain(Markers.HandHeld, c.Body));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReleaseRedsQuestionGoesToTheAnalystWithNoHold(bool open)
     {
         await Seed();
+        if (open) Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
         var board = new MemoryBoard();
         board.Add(1, title: "Regression red on main (Acme)", stage: Stages.Ready);
 
@@ -490,6 +503,7 @@ public partial class DevJobRunTests : IDisposable
         Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("Where does the fix land?"));
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("waits for no hand"));
+        Routed(board, open);
     }
 
     // A release's red is fixed on main whatever release branch its cut opened: only the fix is carried there.
@@ -1250,6 +1264,64 @@ public partial class DevJobRunTests : IDisposable
     }
 
     [Fact]
+    public async Task ADoneWithAPrStillOpenIsRoutedToTheAnalystWithNoVoyageCounted()
+    {
+        await Seed();
+        Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var board = Board();
+
+        var outcome = await Run(new Asking("done.md", "main ya tiene esto: `3f1c2a9b`."), board, new Lines());
+
+        Assert.Equal("Reanalyze", outcome.Event);
+        Assert.Empty(Repo.Closed);
+        Routed(board, open: true);
+    }
+
+    // Held as the analyst's `hand` holds it: with a PR open or none, a release red too.
+    [Theory]
+    [InlineData("a story", false)]
+    [InlineData("a story", true)]
+    [InlineData("Regression red on main (Acme)", false)]
+    [InlineData("Regression red on main (Acme)", true)]
+    public async Task ABuilderThatAsksForAHandHoldsTheStoryAndCountsNoVoyage(string title, bool open)
+    {
+        await Seed();
+        if (open) Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
+        var board = new MemoryBoard();
+        board.Add(1, title: title, stage: Stages.Ready);
+
+        var outcome = await Run(new Asking("hand.md", "Para una mano: agregar `rehearsal` a esta historia.\n\nNo seat sets that label."), board, new Lines());
+
+        Assert.Equal("Held", outcome.Event);
+        Assert.False(outcome.Failed);
+        await HeldForAHand(board, outcome, "Para una mano: agregar `rehearsal` a esta historia.");
+    }
+
+    static async Task HeldForAHand(MemoryBoard board, JobOutcome outcome, string first)
+    {
+        var card = board.Cards[1];
+        Assert.Equal([Stages.Analyze], JobEvents.Actions(WorkerTypes.All["Develop"].Defaults, outcome).Select(a => a.Action.MoveTo));
+        Assert.Equal([Labels.Stalled], card.Labels);
+        Assert.True(await board.HeldForHand(1, new Markers("harness:review"), "harness"));
+        Assert.Equal(first, card.Comments.Single(c => c.Body.Contains(Markers.HandHeld)).Body.Split('\n')[0]);
+        Assert.All(card.Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body));
+    }
+
+    [Fact]
+    public async Task WhatABuilderThatAsksForAHandCommittedIsPushedFirst()
+    {
+        await Seed();
+        var board = Board();
+        var seat = new Seat("src/half.txt", null, meanwhile: dir => File.WriteAllText(Path.Combine(dir, ".voyage", "out", "hand.md"), "Para una mano: la clave."));
+
+        var outcome = await Run(seat, board, new Lines());
+
+        await HeldForAHand(board, outcome, "Para una mano: la clave.");
+        Assert.Equal(seat.Committed, await RemoteHead(Story));
+        Assert.Empty(Repo.Opened);
+    }
+
+    [Fact]
     public async Task ACloseThatNamesAPrNotTheStorysOwnIsRefusedOutLoud()
     {
         await Seed();
@@ -1339,23 +1411,46 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("Ruling", outcome.Event);
     }
 
-    [Fact]
-    public async Task AWallEndsTheRoundWalledWithItsWordsAndNoRuling()
+    // `blocked` with nothing linked is lifted by nothing: a wall with no story to link, itself or a number that is none, is a hand's.
+    [Theory]
+    [InlineData("The store's key expired.")]
+    [InlineData("The store's key expired. Blocked by #999")]
+    [InlineData("The store's key expired. Blocked by #1")]
+    public async Task AWallThatNamesNoStoryIsHeldForAHandWithItsWords(string words)
     {
         await Seed();
         var board = Board();
 
-        var outcome = await Run(new Asking("wall.md", "main is red from another story"), board, new Lines());
+        var outcome = await Run(new Asking("wall.md", words), board, new Lines());
 
-        Assert.Equal("Walled", outcome.Event);
-        Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
-        Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("main is red from another story") && c.Body.Contains("— Gru"));
+        Assert.Equal("Held", outcome.Event);
+        await HeldForAHand(board, outcome, words);
+        Assert.Contains("— Gru", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.Empty(board.Cards[1].Blockers);
     }
 
+    // The rule that lifts `blocked` off landed blockers sends it to the analysis.
     [Fact]
-    public async Task AWallOnAReleaseRedGoesToTheAnalystWithNoHold()
+    public async Task AWallThatNamesAStoryAlreadyLandedIsLinkedAndWalled()
     {
         await Seed();
+        var board = Board();
+        board.Add(2, title: "other", stage: Stages.Closed, closedAt: DateTimeOffset.UtcNow);
+
+        var outcome = await Run(new Asking("wall.md", "Blocked by #2"), board, new Lines());
+
+        Assert.Equal("Walled", outcome.Event);
+        Assert.Equal([2], board.Cards[1].Blockers);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWallOnAReleaseRedGoesToTheAnalystWithNoHold(bool open)
+    {
+        await Seed();
+        if (open) Repo.Open.Add(new PrRef(7, "a story", Story, null, "acme/app"));
         var board = new MemoryBoard();
         board.Add(1, title: "CI red on main", stage: Stages.Ready);
 
@@ -1364,6 +1459,7 @@ public partial class DevJobRunTests : IDisposable
         Assert.Equal("Reanalyze", outcome.Event);
         Assert.DoesNotContain(Labels.Ruling, board.Cards[1].Labels);
         Assert.Contains(board.Cards[1].Comments, c => c.Body.Contains("waits for no hand"));
+        Routed(board, open);
     }
 
     // Before a voyage, words link only where no analysis filed the story's blockers: one a hand took off stays off.
@@ -1395,9 +1491,11 @@ public partial class DevJobRunTests : IDisposable
         var board = Board();
         board.Add(2, title: "other", stage: Stages.Ready);
 
-        await Run(new Asking("wall.md", "main is red. Blocked by #2"), board, new Lines());
+        var outcome = await Run(new Asking("wall.md", "main is red. Blocked by #2"), board, new Lines());
 
+        Assert.Equal("Walled", outcome.Event);
         Assert.Equal([2], board.Cards[1].Blockers);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
     }
 
     [Fact]
@@ -1431,17 +1529,20 @@ public partial class DevJobRunTests : IDisposable
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains("never written"));
     }
 
-    [Fact]
-    public async Task AWallOnAStoryWithNothingToBuildLandsInstead()
+    [Theory]
+    [InlineData("wall.md")]
+    [InlineData("hand.md")]
+    public async Task AWallOrAHandOnAStoryWithNothingToBuildLandsInstead(string file)
     {
         await Seed();
         var board = Board();
         var repo = Repo;
         repo.Merged.Add(new PrRef(7, "done", "story/app-1", DateTimeOffset.UtcNow.AddDays(-1), "acme/app"));
 
-        var outcome = await Run(new Asking("wall.md", "main is red"), board, new Lines());
+        var outcome = await Run(new Asking(file, "main is red"), board, new Lines());
 
         Assert.Equal("Landed", outcome.Event);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
     }
 
     [Fact]

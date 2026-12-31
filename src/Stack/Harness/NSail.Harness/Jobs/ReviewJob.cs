@@ -195,6 +195,9 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         return narrow is null ? text : $"{text.TrimEnd()}\n\n{narrow}";
     }
 
+    // Reads with findings, or own reds at the gate (GateJob), a PR takes before its story is stalled.
+    internal const int RoundsMost = 4;
+
     internal async Task<Ending> Decide(int prNumber, int? n, string sha, string head, string findings, AgentResult result, ILogger log, CancellationToken ct)
     {
         var board = ctx.Board;
@@ -259,7 +262,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             // anew: a loop that renews its own allowance never stops, so its next findings stall it again.
             var since = await ctx.LastLift(story, ct);
             var rounds = ctx.Markers.Findings(ctx.Markers.Bodies((await Repo.Thread(prNumber, ct)).Where(b => since is null || b.At > since), await Repo.Login(ct))).Count;
-            if (rounds >= 4)
+            if (rounds >= RoundsMost)
             {
                 await Stall(story, HarnessTexts.Fill(ctx.Texts.ReviewFourthRead, ("pr", prNumber)), log, ct);
                 return new Ending("fourth read with findings — stalled", Failed: true);
@@ -275,26 +278,37 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         if (!Step.Worker.Merge)
         {
             await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
-            return new Ending("clean — approved, a hand merges", "Approved");
+            return await Approve("clean — approved, a hand merges");
         }
         if (selecting is { } wait)
         {
             await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(wait.Status, ("pr", prNumber)), ct);
             if (wait.Story is { } said) await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(said, ("pr", prNumber)), Seat));
-            return new Ending($"clean — approved, {wait.Why}", "Approved");
+            return await Approve($"clean — approved, {wait.Why}");
         }
         if (behind is { } queuedAhead)
         {
             await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.Approved, ("pr", prNumber)), ct);
-            return new Ending($"clean — approved, waits for #{queuedAhead}, ahead in the merge queue", "Approved");
+            return await Approve($"clean — approved, waits for #{queuedAhead}, ahead in the merge queue");
         }
         if (moved is not null)
         {
             await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(ctx.Texts.ApprovedLapsed, ("pr", prNumber)), ct);
             await board.Comment(story, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.MergeLapsed, ("pr", prNumber)), Seat));
-            return new Ending("clean — approved, main moved under its gate: gated again", "Approved");
+            return await Approve("clean — approved, main moved under its gate: gated again");
         }
         return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct, now);
+
+        // The gate's red may have stalled the story while it was read: the Approved event would lift that stall.
+        async Task<Ending> Approve(string said)
+        {
+            if (Gated && (await board.Labels(story, ct)).Contains(Labels.Stalled)
+                && Markers.GateAt(ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct)), sha) == CiState.Red)
+            {
+                return $"{said} — its gate's red stalled the story";
+            }
+            return new Ending(said, "Approved");
+        }
     }
 
     // What a PR that lands with no read says on its merge, and whether it is an obvious fix; null for any

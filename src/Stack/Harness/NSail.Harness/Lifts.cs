@@ -31,6 +31,15 @@ public static class Lifts
         return said >= labeled && (await board.LastLift(story, markers, login, ct) is not { } lift || said > lift);
     }
 
+    // Holds a story for a hand: `stalled`, then the words with the mark, since a hold said before the label
+    // holds nothing. `say` posts them where the job marks its comments itself.
+    public static async Task HoldForHand(this IBoard board, int story, string said, CancellationToken ct, Func<string, Task>? say = null)
+    {
+        if (!(await board.Labels(story, ct)).Contains(Labels.Stalled)) await board.AddLabels(story, Labels.Stalled);
+        var body = $"{said.TrimEnd()}\n{Markers.HandHeld}";
+        await (say is null ? board.Comment(story, body) : say(body));
+    }
+
     // The last time anyone did, the harness included: a stall that ended has no say in the next one's cause.
     public static async Task<DateTimeOffset?> LastLiftByAnyone(this IBoard board, int story, CancellationToken ct = default)
     {

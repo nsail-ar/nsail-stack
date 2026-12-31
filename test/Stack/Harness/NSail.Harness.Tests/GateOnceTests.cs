@@ -21,6 +21,16 @@ public class GateOnceTests
     // The PR's one thread, shared by every harness that reads it, and the statuses set on its head.
     internal sealed class OneThread() : DevJobRunTests.FileRepository("unused")
     {
+        readonly List<(int Pr, PrNote Note)> _notes = [];
+
+        public new IReadOnlyList<(int Pr, string Body)> Said => [.. _notes.Select(n => (n.Pr, n.Note.Body))];
+
+        public override Task Comment(int pr, string body)
+        {
+            _notes.Add((pr, new PrNote(DateTimeOffset.UtcNow, body, "harness")));
+            return Task.CompletedTask;
+        }
+
         public List<(string Sha, string State)> Statuses { get; } = [];
 
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
@@ -30,7 +40,7 @@ public class GateOnceTests
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyList<PrNote>>([.. Said.Where(s => s.Pr == pr).Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "harness"))]);
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. _notes.Where(n => n.Pr == pr).Select(n => n.Note)]);
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
@@ -284,6 +294,60 @@ public class GateOnceTests
         }
     }
 
+    // A conflict is a red no count of the PR's own reds takes.
+    [FactOn("linux")]
+    public async Task AConflictWithMainAfterThreeOwnRedsStallsNothing()
+    {
+        var root = Directory.CreateTempSubdirectory("gate-conflict").FullName;
+        try
+        {
+            var origin = Directory.CreateDirectory(Path.Combine(root, "origin")).FullName;
+            async Task<string> Commit(string text)
+            {
+                await File.WriteAllTextAsync(Path.Combine(origin, "f.txt"), text);
+                await Shell.Git(origin, "add", "-A");
+                await Shell.Git(origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", text);
+                return (await Shell.Git(origin, "rev-parse", "HEAD")).Trim();
+            }
+
+            await Shell.Git(origin, "init", "-q", "-b", "main");
+            await Commit("base");
+            await Shell.Git(origin, "checkout", "-q", "-b", "story/nsail-4237");
+            var head = await Commit("the story's");
+            await Shell.Git(origin, "checkout", "-q", "main");
+            await Commit("main's");
+            var options = new HarnessOptions
+            {
+                Machine = "box-b",
+                WorkRoot = Path.Combine(root, "work"),
+                Repositories = [new RepositoryOptions { Name = "acme/app" }],
+                Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45, Command = "true" } },
+            };
+            var repo = new Based(origin, head, "main");
+            foreach (var sha in new[] { "aaaaaaaa1", "aaaaaaaa2", "aaaaaaaa3" }) await repo.Comment(Pr, $"red\n{Markers.Gate(false, sha)}\n{Markers.GateOwn(sha)}");
+            var board = new MemoryBoard();
+            board.Add(4237, "a story", stage: "In Progress");
+            var workspace = new Workspace(Path.Combine(root, "ws"), origin, null, 1, "Gru", "gru@example.com");
+            var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+                new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+            {
+                Pressure = new FixedPressure(null),
+            };
+
+            var outcome = await new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx).Run(1, Path.Combine(root, "gate.log"), CancellationToken.None);
+
+            Assert.Contains("conflicts with main", outcome.Summary);
+            Assert.Null(outcome.Event);
+            Assert.Contains(Markers.Gate(false, head), repo.Said[^1].Body);
+            Assert.DoesNotContain(Labels.Stalled, board.Cards[4237].Labels);
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task AGateThatFindsAVerdictAtItsHeadBuildsNothingAndSaysNothing()
     {
@@ -466,6 +530,132 @@ public class GateOnceTests
         Assert.Equal(CiState.Red, Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
         var plan = SampleWorkers.Plan(new Fixture().Story(4237, "Analyze", "stalled").Pr(4237, Pr, CiState.Red, sha: Sha, gate: CiState.Red).Build(), new PlannerOptions(Gate: true));
         Assert.DoesNotContain(plan.Items, i => i.Story == 4237 && i.Kind is WorkKind.Dev or WorkKind.Gate);
+    }
+
+    // A story's PR through its gates, each at a head of its own, on one thread and one board.
+    internal sealed class Rounds
+    {
+        readonly GateJob _job;
+        readonly DevJobRunTests.Lines _log;
+        int _heads;
+
+        public Rounds()
+        {
+            (_job, _log) = Gate(Repo, "emma-i9", board: Board);
+        }
+
+        public OneThread Repo { get; } = new();
+        public MemoryBoard Board { get; } = new();
+        public MemoryBoard.Card Story => Board.Cards[4237];
+        public string Head => $"abcdef00{_heads:x8}";
+
+        public Task<JobOutcome> Judge(string output, bool ok = false, bool late = false, bool same = false, string main = Main)
+        {
+            if (!same) _heads++;
+            return _job.Judge(Pr, Head, main, "/w/slots/slot-1", new ShellResult(ok ? 0 : 1, output, TimedOut: late), _log, CancellationToken.None);
+        }
+
+        public Task<JobOutcome> Red(bool same = false)
+        {
+            return Judge("  Failed NSail.P.T.Mine [3 ms]\n", same: same);
+        }
+
+        public async Task<JobOutcome> Step(string word)
+        {
+            switch (word)
+            {
+                case "red":
+                    return await Red();
+                case "again":
+                    await Repo.Comment(Pr, $"The analyst had it gated again.\n{Markers.GateLapsed(Head)}");
+                    return await Red(same: true);
+                case "green":
+                    return await Judge("Build succeeded.\n", ok: true);
+                case "late":
+                    return await Judge("Build succeeded.\n", late: true);
+                case "conflict":
+                    _heads++;
+                    await Repo.Comment(Pr, $"red: it conflicts\n{Markers.Gate(false, Head)}");
+                    break;
+                case "main's":
+                    var main = UngatedMain();
+                    MainGateJob.FoundRed(main, GateJob.FailureSet("  Failed NSail.A.T.One [3 ms]\n", "/w/slots/slot-1"));
+                    return await Judge("  Failed NSail.A.T.One [3 ms]\n", main: main);
+                case "main's, said by its round":
+                    await Red();
+                    await Repo.Comment(Pr, $"main's own\n{Markers.GateLapsed(Head, Main)}\n{Markers.GateWaits(Head, Main)}");
+                    break;
+                case "older red":
+                    // As a gate wrote it before a red said it is the PR's own.
+                    _heads++;
+                    await Repo.Comment(Pr, $"red\n{Markers.Gate(false, Head)}\n{Markers.GateFailed(Head, Main, new HashSet<string> { "Failed NSail.P.T.Mine" })}");
+                    break;
+                case "sent back":
+                    await Board.Lift(4237, Labels.Stalled, own: true);
+                    break;
+                case "a hand's lift":
+                    await Board.Lift(4237, Labels.Stalled, by: "ana");
+                    break;
+            }
+            return new JobOutcome(word);
+        }
+    }
+
+    // AC2: the reviewer's number, each head once, counted from the last green or a hand's last lift.
+    [Theory]
+    [InlineData(true, "red", "red", "red", "red")]
+    [InlineData(true, "older red", "older red", "older red", "red")]
+    [InlineData(false, "red", "red", "green", "red", "red")]
+    [InlineData(false, "red", "red", "red", "again")]
+    [InlineData(false, "red", "red", "red", "a hand's lift", "red")]
+    [InlineData(false, "red", "red", "main's", "red")]
+    [InlineData(false, "red", "red", "main's, said by its round", "red")]
+    [InlineData(false, "red", "red", "conflict", "red")]
+    [InlineData(false, "red", "red", "late", "red")]
+    [InlineData(true, "red", "red", "red", "main's", "conflict", "late", "red")]
+    [InlineData(true, "red", "red", "red", "sent back", "red")]
+    public async Task APrsFourthOwnRedWithNoGreenBetweenStallsTheStory(bool stalls, params string[] words)
+    {
+        var rounds = new Rounds();
+        foreach (var word in words[..^1])
+        {
+            var before = await rounds.Step(word);
+            Assert.NotEqual("Stalled", before.Event);
+        }
+
+        var last = await rounds.Step(words[^1]);
+
+        Assert.True(last.Failed);
+        Assert.Equal(stalls ? "Stalled" : null, last.Event);
+        Assert.Equal(stalls, rounds.Story.Labels.Contains(Labels.Stalled));
+        Assert.Equal(stalls, rounds.Story.Comments.Any(c => c.Body.Contains("Fourth red of PR #4324's own")));
+        Assert.All(rounds.Story.Comments, c => Assert.DoesNotContain(Markers.Voyage, c.Body));
+        Assert.False(await rounds.Board.HeldForHand(4237, new Markers("harness:review"), "harness"));
+        if (stalls) Assert.Contains(JobEvents.Actions(WorkerTypes.All["Verify"].Defaults, last), a => a.Action.MoveTo == Stages.Analyze);
+    }
+
+    // AC3: the analysis's send-back gives no rounds anew; a green or a hand's lift does. A second red at the stalled
+    // head is another red.
+    [Theory]
+    [InlineData(true, "sent back", "red")]
+    [InlineData(true, "sent back", "again")]
+    [InlineData(true, "sent back", "conflict", "main's", "red")]
+    [InlineData(false, "sent back", "green", "red")]
+    [InlineData(false, "a hand's lift", "red")]
+    public async Task AnOwnRedAfterThatStallHoldsTheStoryForAHand(bool held, params string[] words)
+    {
+        var rounds = new Rounds();
+        for (var i = 0; i < 4; i++) await rounds.Red();
+        foreach (var word in words[..^1]) await rounds.Step(word);
+
+        var last = await rounds.Step(words[^1]);
+
+        Assert.Equal(held ? "Held" : null, last.Event);
+        Assert.Equal(held, rounds.Story.Labels.Contains(Labels.Stalled));
+        Assert.Equal(held, await rounds.Board.HeldForHand(4237, new Markers("harness:review"), "harness"));
+        if (!held) return;
+        Assert.StartsWith("For a hand: decide what becomes of PR #4324, whose rounds do not converge", rounds.Story.Comments[^1].Body);
+        Assert.Equal([Stages.Analyze], JobEvents.Actions(WorkerTypes.All["Verify"].Defaults, last).Select(a => a.Action.MoveTo));
     }
 
     // Two harnesses on the one more gate write one verdict, and the story hears it once.
