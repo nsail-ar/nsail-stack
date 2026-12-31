@@ -585,33 +585,29 @@ the files it leaves.
     `exception.inner.stacktrace`, ahead of the outer frames, so a cut keeps the cause); one closed
     and logged again after is filed anew naming it (it broke twice); one closed as not planned mutes
     its error. A Standup mails its `To` once per firing of its `When` schedule, by whichever harness
-    takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head), in the
-    order it is read: the board (each open column's stories and those closed since its last mail, then each
-    hold's: `ruling`, `blocked`, `stalled`, `hand`, `unwalkable`) and the release andon of the loop's last plan;
-    where `Board:ReleaseLabel` is set, the open milestones as that plan read them — per product, lowest
-    version first, each version with how many of its stories landed, of those closed and the open ones it
-    places (a story's own milestone, else its nearest ancestor's; an epic counts by its stories), its date and the days to it or
-    past it, how it runs against its time (`50% del tiempo, 5% mergeado: atrasado`: the two shares new work is
-    ordered by; ten points apart is behind or ahead), its release issue and stage, where that release stands — on course while its cut waits only
-    for stories of its own scope, in its turn behind an earlier version of its product, ready with nothing to
-    wait for, ready and waiting its turn behind the release that cuts, still to arm in Backlog or Analyze, on its way out (`saliendo`) while its cut runs (In-Progress) — or `cedió el turno`, where it stands in its cut and gave the fleet's turn up —, with its build
-    waiting for its ring, being walked there, or walked and on its way out where its product has a `Ring`, in test
-    (`en test`) once published and being walked, whatever came back from the walk, or held, by its
-    own hold and who can lift it, by what its cut waits for beyond its scope, by the plan's other notes about it, or by a story still to land that is itself held
-    (one blocked only inside the scope is not) — and the stories still open, each with its stage and its
-    hold; a version with no release issue is open and still being filled
-    (`abierta, se sigue llenando`), with how many landed and how many are left, its turn among its product's versions
-    and what holds its stories, and is never said held: nobody sent it; a version
-    already published that places nothing open is left out; an open release issue that is no version's (a
-    preview, or one whose milestone reads as none) has one line under its product, and a milestone whose
-    title is no version one line with its count and its date — and a release issue is counted in neither
-    In-Progress nor Review;
-    who owes what, the held stories grouped by who can free them (the people they are assigned to, named by
-    `People`, login to name; the crew for one that waits only on open blockers; nobody); each product's newest
+    takes it first (the lock `standup-{name}`, then the mark `harness/standup/{name}` on main's head), as text and
+    as HTML, each story linked to the board, its times in the schedule's `TimeZone`. Where `Board:ReleaseLabel`
+    is set the mail is the milestones', as the loop's last plan read them, and counts no story: the story most
+    versions under way wait for, themselves or through what blocks theirs; the release andon while it is lit;
+    each version under way, the first due on top, with its date, the share of its stories landed as a bar
+    (`MilestoneProgress`, the share new work is ordered by) marked at the share of its time gone, the three
+    stories that weigh most of those still to land (`p1`, then the ones others wait for), what holds its release beyond them — its own hold and who can lift
+    it, a wait none of those names, the plan's other notes about it — and where that release stands once that is
+    more than waiting for them: ready, ready behind the release that cuts, still to arm in Backlog or Analyze,
+    on its way out while its cut runs, `cedió el turno` where it gave the fleet's turn up, or where its build is
+    where its product has a `Ring`; an open release issue that is no version's (a preview, or one whose milestone
+    reads as none) in a line of its own; the versions already published that still hold open stories; what comes after, by its date alone: a version nothing of which is built or landed yet that is
+    behind an earlier one of its product or has no release issue, and a milestone whose title is no version;
+    what waits for a person in a milestone with a date, by who can free it (whoever it is assigned to, named by `People`, login to
+    name, or nobody); and what was published since its last mail. Its `Seat`, when it has one, gives those stories
+    their short names: its prompt's `__STORIES__` is a line each, number and title, and its answer a JSON object of number to name;
+    a story it leaves unnamed, or every one when it fails, goes by its title. With no `ReleaseLabel` the mail is, in the order it is read: the board (each open
+    column's stories and those closed since its last mail, then each hold's: `ruling`, `blocked`, `stalled`,
+    `hand`, `unwalkable`) and the release andon; who owes what, the held stories grouped by who can free them
+    (the people they are assigned to; the crew for one that waits only on open blockers; nobody); each product's newest
     release, said as out since the last mail or not, and held by its andon where one holds it; the stories each
-    release since carried, as its notes name them (a change line opening `* key#N:`); Ready with `p1` first;
-    its times in the schedule's `TimeZone`; as text and as HTML,
-    each story linked to the board. It sends through `Mail` (`Host`, `Port`, `From`, a sign-in as
+    release since carried, as its notes name them (a change line opening `* key#N:`); Ready with `p1` first.
+    It sends through `Mail` (`Host`, `Port`, `From`, a sign-in as
     `User`/`Password`, each also as a `...File`, and a `Logo`, a PNG the HTML shows inside the mail); a host that registers its own `IMailSender`
     before the harness's services keeps it. A Packages worker prunes the default repository owner's container
     packages (on GitHub, ghcr.io; never its NuGet or npm ones) once per firing of its `When` schedule, which it
