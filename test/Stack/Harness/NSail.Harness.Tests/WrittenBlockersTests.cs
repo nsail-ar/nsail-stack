@@ -31,6 +31,16 @@ public class WrittenBlockersTests
         Assert.Equal(named, WrittenBlockers.Named(text, "app"));
     }
 
+    [Theory]
+    [InlineData("Use the seam. Blocked by #12.", new[] { 12 })]
+    [InlineData("- Blocked by #12, #13 and app#14: the seam. #15 is near.", new[] { 12, 13, 14 })]
+    [InlineData("It is not blocked by #12, and waits on #13.", new int[0])]
+    [InlineData("**Waits** — #12", new int[0])]
+    public void OnlyTheWordsThatDeclareABlockerAreAPartsLink(string text, int[] declared)
+    {
+        Assert.Equal(declared, WrittenBlockers.Declared(text, "app"));
+    }
+
     // The refinery comment's own form, as the analysis wrote it on stories it then held.
     [Theory]
     [InlineData("**Waits** — nothing. #3263 (retention) is independent: this story deletes nothing.")]

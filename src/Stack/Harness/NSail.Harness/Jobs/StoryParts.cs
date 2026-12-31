@@ -7,11 +7,12 @@ using System.Text.RegularExpressions;
 namespace NSail.Harness.Jobs;
 
 // One story an analyst's split asks for: Comment is its refinery comment (none: it is analyzed as any
-// filed story), Protected the paths its change must touch, Tests its `tests.txt` (null: it left none).
-public sealed record StoryPart(string Title, string Body, IReadOnlyList<string> Labels, string Comment, string Protected, string? Tests = null);
+// filed story), Protected the paths its change must touch, Tests its `tests.txt` and Waits its `waits.txt` (null:
+// it left none).
+public sealed record StoryPart(string Title, string Body, IReadOnlyList<string> Labels, string Comment, string Protected, string? Tests = null, string? Waits = null);
 
 // The parts an analyst leaves under `parts/<n>/` of its out folder (`title.txt`, `body.md`, and where
-// it has them `labels.txt`, `comment.md`, `protected.txt`, `tests.txt`), numbered from 1 with no gap. A part
+// it has them `labels.txt`, `comment.md`, `protected.txt`, `tests.txt`, `waits.txt`), numbered from 1 with no gap. A part
 // names an earlier one as `__PART_<n>__`, which becomes that story's reference once it is filed: the
 // seat cannot know a number the board has not given yet.
 public static partial class StoryParts
@@ -44,8 +45,9 @@ public static partial class StoryParts
             var body = Markers.StripStory(Text("body.md"));
             var comment = Markers.StripStory(Text("comment.md"));
             if (title.Length == 0 || title.Contains('\n') || Token().IsMatch(title) || body.Trim().Length == 0) return null;
-            if (Named($"{body}\n{comment}").Any(n => n < 1 || n >= i)) return null;
-            parts.Add(new StoryPart(title, body, Text("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), comment, Text("protected.txt"), File.Exists(Path.Combine(dir, "tests.txt")) ? Text("tests.txt") : null));
+            var waits = File.Exists(Path.Combine(dir, "waits.txt")) ? Text("waits.txt") : null;
+            if (Named($"{body}\n{comment}\n{waits}").Any(n => n < 1 || n >= i)) return null;
+            parts.Add(new StoryPart(title, body, Text("labels.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), comment, Text("protected.txt"), File.Exists(Path.Combine(dir, "tests.txt")) ? Text("tests.txt") : null, waits));
         }
         return parts;
     }

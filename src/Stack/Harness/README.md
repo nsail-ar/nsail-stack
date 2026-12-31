@@ -306,6 +306,15 @@ the files it leaves.
     repository's: a story built in another one (`RepositorySet.RoutedBy`, by the labels the ready leaves on it) has no
     tree here to be checked against, and every line of its list that reads is taken as written. The newest list stands: an analysis with no
     `tests.txt` says none and leaves the earlier one, and one whose file is empty or wholly refused says an empty list.
+  - An analysis (`ready`, `ruling`, `elsewhere`) says what must be merged before its story is built in `waits.txt`, a story
+    of this board a line, `#123`: each is linked as a blocker, and a line that names none is said in a `ready`'s comment
+    (`WaitsRefused`). Its words link nothing. Where they name a wait (`Waits — #N`, `blocked by #N`, `waits on #N`,
+    `depends on #N`) and there is no file, a `ready` or an `elsewhere` is refused and sent again (`WaitsUnfiled`); an empty file says the story waits
+    for nothing. So is one whose file names a story that itself waits for this one (`ReleaseIssues.WaitsFor`): by a
+    blocker the board links, by an epic's part, or by a version that is built only once an earlier one has cut its
+    branch. The refusal says the way, `#7 → #9 → #4` (`WaitsRing`); a `ruling`, which may be the question of which of the
+    two changes its milestone, links the others and leaves that one out. A release's `blockers.txt` is judged the same way
+    (`ReleaseBlockersRing`).
   - A `ready` may ask for a story of its own for the root cause of the failure it shaped: its `root/` holds a
     `title.txt` (one line), a `body.md` and, where it has them, a `labels.txt`. The harness files it as it files a
     part — beside the story, with the labels an analyst may set and `p1`, in Analyze unless its body names a
@@ -334,7 +343,8 @@ the files it leaves.
   - An analyst ends a story that is several which must land apart (a change in one repository and its use in
     another) with `VERDICT: split`: its `comment.md` says why, and `parts/<n>/` (numbered from 1, between
     `StoryParts.Fewest` and `StoryParts.Most`) each hold a `title.txt`, a `body.md` and, where the part has them, `labels.txt`,
-    `comment.md` (its refinery comment), `protected.txt` and `tests.txt`. A part names an earlier one as `__PART_<n>__`, which
+    `comment.md` (its refinery comment), `protected.txt`, `tests.txt` and `waits.txt`. A part is blocked by what its `waits.txt` names and by
+    the `Blocked by __PART_<n>__` of its body, and one whose words name another wait with no file refuses the verdict. A part names an earlier one as `__PART_<n>__`, which
     becomes that story's reference: the seat never knows a number the board has not given. The harness files the
     parts in order as sub-issues of the story, with its area and priority: a part that waits on another story goes to Backlog
     wearing `blocked` and is analyzed once its blocker has landed, one with its refinery comment goes to Ready (under the
@@ -760,9 +770,11 @@ the files it leaves.
     more is said on the PR or the story, nothing counts toward `stalled`, the story goes back as a
     break's does, and the head is gated again after the break's back-off. The machine's log says it
     once at error level, naming the machine, the PR and the reading. Its result is `machine`, its
-    outcome `machine saturated — <reading>`, and it adds nothing to the crew's job stats. A story whose body or refinery comment names a blocker
-    in words (`blocked by #N`, `waits on #N`, a `Waits:` line) gets the board's link and `blocked` at
-    its analysis and before its first voyage (`Board/WrittenBlockers.cs`); a `Waits` line that answers
+    outcome `machine saturated — <reading>`, and it adds nothing to the crew's job stats. A story gets the board's link and `blocked`
+    for the blockers its analysis files (`waits.txt`, above), never for the ones its words name
+    (`Board/WrittenBlockers.cs`), so a link a hand takes off stays off. A story no analysis shaped has no file: the
+    blockers its body names in words (`blocked by #N`, `waits on #N`, a `Waits:` line) are linked before its first
+    voyage, as the ones a builder's `wall.md` or `handoff.md` names are; a `Waits` line that answers
     `nothing`, `none`, `nada`, `ninguna` or `ninguno` names no blocker, whatever else it mentions, and
     a line that waits on or for something names only what its clause names. A
     blocker merged in a pinned repository holds until the pin holds its merge. A
@@ -1288,7 +1300,7 @@ the files it leaves.
     line of a preview's, which has no milestone to give —, or in
     `blockers.txt` one that is the release's own already (it holds it as its scope), is left out and said in
     the analysis's comment. A story's outputs (`body.md`, `parts/`, `root/`, `tests.txt`,
-    `fix.txt`, `triage.txt`, `protected.txt`) are ignored with a line in the job's log; any other verdict is refused.
+    `fix.txt`, `triage.txt`, `protected.txt`, `waits.txt`) are ignored with a line in the job's log; any other verdict is refused.
   - **A line's branch.** A product's line of versions (`X.Y`) has a branch of its own, `release/{product}/{X.Y}`,
     beside the day branches and under none of their rules: it is never pruned and never a red's carry goes there.
     It is born where the line's first version (`X.Y.0`) is: the first step after a release issue's published
@@ -1561,7 +1573,9 @@ the files it leaves.
     line. Where the product's releases are walked before their version (`Ring`, below) its line's branch is there from the first
     build, and what lands on it goes out in that version: a story of a later patch waits until every lower version of its line with an open
     milestone is published (`#N waits: its release #R is a later patch of a line whose 1.3.0 (#M) is not published yet`). What a
-    release with a build out holds waits for none of this. The
+    release with a build out holds waits for none of this. Open issues that wait for each other in a circle, by any of
+    these waits together, are one note of the plan (`a ring of waits: #4 waits for #8, #8 waits for #4 — none of them can
+    start until a person takes one of these waits off`, `ReleaseIssues.Circles`), and none of them has its own. The
     `blocked` label says nothing here, only the links. Only a story's start is held: its analysis takes it, a
     round on its open PR goes on, and a bug, the andon's own work, a red, what hangs from a red and the carry
     of a fix its line already holds are never held. Under an epic the note names both: `#N waits: its epic #E is blocked by #B`. A release's stories,

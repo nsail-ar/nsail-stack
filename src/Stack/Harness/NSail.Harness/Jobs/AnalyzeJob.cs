@@ -207,6 +207,16 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         // Whether the seat's words are on the story: its verdict was taken, whatever its acts came to.
         var said = false;
 
+        // The blockers the seat filed (`waits.txt`; null: it left no file), and what is wrong with them or with a file that is
+        // missing where these words name one.
+        var filedWaits = File.Exists(Path.Combine(outDir, "waits.txt")) ? Read("waits.txt") : null;
+        var (waits, unreadWaits) = Numbered(filedWaits ?? "", ctx.Names.Key);
+        async Task<string?> WrongWaits(string words)
+        {
+            if (WrittenBlockers.Unfiled(words, filedWaits, ctx.Names.Key).Where(b => b != n).ToList() is { Count: > 0 } unfiled) return HarnessTexts.Fill(ctx.Texts.WaitsUnfiled, ("blockers", Refs(unfiled)));
+            return await Rings(n, waits, ct) is { Count: > 0 } rings ? HarnessTexts.Fill(ctx.Texts.WaitsRing, ("rings", string.Join("; ", rings.Values.Select(ReleaseIssues.Said)))) : null;
+        }
+
         // The comment, with the lift each of these events makes (JobContext.Lifting).
         async Task Post(params string[] events)
         {
@@ -248,6 +258,12 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     await Post();
                     return await HoldForHand(n, $"{HarnessTexts.Fill(ctx.Texts.StallStill, ("stalled", $"{before:yyyy-MM-dd HH:mm}"))} {ctx.Texts.Signature}", ct);
                 }
+                if (await WrongWaits($"{body}\n{comment}") is { } wrong)
+                {
+                    refusal = wrong;
+                    break;
+                }
+                if (NotTaken(ctx.Texts.WaitsRefused, unreadWaits) is { } untaken) comment = $"{comment.TrimEnd()}\n\n{untaken}";
                 var written = File.Exists(Path.Combine(outDir, "tests.txt")) ? Read("tests.txt") : null;
                 if (ListedTests(written, written is null || await BuiltHere(n, allowed, ct) ? dir : null) is { } listed) comment = $"{comment.TrimEnd()}{(listed.Refused is null ? "" : $"\n\n{listed.Refused}")}\n\n{StoryTests.Marker(listed.Accepted)}";
                 if (read is not null) comment = $"{comment.TrimEnd()}\n\n{read}";
@@ -272,7 +288,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 }
                 foreach (var stale in StaleRouting(allowed, await board.Labels(n, ct), Elsewhere.Select(r => r.Label!))) await board.RemoveLabel(n, stale);
                 await Post(triage?.Kind switch { RedTriage.None => ["Halve"], RedTriage.Complex => ["Reverted", "Ready"], _ => ["Ready"] });
-                await WrittenBlockers.Link(board, n, $"{body}\n{comment}", ctx.Names.Key, ct, ctx.Repos);
+                await WrittenBlockers.Link(board, n, waits, ct, ctx.Repos);
                 if (await Root(n, outDir, logPath, ct) is { } unfiled) return unfiled;
                 if (triage is { Kind: RedTriage.Complex } && await Revert(n, title, dir, triage, ct) is { } reverted) return reverted;
                 await Hold(n, Read("protected.txt"), ct);
@@ -285,6 +301,11 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 refusal = owes;
                 break;
             case "VERDICT: split" when !stalled && !ctx.Texts.IsRed(title) && comment.Trim().Length > 0 && StoryParts.Read(outDir) is { } parts:
+                if (UnfiledIn(parts) is { } inParts)
+                {
+                    refusal = inParts;
+                    break;
+                }
                 return await Split(n, parts, dir, Post, ct);
             case "VERDICT: elsewhere" when await PartsAway(n, ct) is { Count: > 0 } pending:
                 // A second batch of parts would file the first one twice.
@@ -292,14 +313,21 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 break;
             case "VERDICT: elsewhere" when (!ctx.Texts.IsRed(title) || ReleaseJob.IsSuiteRed(ctx.Options, title)) && body.Trim().Length > 0 && comment.Trim().Length > 0
                 && StoryParts.Read(outDir, fewest: 1) is { } elsewhere && elsewhere.All(p => RepositoryOf(p) is not null):
+                if ((UnfiledIn(elsewhere) ?? await WrongWaits(DeclaresParts().Replace(body, ""))) is { } wrongAway)
+                {
+                    refusal = wrongAway;
+                    break;
+                }
                 comment = await FoundAt(n, title, comment, ct);
-                return await SendElsewhere(n, title, body, Read("labels.txt"), elsewhere, Post, ct);
+                return await SendElsewhere(n, title, body, Read("labels.txt"), elsewhere, waits, Post, ct);
             case "VERDICT: ruling" when ctx.Texts.IsRed(title):
                 refusal = ctx.Texts.RedRulingRefused;
                 break;
             case "VERDICT: ruling" when comment.Trim().Length > 0:
                 await Post("Ruling");
-                await WrittenBlockers.Link(board, n, comment, ctx.Names.Key, ct, ctx.Repos);
+                // One that waits for this story is what the ruling settles: it is linked by the analysis that reads the answer.
+                var ringed = await Rings(n, waits, ct);
+                await WrittenBlockers.Link(board, n, [.. waits.Where(b => !ringed.ContainsKey(b))], ct, ctx.Repos);
                 return new Ending("ruling", "Ruling");
             case "VERDICT: hand" when comment.Trim().Length > 0:
                 return await HoldForHand(n, JobContext.Stamped(comment, Seat), ct);
@@ -394,7 +422,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
             var story = await board.CreateStory(title, body, ctx.Options.HarnessLabels, ct);
             await board.SetStage(story, Stages.Analyze, ct);
             await board.Comment(n, await ctx.Lifting(Item, n, $"{HarnessTexts.Fill(ctx.Texts.VerbRepeated, ("verb", verb), ("cause", cause), ("first", $"{first:yyyy-MM-dd HH:mm}"), ("story", ctx.Names.Ref(story)))} {ctx.Texts.Signature}\n{Markers.VerbFiled(verb.Key, cause)}", ct, "Repeated"));
-            await WrittenBlockers.Link(board, n, $"Blocked by {ctx.Names.Ref(story)}", ctx.Names.Key, ct, ctx.Repos);
+            await WrittenBlockers.Link(board, n, [story], ct, ctx.Repos);
         }
         if (repeated) return new Ending($"a verb taken twice for {cause} — filed, waits on it", "Repeated");
         var ran = new List<string>();
@@ -577,6 +605,30 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         return (triage with { Tests = tests }, null);
     }
 
+    // `Blocked by __PART_<n>__`: a part's own word for an earlier one, which is linked by it.
+    [GeneratedRegex(@"\bblocked\s+by\s+__PART_\d+__(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)__PART_\d+__)*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DeclaresParts();
+
+    // The refusal of parts whose words name a blocker, but for the `Blocked by` that links, and that left no `waits.txt`.
+    string? UnfiledIn(IReadOnlyList<StoryPart> parts)
+    {
+        var unfiled = parts.SelectMany(p => WrittenBlockers.Unfiled($"{p.Body}\n{p.Comment}", p.Waits, ctx.Names.Key).Except(WrittenBlockers.Declared(p.Body, ctx.Names.Key))).Distinct().ToList();
+        return unfiled.Count == 0 ? null : HarnessTexts.Fill(ctx.Texts.WaitsUnfiled, ("blockers", Refs(unfiled)));
+    }
+
+    // Of these blockers, the ones that wait for the story themselves, each with how (ReleaseIssues.WaitsFor).
+    async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> Rings(int n, IReadOnlyList<int> blockers, CancellationToken ct)
+    {
+        var rings = new Dictionary<int, IReadOnlyList<int>>();
+        if (blockers.All(b => b == n)) return rings;
+        if (await ReleaseIssues.Around(ctx.Board, ctx.Repo, ctx.Options, n, ct, any: true, published: open => ReleaseBrief.PublishedOf(ctx, open, ct)) is not var (tree, _)) return rings;
+        foreach (var blocker in blockers.Where(b => b != n))
+        {
+            if (tree.WaitsFor(blocker, n) is { } ring) rings[blocker] = ring;
+        }
+        return rings;
+    }
+
     // Each part is filed under the story, inheriting its area and priority. The story's own move is the
     // Split event's (WorkerTypes).
     async Task<Ending> Split(int n, IReadOnlyList<StoryPart> parts, string dir, Func<string[], Task> post, CancellationToken ct)
@@ -594,7 +646,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
     // an epic and never built), the story's own half is its new body, and it waits `blocked` on the
     // parts until they land, to be analyzed again against the tree that holds them. A part inherits
     // only the priority: the product's areas are the story's. The story's move is the Elsewhere event's.
-    async Task<Ending> SendElsewhere(int n, string title, string body, string labels, IReadOnlyList<StoryPart> parts, Func<string[], Task> post, CancellationToken ct)
+    async Task<Ending> SendElsewhere(int n, string title, string body, string labels, IReadOnlyList<StoryPart> parts, IReadOnlyList<int> waits, Func<string[], Task> post, CancellationToken ct)
     {
         var board = ctx.Board;
         var inherited = (await board.Labels(n, ct)).Where(l => l == Labels.P1).ToList();
@@ -610,7 +662,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         // Its own half is the default repository's: no label routes it away.
         foreach (var away in Elsewhere) await board.RemoveLabel(n, away.Label!);
         await post(["Elsewhere"]);
-        await WrittenBlockers.Link(board, n, $"{own}\nBlocked by {Refs(filed)}", ctx.Names.Key, ct, ctx.Repos);
+        await WrittenBlockers.Link(board, n, [.. waits, .. filed], ct, ctx.Repos);
         await Lifts.TakeOff(board, n, Labels.Stalled, ctx.Announced(Item), "Elsewhere", ctx.Texts);
         await board.Comment(n, $"{HarnessTexts.Fill(ReleaseJob.IsSuiteRed(ctx.Options, title) ? ctx.Texts.ElsewhereRed : ctx.Texts.ElsewhereInto, ("parts", Refs(filed)))} {ctx.Texts.Signature}\n{Markers.Elsewhere}\n{Markers.ElsewhereParts(filed)}");
         return new Ending($"built first elsewhere: {Refs(filed)}", "Elsewhere");
@@ -708,7 +760,8 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                 {
                     await board.Comment(story, $"{ctx.Texts.PartTests}{(listed.Refused is null ? "" : $" {listed.Refused}")} {ctx.Texts.Signature}\n{StoryTests.Marker(listed.Accepted)}");
                 }
-                var waits = await WrittenBlockers.Link(board, story, $"{body}\n{refinery}", ctx.Names.Key, ct, ctx.Repos);
+                var named = Numbered(StoryParts.Resolve(part.Waits ?? "", filed), ctx.Names.Key).Numbers;
+                var waits = await WrittenBlockers.Link(board, story, [.. named, .. WrittenBlockers.Declared(body, ctx.Names.Key)], ct, ctx.Repos);
                 if (waits.Count == 0 && shaped) await Hold(story, part.Protected, ct);
                 await board.SetStage(story, waits.Count > 0 ? Stages.Backlog : shaped ? Stages.Ready : Stages.Analyze, ct);
             }
