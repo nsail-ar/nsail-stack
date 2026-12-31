@@ -59,6 +59,7 @@ Every merge to `main` publishes every Stack project to the organization's GitHub
 and tags the commit `v<version>` ([.github/workflows/ci.yml](.github/workflows/ci.yml)); a
 product takes a change by bumping its pin, and restores from that feed. nuget.org and npm are the
 public shelf: the same workflow puts a version there once a product has released on it, so no
-build of ours waits for them. Pull requests build, test and pack, and publish nothing; one that
-changes only `.md` files reports the check without building, and a push of only `.md` files to
-`main` does not release.
+build of ours waits for them, and then opens a story in the monorepo when its Site has fallen
+behind npm ([.github/react-packages-behind.sh](.github/react-packages-behind.sh)). Pull requests
+build, test and pack, and publish nothing; one that changes only `.md` files reports the check
+without building, and a push of only `.md` files to `main` does not release.

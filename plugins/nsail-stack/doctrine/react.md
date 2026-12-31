@@ -168,7 +168,9 @@ npm. `npm run build` writes `dist/` — `@nsail/stack`'s `build.mjs` also copies
 catalog from `NSail.Components.Mud` into it, so the tarball needs nothing outside itself.
 `ci.yml` packs both on every run, at the NuGet version, and its `publish` job puts a version on
 npm once a product has released on it, by npm's Trusted Publishing; the checkout's own `0.1.0`
-never reaches npm.
+never reaches npm. A client that takes them from npm is not moved by the Stack's pin, which moves
+the NuGet packages alone: after `publish`, `ci.yml` opens a story in the monorepo when its Site has
+fallen behind (`.github/react-packages-behind.sh` says when).
 
 A kit or app package imports both; nothing below `@nsail/ui` names a component.
 

@@ -28,6 +28,7 @@ on:
       - '**.md'
       - '.github/workflows/review.yml'
       - '.github/review-reads.sh'
+      - '.github/react-packages-behind.sh'
   schedule:
     - cron: '40 */6 * * *'
   workflow_dispatch:
@@ -480,3 +481,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v$VERSION" --title "v$VERSION" --generate-notes --verify-tag
+
+  # The monorepo's Site takes @nsail/stack and @nsail/ui from npm, which the bump of the Stack's
+  # pin does not move: when the Site has fallen behind, a story there moves them. After `publish`,
+  # whether it put a version out or found it public already, so a red here holds back no package;
+  # and a job of its own, because it holds the crew's token and `publish` installs npm's CLI.
+  react-packages-behind:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Open a story when the Site is behind
+        env:
+          GH_TOKEN: ${{ secrets.NSAIL_CREW_PAT }}
+        run: .github/react-packages-behind.sh
