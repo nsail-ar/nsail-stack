@@ -610,7 +610,7 @@ public class GateOnceTests
     [InlineData(false, "red", "red", "main's, said by its round", "red")]
     [InlineData(false, "red", "red", "conflict", "red")]
     [InlineData(false, "red", "red", "late", "red")]
-    [InlineData(true, "red", "red", "red", "main's", "conflict", "main's, said by its round", "red")]
+    [InlineData(true, "red", "red", "red", "main's", "conflict", "late", "red")]
     [InlineData(true, "red", "red", "red", "sent back", "red")]
     public async Task APrsFourthOwnRedWithNoGreenBetweenStallsTheStory(bool stalls, params string[] words)
     {
