@@ -57,10 +57,11 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     // How many release branches of a product are kept; older ones are deleted when a new one opens.
     const int BranchesKept = 3;
 
-    // The job's one build turn, taken at its first suite and held to the end of a red (Mend).
+    // The job's one build turn, taken at its first build and held until the job ends, green or red: between its suites
+    // and before its publication nobody takes it.
     BuildLease? _turn;
 
-    // How much longer than the longest step a red's turn may be held: its steps are several jobs' worth.
+    // How much longer than the longest step the turn may be held: a cut's steps are several jobs' worth.
     static readonly TimeSpan TurnBeyond = TimeSpan.FromHours(24);
 
     // The repository the worker releases (WorkerOptions.Repository), its slots and its builder.
@@ -85,9 +86,10 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
     }
 
+    // A rehearsal ships nothing: it stands in line by its rank, as a pin's gate does.
     async Task Turn(CancellationToken ct)
     {
-        _turn ??= await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), BuildTurn.Suite, ct, beyond: TurnBeyond);
+        _turn ??= await ctx.Leases.Acquire(JobContext.HolderOf(Item), Planner.Rank(Item.Tier), Item.Why == Rehearsal ? BuildTurn.Suite : BuildTurn.Release, ct, beyond: TurnBeyond);
     }
 
     void GiveTurn()
@@ -550,23 +552,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         }
 
         await Turn(ct);
-        try
+        var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
+        env["HARNESS_LEASE_HELD"] = "1";
+        await ctx.Remove(output, ct);
+        Directory.CreateDirectory(root);
+        var published = await Builder!.Publish(dir, project, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
+        if (published.ExitCode != 0) return $"publishing {project} {(published.TimedOut ? "ran out of time" : $"exited {published.ExitCode}")}";
+        foreach (var (build, reference, context) in builds)
         {
-            var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
-            env["HARNESS_LEASE_HELD"] = "1";
-            await ctx.Remove(output, ct);
-            Directory.CreateDirectory(root);
-            var published = await Builder!.Publish(dir, project, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
-            if (published.ExitCode != 0) return $"publishing {project} {(published.TimedOut ? "ran out of time" : $"exited {published.ExitCode}")}";
-            foreach (var (build, reference, context) in builds)
-            {
-                var args = ReleaseImages.Build(build, Path.Combine(dir, build.Dockerfile!), reference, context, version, Path.GetFileNameWithoutExtension(project));
-                if (await Docker($"the build of {reference}", args, dir, secrets[build], until, w, ct) is { } failed) return failed;
-            }
-        }
-        finally
-        {
-            if (!_mending) GiveTurn();
+            var args = ReleaseImages.Build(build, Path.Combine(dir, build.Dockerfile!), reference, context, version, Path.GetFileNameWithoutExtension(project));
+            if (await Docker($"the build of {reference}", args, dir, secrets[build], until, w, ct) is { } failed) return failed;
         }
 
         // The login lives in a folder of this cut's own, gone when it ends: the token stays in no
@@ -632,26 +627,19 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         var output = Path.Combine(ctx.Options.WorkRoot, "publish", p);
         var npm = Path.Combine(output, "npm");
         await Turn(ct);
-        try
+        var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
+        env["HARNESS_LEASE_HELD"] = "1";
+        await ctx.Remove(output, ct);
+        Directory.CreateDirectory(npm);
+        var packed = await Builder!.Pack(dir, packages.Pack!, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
+        if (packed.ExitCode != 0) return $"packing {packages.Pack} {(packed.TimedOut ? "ran out of time" : $"exited {packed.ExitCode}")}";
+        if (packages.Npm.Count > 0 && Versioned(dir, packages.Npm, version) is { } unversioned) return unversioned;
+        foreach (var args in NpmPack(packages.Npm, npm))
         {
-            var env = await ctx.LaneEnv(until, Item, step, ct, runsCode: true);
-            env["HARNESS_LEASE_HELD"] = "1";
-            await ctx.Remove(output, ct);
-            Directory.CreateDirectory(npm);
-            var packed = await Builder!.Pack(dir, packages.Pack!, version, output, env, Left(until), w, ct, ctx.Options.RunCodeAs);
-            if (packed.ExitCode != 0) return $"packing {packages.Pack} {(packed.TimedOut ? "ran out of time" : $"exited {packed.ExitCode}")}";
-            if (packages.Npm.Count > 0 && Versioned(dir, packages.Npm, version) is { } unversioned) return unversioned;
-            foreach (var args in NpmPack(packages.Npm, npm))
-            {
-                if (Left(until) == TimeSpan.Zero) return "npm had no time left";
-                await w.WriteLineAsync($"> npm {string.Join(' ', args)}");
-                var r = await Shell.Run("npm", args, dir, env, Left(until), w, ct: ct, lowPriority: true, runAs: ctx.Options.RunCodeAs);
-                if (r.ExitCode != 0) return $"npm {args[0]} {(r.TimedOut ? "ran out of time" : $"exited {r.ExitCode}")}";
-            }
-        }
-        finally
-        {
-            if (!_mending) GiveTurn();
+            if (Left(until) == TimeSpan.Zero) return "npm had no time left";
+            await w.WriteLineAsync($"> npm {string.Join(' ', args)}");
+            var r = await Shell.Run("npm", args, dir, env, Left(until), w, ct: ct, lowPriority: true, runAs: ctx.Options.RunCodeAs);
+            if (r.ExitCode != 0) return $"npm {args[0]} {(r.TimedOut ? "ran out of time" : $"exited {r.ExitCode}")}";
         }
         return await Deliver(packages, output, version, tag, sha, dir, w, ct);
     }
@@ -1004,22 +992,12 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         return refs.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Trim()["origin/".Length..]).Where(IsDayBranch).ToList();
     }
 
-    // The suite under the job's build turn, which a red keeps for its fix (Mend). Keep: whether a whole run
+    // The suite under the job's build turn. Keep: whether a whole run
     // leaves its record for the gates; one off main's own commits does not.
     async Task<ShellResult> Suite(string product, string? filter, string dir, JobStep step, TextWriter w, CancellationToken ct, string? version = null, bool keep = true)
     {
         await Turn(ct);
-        var red = true;
-        try
-        {
-            var result = await RunSuite(product, filter, dir, step, w, ct, version, keep);
-            red = result.ExitCode != 0;
-            return result;
-        }
-        finally
-        {
-            if (!red && !_mending) GiveTurn();
-        }
+        return await RunSuite(product, filter, dir, step, w, ct, version, keep);
     }
 
     async Task<ShellResult> RunSuite(string product, string? filter, string dir, JobStep step, TextWriter w, CancellationToken ct, string? version, bool keep)

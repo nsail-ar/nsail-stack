@@ -845,7 +845,7 @@ the files it leaves.
   `Browsers`). The plan is walked in order and every item whose resources are free is taken; a
   worker's `Max` caps its own jobs at once, its `DailyCap` one story's in a day. Past the agent's quota wall (a refused run) only the agents stop. A seat that left its ending before it met the wall (an analyst's verdict, a builder's ending file) ends its job as that ending, with every act and its event; the wall is the outcome only of a run that left none, and nothing of that run is applied.
   A suite (a release's: a cut, or a red the job takes to its cut; or a pin's gate running every browser suite)
-  holds its build turn (a red's job one turn through all its steps, whose builds ask for none of their own) alone against the gates
+  holds its build turn alone against the gates
   (`BuildTurn`), whatever the repository's `Build` names: its browser timing bounds assume a machine
   no full build is starving, and a gate's clock starts at its turn. No
   gate is granted while a suite holds or awaits a turn, a suite waits only for the turns gates
@@ -866,6 +866,11 @@ the files it leaves.
   lowest rank is not starved by a line of gates. A holder's age runs from its first unanswered ask, so a
   `dotnet` its seat's shell cut and asked again keeps it; a grant or the job's end clears it. Aging
   reorders who is next, never what the suite's rule lets be granted beside what.
+  A release's job keeps one turn (`BuildTurn.Release`), from its first build until it publishes or ends, green or
+  red: between its suites, through a red's steps (whose builds ask for none of their own) and while its image is
+  built and pushed. It goes before every waiter, an aged one too, so it waits once, for builds that already run; the
+  lanes go on with the machine's other turns, and with one turn alone they wait for the release. A rehearsal ships
+  nothing and stands in line by its rank.
   A build turn whose holder died returns to the line once older than the longest step the machine's
   enabled workers run (a main gate counts twice its minutes) plus ten, and a pin's gate's turn the
   browser suites' time later still (the time its clock adds, `GateJob.SuitesTime`), which a restart's
