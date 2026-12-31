@@ -91,6 +91,13 @@ public sealed class NsTimelineStylesheetTests
             behind => Assert.True(Layer(selector) > Layer(behind), behind));
     }
 
+    // Pinned, it stands over its own rows' names, which come after it.
+    [Fact]
+    public void AGroupsName_StacksAboveItsItemsNames()
+    {
+        Assert.True(Layer(".ns-timeline-group > span") > Layer(".ns-timeline-label"));
+    }
+
     [Theory]
     [InlineData(".ns-timeline-links")]
     [InlineData(".ns-timeline-now")]
@@ -106,6 +113,18 @@ public sealed class NsTimelineStylesheetTests
     {
         Assert.Equal("calc(var(--ns-timeline-scales) + 1) / -1", Value(".ns-timeline-tint", "grid-row"));
         Assert.Equal("none", Value(".ns-timeline-tint", "pointer-events"));
+    }
+
+    // The dates' height is what the scale rows add up to, their one border included.
+    [Fact]
+    public void AGroupsName_IsPinnedUnderTheDates_AndWhatIsReachedIsScrolledClearOfBoth()
+    {
+        Assert.Equal("sticky", Value(".ns-timeline-group > span", "position"));
+        Assert.Equal("var(--ns-timeline-dates)", Value(".ns-timeline-group > span", "inset-block-start"));
+        Assert.Equal("calc(var(--ns-timeline-scale) * var(--ns-timeline-scales) + 1px)", Value(".ns-timeline", "--ns-timeline-dates"));
+        Assert.Equal(
+            "calc(var(--ns-timeline-dates) + var(--ns-timeline-header))",
+            Value(".ns-timeline", "scroll-padding-block-start"));
     }
 
     // Any overflow but visible and clip makes a box the scroller its sticky content answers to.

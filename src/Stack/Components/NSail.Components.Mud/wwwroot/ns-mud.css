@@ -4142,11 +4142,12 @@ div.mud-input-slot.mud-input-root::placeholder {
    rows taller than the room its surface has left scroll down inside it, so its dates and its
    sideways scrollbar stay with the bars. The height is a ceiling: rows that fit are the box's
    height. The one written here is the window's under the app bar, for a surface that does not
-   scroll of its own; ns.js (openTimeline) writes the surface's over it. Every row is the same
-   height, which is what lets the links' SVG count rows in its own viewBox.
+   scroll of its own; ns.js (openTimeline) writes the surface's over it. Every item's row is the
+   same height and every group's a fixed number of them, which is what lets the links' SVG count
+   rows in its own viewBox.
 
    What is pinned wins over what scrolls under it: a shaded day's wash 0, links 1, bars,
-   marks and the today line 2, names 3, dates 4, the corner 5. */
+   marks and the today line 2, the items' names 3, the groups' 4, dates 5, the corner 6. */
 .ns-timeline-seat {
     /* As a flex item it gives up width, never the timeline's height. */
     min-inline-size: 0;
@@ -4156,16 +4157,27 @@ div.mud-input-slot.mud-input-root::placeholder {
     --ns-timeline-label: 10rem;
     --ns-timeline-day: 2rem;
     --ns-timeline-row: 2rem;
+    /* A group's row, and how far in the names under it start. NsTimeline counts the same number of
+       rows for its links (HeaderHeight). */
+    --ns-timeline-header: calc(1.5 * var(--ns-timeline-row));
+    --ns-timeline-indent: 1.625rem;
+    /* The scheme's own ink, thinned: its raised surface may be the very color of the rows. Opaque,
+       for what passes behind a pinned name. */
+    --ns-timeline-ground: color-mix(in srgb, var(--mud-palette-text-primary) 8%, var(--mud-palette-surface));
     /* A scale row's height, and how many there are. */
     --ns-timeline-scale: 1.5rem;
     --ns-timeline-scales: 2;
+    /* The dates' whole height, their border included: what is pinned under them stands here. */
+    --ns-timeline-dates: calc(var(--ns-timeline-scale) * var(--ns-timeline-scales) + 1px);
     --ns-timeline-mark: 0.875rem;
     max-height: calc(100vh - var(--mud-appbar-height));
     max-height: calc(100dvh - var(--mud-appbar-height));
     overflow: auto;
     /* A bar reached by keyboard is scrolled clear of the dates and the names. */
-    scroll-padding-block-start: calc(var(--ns-timeline-scale) * var(--ns-timeline-scales));
+    scroll-padding-block-start: calc(var(--ns-timeline-dates) + var(--ns-timeline-header));
     scroll-padding-inline-start: var(--ns-timeline-label);
+    /* Rows that come and go with a fold leave the scroll to ns.js. */
+    overflow-anchor: none;
     background-color: var(--mud-palette-surface);
     border-radius: var(--mud-default-borderradius);
 }
@@ -4174,6 +4186,13 @@ div.mud-input-slot.mud-input-root::placeholder {
    a name would run the timeline away. */
 .ns-timeline:active {
     scroll-padding: 0;
+}
+
+/* The surface's own width, not the window's: a panel beside an open aside is narrow. */
+@container (min-width: 960px) {
+    .ns-timeline {
+        --ns-timeline-label: 15rem;
+    }
 }
 
 /* A week of one day, cut by the range, still holds its two digits. */
@@ -4191,7 +4210,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-timeline-grid {
     display: grid;
     grid-template-columns: var(--ns-timeline-label) repeat(var(--ns-timeline-days, 1), minmax(var(--ns-timeline-day), 1fr));
-    grid-template-rows: repeat(var(--ns-timeline-scales), auto) repeat(var(--ns-timeline-rows, 1), var(--ns-timeline-row));
+    grid-template-rows: repeat(var(--ns-timeline-scales), auto) var(--ns-timeline-rows, var(--ns-timeline-row));
     width: max-content;
     min-width: 100%;
     position: relative;
@@ -4204,6 +4223,13 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-timeline-weeks > .ns-timeline-grid,
 .ns-timeline-months > .ns-timeline-grid {
     width: calc(var(--ns-timeline-label) + var(--ns-timeline-days, 1) * var(--ns-timeline-day));
+}
+
+/* Every day from the first to the last, and nothing drawn. */
+.ns-timeline-span {
+    grid-column: 2 / -1;
+    grid-row: 1;
+    align-self: start;
 }
 
 /* The label column stays put while the days scroll under it. */
@@ -4220,7 +4246,7 @@ div.mud-input-slot.mud-input-root::placeholder {
     grid-column: 1;
     grid-row: 1 / span var(--ns-timeline-scales);
     inset-block-start: 0;
-    z-index: 5;
+    z-index: 6;
 }
 
 /* The dates stay put while the rows scroll under them, painted so nothing reads through. */
@@ -4228,7 +4254,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 .ns-timeline-day,
 .ns-timeline-week {
     position: sticky;
-    z-index: 4;
+    z-index: 5;
     background-color: var(--mud-palette-surface);
     font-size: 0.75rem;
     line-height: var(--ns-timeline-scale);
@@ -4270,30 +4296,89 @@ div.mud-input-slot.mud-input-root::placeholder {
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
+/* A group's area runs over its items' rows, because a sticky name goes no further than the box
+   that holds it; its ground and its border are painted on the first row alone. */
 .ns-timeline-group {
     grid-column: 1 / -1;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
+    font-size: 1.125em;
     font-weight: 600;
-    background-color: var(--mud-palette-background-gray);
+}
+
+/* It takes no room, so the name stands over its start. */
+.ns-timeline-group::before {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: var(--ns-timeline-header);
+    margin-inline-end: -100%;
+    background-color: var(--ns-timeline-ground);
     border-block-end: 1px solid var(--mud-palette-table-lines);
 }
 
 /* The name covers what passes behind it as a task's does: the column's width at least and its own
-   when longer, over the row's whole height, the row's border included, which it draws again. */
+   when longer, over the row's whole height, the row's border included, which it draws again. It
+   stays under the dates until its group's last row pushes it out. */
 .ns-timeline-group > span {
     position: sticky;
     inset-inline-start: 0;
-    z-index: 3;
+    inset-block-start: var(--ns-timeline-dates);
+    z-index: 4;
     display: flex;
     align-items: center;
-    align-self: stretch;
     box-sizing: border-box;
+    block-size: var(--ns-timeline-header);
     min-inline-size: var(--ns-timeline-label);
-    margin-block-end: -1px;
     padding-inline: 6px;
-    background-color: inherit;
-    border-block-end: inherit;
+    white-space: nowrap;
+    background-color: var(--ns-timeline-ground);
+    border-block-end: 1px solid var(--mud-palette-table-lines);
+}
+
+/* A name that folds is a button over the whole of its place. It is pinned where the scroll's
+   padding starts, so without its margins reaching it would move the days and the rows. */
+.ns-timeline-group > span:has(> button) {
+    padding: 0;
+}
+
+.ns-timeline-group > span > button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: start;
+    align-self: stretch;
+    padding-block: 0;
+    padding-inline: 2px 6px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    scroll-margin-block-start: calc(-1 * var(--ns-timeline-header));
+    scroll-margin-inline-start: calc(-1 * var(--ns-timeline-label));
+}
+
+/* Inside: the dates above it and the box's edge would cut the ring. */
+.ns-timeline .ns-timeline-group > span > button:focus-visible {
+    outline-offset: -2px;
+}
+
+.ns-timeline-group .ns-timeline-arrow {
+    flex: none;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    transition: transform 150ms ease-in-out;
+}
+
+[aria-expanded="false"] > .ns-timeline-arrow {
+    transform: rotate(-90deg);
+}
+
+[aria-expanded="false"] > .ns-timeline-arrow:dir(rtl) {
+    transform: rotate(90deg);
 }
 
 .ns-timeline-label {
@@ -4303,6 +4388,10 @@ div.mud-input-slot.mud-input-root::placeholder {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.ns-timeline-nested {
+    padding-inline-start: var(--ns-timeline-indent);
 }
 
 .ns-timeline-track {

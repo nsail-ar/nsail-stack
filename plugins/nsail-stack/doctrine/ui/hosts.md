@@ -647,6 +647,14 @@ under the app bar (cases).
 **A pinned name covers the today line and the links**, a group's as a task's: over the label
 column at the row's full height, and over the rest of a group's name longer than it, which is
 never cut. Past the name, the lines cross the group's row.
+**A group's name stays under the dates while its rows scroll**, until the next group's pushes it
+out; what the keyboard reaches is scrolled clear of it. Its row is taller than an item's, on a
+ground of its own, and the names of its items are indented under it; those of a group with no name
+are not.
+**The names' column is wider where the surface has room**, measured on the panel, dialog or card
+around the timeline and never on the window; on a phone or beside an open aside it is the narrow
+one. Both widths and the one that parts them live in `ns-mud.css`; a surface that is none of the
+three has the narrow one.
 The caller computes every date: working days, holidays and scheduling are not the timeline's.
 
 **`Scale` says what the dates name, and the days get narrower with it**: `Days` (the default) names
@@ -661,10 +669,10 @@ so one of a single day is still seen and pressed. The control that picks the sca
 allow, and the rows where they were scrolled (cases).
 
 **A mouse drags the timeline from its rows**, on both axes: from an empty part, or from a bar or a
-mark that does not move. The pointer is an open hand there, closed while it drags. The names and the
-dates start no drag, so a name can be selected. A press that moved less than the threshold in
-`ns.js` is a click; past it, the release clicks nothing. A finger scrolls the timeline natively, and
-the scrollbars stay as the way without a drag.
+mark that does not move. The pointer is an open hand there, closed while it drags. The names and
+the dates start no drag, so an item's name can be selected and a group's that folds is pressed. A
+press that moved less than the threshold in `ns.js` is a click; past it, the release clicks
+nothing. A finger scrolls the timeline natively, and the scrollbars stay as the way without a drag.
 
 **It opens on `Now`**, centred beside the labels, or on `From` when `Now` is null or outside the
 range, when it first has a size: one drawn in a tab nobody has opened waits for the tab. It opens
@@ -679,6 +687,19 @@ and draws no bar**; one reaching past an edge is cut at it. `Links` are
 `Solid` or `Dashed` — what each kind means is the caller's; **a link whose either end is not drawn
 draws nothing** (an id not handed, an end or a start outside the range). `Now` is the day of the
 today line, handed in like `NsTimeGrid`'s; null draws none.
+
+**`OnFold` lets the groups fold**: the name of every group with items becomes a native button with
+an arrow and `aria-expanded`, and a press reports the group, which the caller tells apart by its
+`Id`, never by its name. The timeline folds nothing: the caller hands the group back with `Folded`
+changed. With nobody listening `Folded` does not count and every row is drawn; a group with no items
+or no name never folds. Which groups start folded, a control that folds them all and remembering it
+are the screen's.
+**A folded group is one bar on its own row**, from the first day of its items to the last, cut at
+the range's edges as an item's; with no item in the range there is none. It wears the group's
+`Color` and `Tooltip`, or the house's primary and the name. It does not drag; a press on it asks to
+open. **A link to an item inside reaches that bar**; one with both ends inside is not drawn, and
+several between the same two bars in the same direction are one line, solid if any is.
+**The group pressed stays in view with the focus on its name** (`ns.js`), and the days do not move.
 
 **`OnClick` makes every bar and mark a native button**, named by the item's `Label`. **`OnMove`
 hears a movable item (`Movable`) dragged along its row and dropped**: the item and the day its

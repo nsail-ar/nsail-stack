@@ -100,6 +100,12 @@
     [Parameter]
     public bool Shaded { get; set; }
 
+    /// <summary>With a scale, groups that fold, named here the ones folded at first, or "none".</summary>
+    [Parameter]
+    public string? Fold { get; set; }
+
+    readonly HashSet<string> _folded = [];
+
     Dictionary<DateOnly, NsTimeTint>? _tints;
 
     // Plain boxes stand between the timeline and its surface, as on the products' screens.
@@ -118,10 +124,14 @@
         </section>
     </text>;
 
-    RenderFragment Timeline => Scale == "" ? Plain : Scaled;
+    RenderFragment Timeline => Scale == "" ? Plain : Fold is null ? Scaled : Folding;
 
     RenderFragment Scaled => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)" Scale="_scale" Tints="_tints"
                                           Groups="ScaledGroups()" Links="_links" OnMove="Move" OnClick="@(item => _clicked += item.Label + ";")" />;
+
+    RenderFragment Folding => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)" Scale="_scale"
+                                           Groups="FoldingGroups()" Links="_foldingLinks" OnMove="Move" OnClick="@(item => _clicked += item.Label + ";")"
+                                           OnFold="@(group => { if (!_folded.Remove(group.Id!)) { _folded.Add(group.Id!); } })" />;
 
     RenderFragment Plain => @<NsTimeline From="_from" To="_to" Now="DateOnly.Parse(Now, CultureInfo.InvariantCulture)" Tints="_tints"
                                          Groups="@(Named ? NamedGroups() : Groups())" Links="@(Named ? _namedLinks : _links)" OnMove="Move" />;
@@ -129,8 +139,12 @@
     readonly NsTimelineLink[] _links = [new("0", "1")];
     readonly NsTimelineLink[] _namedLinks = [new("0", "1"), new("2", "3", NsTimelineLinkStyle.Dashed)];
 
+    // Out of Walls over a header, into Roof, and out of Roof.
+    readonly NsTimelineLink[] _foldingLinks = [new("0", "p"), new("0", "r1"), new("r2", "p")];
+
     protected override void OnInitialized()
     {
+        _folded.UnionWith((Fold ?? "").Split(','));
         _rows = Rows;
 
         // Days enough past the lines to scroll them behind the names in any window.
@@ -190,6 +204,36 @@
                 .. Enumerable.Range(4, _rows).Select(i => new NsTimelineItem($"{i}", $"Task {i}", day, day.AddDays(3))),
             ]),
         ];
+    }
+
+    // A row under no name, two groups longer than the box and two short ones between them.
+    NsTimelineGroup[] FoldingGroups()
+    {
+        return
+        [
+            new NsTimelineGroup(null, [Item("loose", "Loose", 0, 1)]),
+            Group("Walls", [Item("0", "First", 0, 1), .. Long("w")]),
+            Group("Roof", [Item("r1", "Tiles", 4, 7), Item("r2", "Gutter", 9, 11)]),
+            Group("Paint", [Item("p", "Coat", 15, 18) with { Movable = true }]),
+            Group("Garden", [.. Long("g")]),
+        ];
+
+        NsTimelineGroup Group(string name, NsTimelineItem[] items)
+        {
+            return new NsTimelineGroup(name, items) { Id = name, Folded = _folded.Contains(name) };
+        }
+
+        IEnumerable<NsTimelineItem> Long(string id)
+        {
+            return Enumerable.Range(0, _rows).Select(i => Item($"{id}{i}", $"Task {id}{i}", 3, 6));
+        }
+
+        static NsTimelineItem Item(string id, string label, int from, int to)
+        {
+            var day = new DateOnly(2026, 12, 26);
+
+            return new NsTimelineItem(id, label, day.AddDays(from), day.AddDays(to));
+        }
     }
 
     NsTimelineGroup[] NamedGroups()

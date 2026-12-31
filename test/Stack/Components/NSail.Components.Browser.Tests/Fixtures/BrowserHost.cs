@@ -71,13 +71,14 @@ public sealed class BrowserHost : IAsyncLifetime
     /// <summary>A page of its own on <paramref name="address"/>, recording every error the
     /// window reports in <c>window.nsErrors</c>: Playwright's own event leaves out the
     /// ResizeObserver's.</summary>
-    public async Task<IPage> Open(string address, int width = 1280, int height = 720, bool deviceDark = false)
+    public async Task<IPage> Open(string address, int width = 1280, int height = 720, bool deviceDark = false, bool touch = false)
     {
         var context = await _browser.NewContextAsync(new()
         {
             BaseURL = _app.Urls.Single(),
             ViewportSize = new() { Width = width, Height = height },
             ColorScheme = deviceDark ? ColorScheme.Dark : ColorScheme.Light,
+            HasTouch = touch,
         });
 
         await context.AddInitScriptAsync("window.nsErrors = []; window.addEventListener('error', e => window.nsErrors.push(e.message));");

@@ -44,7 +44,7 @@
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
-                            Scale="@(Scale ?? "")" Days="Days" Shaded="Shaded"
+                            Scale="@(Scale ?? "")" Days="Days" Shaded="Shaded" Fold="@Fold"
                             @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
     </Body>
@@ -72,6 +72,9 @@
 
     [SupplyParameterFromQuery]
     bool Shaded { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Fold { get; set; }
 
     /// <summary>Opens the time grid's screen, and says which entries it is handed.</summary>
     [SupplyParameterFromQuery]
