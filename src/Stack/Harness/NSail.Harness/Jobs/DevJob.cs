@@ -1224,8 +1224,18 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
                 await Say(Words(wall));
                 if (await RedQuestion() is { } red) return red;
             }
+            IReadOnlyList<int> linked;
+            try
+            {
+                (linked, _) = await WrittenBlockers.Tie(board, n, WrittenBlockers.Named(wall, ctx.Names.Key), ct, ctx.Repos);
+            }
+            catch (ProviderException)
+            {
+                await Say(Words(wall));
+                throw;
+            }
             // Nothing would lift `blocked` off a story with no blocker linked.
-            if ((await WrittenBlockers.Tie(board, n, WrittenBlockers.Named(wall, ctx.Names.Key), ct, ctx.Repos)).Linked.Count == 0) return await Held(wall, "a wall that names no story");
+            if (linked.Count == 0) return await Held(wall, "a wall that names no story");
             await Say(Words(wall));
             return new Ending("a wall — blocked until it is lifted", "Walled");
         }
