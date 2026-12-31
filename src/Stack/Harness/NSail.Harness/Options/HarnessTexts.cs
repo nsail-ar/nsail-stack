@@ -21,6 +21,8 @@ public sealed class HarnessTexts
     public string GatedOnceMore { get; set; } = "The round pushed nothing on PR #{pr} and said why its gate's red at `{head}` is not its change: no dead voyage. The red is taken back and `{head}` is gated once more on today's `main`; a second red there stalls the story for a hand, and buys no further gate.";
     public string RerunGreen { get; set; } = "PR #{pr} at `{head}` is green at the gate its round's words bought. Red at the first gate and green at this one: {tests}.";
     public string RerunRed { get; set; } = "PR #{pr} at `{head}` is red again at the gate its round's words bought — `stalled` for the analyst and a hand, with no round on the same result. First red: {first}. Second red: {second}.";
+    public string GateFourthRed { get; set; } = "Fourth red of PR #{pr}'s own at its gate with no green between — `stalled` instead of another round: the analyst reads why it does not converge.";
+    public string GateStillRed { get; set; } = "For a hand: decide what becomes of PR #{pr}, whose rounds do not converge, then take `stalled` off. Its gate is red again at `{head}` after the reds that stalled the story, with no green between.";
     public string HeadMoved { get; set; } = "PR #{pr} moved to `{head}` under this round, past the head it was planned on and built from: nothing was pushed, and the gate judges the new head.";
     public string VoyageProviderEnded { get; set; } = "The voyage ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled`; the story is sent again on a later pass.";
     public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}). {next}";

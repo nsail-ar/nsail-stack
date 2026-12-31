@@ -78,8 +78,14 @@ public static partial class WrittenBlockers
     // while no release of it holds the merge (`repos`). Answers the blockers still open.
     public static async Task<IReadOnlyList<int>> Link(IBoard board, int story, IReadOnlyList<int> blockers, CancellationToken ct = default, RepositorySet? repos = null)
     {
+        return (await Tie(board, story, blockers, ct, repos)).Open;
+    }
+
+    // Link, answering too the blockers the board links to the story, landed ones included.
+    public static async Task<(IReadOnlyList<int> Linked, IReadOnlyList<int> Open)> Tie(IBoard board, int story, IReadOnlyList<int> blockers, CancellationToken ct = default, RepositorySet? repos = null)
+    {
         var named = blockers.Where(n => n != story).Distinct().ToList();
-        if (named.Count == 0) return [];
+        if (named.Count == 0) return ([], []);
         var linked = (await board.BlockedBy(story, ct)).ToHashSet();
         var open = new List<int>();
         foreach (var n in named)
@@ -88,6 +94,7 @@ public static partial class WrittenBlockers
             try
             {
                 if (!linked.Contains(n)) await board.Block(story, n, ct);
+                linked.Add(n);
                 stage = await OpenStage(board, n, ct);
             }
             // A number that names no story (a PR, a typo) blocks nothing, nor does one the provider failed to read.
@@ -99,7 +106,7 @@ public static partial class WrittenBlockers
             if (!await LandedAt(stage, n, repos, ct)) open.Add(n);
         }
         if (open.Count > 0) await board.AddLabels(story, Labels.Blocked);
-        return open;
+        return ([.. named.Where(linked.Contains)], open);
     }
 
     // Whether a story another waits on has landed, as `blocked` is lifted: closed, or out of the stages that

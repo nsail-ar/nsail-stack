@@ -165,13 +165,21 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
 
     static readonly Regex RootLine = new(@"^<!-- harness:root:(\d{1,9}) -->[ \t]*\r?$", RegexOptions.Multiline);
 
-    // On a builder's `elsewhere` said on a story with a PR open, which marks it `stalled` only so the analysis reads it: no death.
-    // On a product's red's, PR or none: until the analysis answers, its two hours revert nothing.
+    // On what a builder's `elsewhere`, `done` or red's question says on a story with a PR open, which marks it `stalled`
+    // only so the analysis reads it: no death.
+    // On a product's red's `elsewhere`, PR or none: until the analysis answers, its two hours revert nothing.
     public const string ElsewhereAsked = "<!-- harness:elsewhere-asked -->";
 
-    // On the comment that holds a `stalled` story for a hand (the analyst's `hand`, or a stall nothing moved since
-    // the one before): no analysis takes it until a hand lifts `stalled`.
+    // On the comment that holds a `stalled` story for a hand (the analyst's or the builder's `hand`, a wall that names
+    // no story, a stall nothing moved since the one before, a PR red again past its fourth red): no analysis takes it until a hand lifts `stalled`.
     public const string HandHeld = "<!-- harness:hand-held -->";
+
+    // On the comment that stalls a story for its PR's fourth own red with no green between: the PR's next own red
+    // with no green and no hand's lift since holds it for a hand (GateJob).
+    public static string RedsStalled(int pr)
+    {
+        return $"<!-- harness:reds-stalled:{pr} -->";
+    }
 
     // On the comment that says the harness is about to take this hold off by its own rules (Lifts): the
     // removal it announces is no hand's.
@@ -1215,6 +1223,74 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
             }
         }
         return green ? CiState.Green : word;
+    }
+
+    // Beside a red that is the PR's own: not a conflict nor a clock spent, which a red without it may be. Its
+    // own word, which no older harness reads as a verdict.
+    public static string GateOwn(string sha)
+    {
+        return $"<!-- harness:gate:own:{sha} -->";
+    }
+
+    // The heads whose red is the PR's own since the last green, and when that green was said. A red its round
+    // found to be main's (a lapse and a wait in one comment) is taken out. A green taken back before its
+    // selected run said green never was one.
+    public (IReadOnlyCollection<string> Heads, DateTimeOffset? Green) OwnReds(IEnumerable<PrNote> thread, string login)
+    {
+        var notes = thread.Where(n => Mine(n.Author, login)).ToList();
+        var owed = new Dictionary<string, PrNote>();
+        var unmade = new HashSet<PrNote>(ReferenceEqualityComparer.Instance);
+        var unmaking = new HashSet<PrNote>(ReferenceEqualityComparer.Instance);
+        foreach (var note in notes)
+        {
+            foreach (Match m in GateMatches(note.Body))
+            {
+                var sha = m.Groups[2].Value;
+                if (m.Groups[1].Value == "lapsed" && owed.Remove(sha, out var green))
+                {
+                    unmade.Add(green);
+                    unmaking.Add(note);
+                }
+                else if (m.Groups[1].Value == "green" && SelectedAt([note.Body], sha) is { State: CiState.Pending })
+                {
+                    owed.TryAdd(sha, note);
+                }
+            }
+            foreach (var sha in owed.Keys.Where(s => SelectedAt([note.Body], s) is { State: CiState.Green }).ToList()) owed.Remove(sha);
+        }
+
+        var heads = new HashSet<string>();
+        var standing = new HashSet<string>();
+        DateTimeOffset? last = null;
+        foreach (var note in notes)
+        {
+            var words = GateMatches(note.Body);
+            foreach (Match m in words)
+            {
+                var sha = m.Groups[2].Value;
+                switch (m.Groups[1].Value)
+                {
+                    case "lapsed":
+                        standing.Remove(sha);
+                        if (!unmaking.Contains(note) && words.Any(w => w.Groups[1].Value == "waits" && w.Groups[2].Value == sha)) heads.Remove(sha);
+                        break;
+                    case "green" when standing.Add(sha) && !unmade.Contains(note):
+                        heads.Clear();
+                        last = note.At;
+                        break;
+                    case "red" when !standing.Contains(sha) && IsOwn(note.Body, sha):
+                        heads.Add(sha);
+                        break;
+                }
+            }
+        }
+        return (heads, last);
+    }
+
+    // A red that names its failures is the PR's own too: one written with no GateOwn beside it counts.
+    static bool IsOwn(string body, string sha)
+    {
+        return Regex.IsMatch(body, $@"^<!-- harness:gate:(own:{sha}|failed:{sha}:[^>]*) -->[ \t]*\r?$", RegexOptions.Multiline);
     }
 
     // The green or red a head already carries, waiting on main aside: a gate that finds one stands down.

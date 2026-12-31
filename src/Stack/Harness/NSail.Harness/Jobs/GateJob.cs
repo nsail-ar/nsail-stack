@@ -195,7 +195,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             await Shell.Run("git", ["merge", "--abort"], dir);
             // A pin's conflict the code host has not read yet is no red: it meets main as one it has read.
             if (bump is { } moved && await new PinMeets(ctx, Repo).Meet(await Repo.Pr(prNumber, ct), moved, null, slot, log, ct) is { } met) return met;
-            return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateConflict, ("base", onto)), null, "red", new JobOutcome($"red — conflicts with {onto}", Failed: true), log, ct);
+            return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateConflict, ("base", onto)), null, "red", new JobOutcome($"red — conflicts with {onto}", Failed: true), log, ct, own: false);
         }
         var tree = await Shell.Git(ct, dir, "rev-parse", "HEAD^{tree}");
 
@@ -713,7 +713,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     {
         var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Minutes));
         var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
-        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct, whole: whole, over: over);
+        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct, whole: whole, over: over, own: false);
         if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)
         {
             await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.GateOutOfTimeWakes, ("pr", prNumber), ("head", sha[..8]))} {ctx.Texts.Signature}\n{Markers.Wake(OutOfTimeCause)}");
@@ -778,10 +778,13 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     // nothing, a red's tests going to the board (PinBumps.RedAfter). A whole run's tests that are main's own
     // go to the board whatever its color (PinBumps.MainsReds). The verdict of
     // the gate a round's words bought (DevJob.Rerun) is said on the story too: a green names the tests red at
-    // the first gate, a red stalls the story with both reds named, and no round is planned on it.
-    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null, string said = "", WholeRun? whole = null, string? over = null)
+    // the first gate, a red stalls the story with both reds named, and no round is planned on it. So is it on the
+    // red that says the PR's rounds do not converge (Unconverged); `own` is false for a red no round is to blame for.
+    async Task<JobOutcome> Verdict(int pr, string sha, bool green, string text, string? detail, string word, JobOutcome outcome, ILogger log, CancellationToken ct, string? main = null, string? marker = null, IReadOnlySet<string>? failed = null, string said = "", WholeRun? whole = null, string? over = null, bool own = true)
     {
-        var bodies = await Bodies(pr, ct);
+        var thread = await Repo.Thread(pr, ct);
+        var login = await Repo.Login(ct);
+        var bodies = ctx.Markers.Bodies(thread, login).ToList();
         string? lapse = null;
         // A selected run's red over the green it was owed by (over: the main that green merged) takes it back.
         if (over is not null && !green && Markers.SelectedAt(bodies, sha) is { State: CiState.Pending })
@@ -814,6 +817,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             + said
             + $"{By}\n\n{ctx.Texts.Signature}" + (lapse is null ? "" : $"\n{lapse}") + $"\n{Markers.Gate(green, sha, main)}"
             + (marker is null ? "" : $"\n{marker}")
+            + (green || !own ? "" : $"\n{Markers.GateOwn(sha)}")
             + $"\n{ByMarker(sha)}";
         await Repo.Comment(pr, body);
         await MainsReds();
@@ -826,10 +830,21 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             // The comment is the verdict; the status is a courtesy the token may not be allowed.
             log.LogDebug("no gate status on {Sha}: {Error}", sha[..8], e.Message);
         }
-        if (rerun is null || Item.Story is not { } story) return outcome;
+        if (Item.Story is not { } story) return outcome;
+        var stop = green || !own ? null : await Unconverged(story, pr, [.. thread, new PrNote(DateTimeOffset.UtcNow, body, login)], ct);
+        if (rerun is not null) log.LogInformation("PR #{Pr}: {Word} at {Sha}, the gate its round's words bought", pr, green ? "green" : "red", sha[..8]);
+        if (stop is Stop.Hold)
+        {
+            var asked = HarnessTexts.Fill(ctx.Texts.GateStillRed, ("pr", pr), ("head", sha[..8]));
+            await ctx.Board.HoldForHand(story, $"{(rerun is null ? asked : $"{asked}\n\n{rerun}")} {ctx.Texts.Signature}", ct);
+            log.LogWarning("PR #{Pr}: red again at {Sha} after its reds stalled #{Story} — held for a hand", pr, sha[..8], story);
+            return outcome with { Summary = $"{outcome.Summary} — its rounds do not converge, held for a hand", Event = HeldEvent };
+        }
+        if (rerun is null && stop is null) return outcome;
         if (!green) await ctx.Board.AddLabels(story, Labels.Stalled);
-        await ctx.Board.Comment(story, $"{rerun} {ctx.Texts.Signature}");
-        log.LogInformation("PR #{Pr}: {Word} at {Sha}, the gate its round's words bought", pr, green ? "green" : "red", sha[..8]);
+        var fourth = stop is null ? null : HarnessTexts.Fill(ctx.Texts.GateFourthRed, ("pr", pr));
+        await ctx.Board.Comment(story, $"{string.Join("\n\n", new[] { rerun, fourth }.OfType<string>())} {ctx.Texts.Signature}{(stop is null ? "" : $"\n{Markers.RedsStalled(pr)}")}");
+        if (stop is not null) log.LogWarning("PR #{Pr}: own red number {Most} at {Sha} with no green between — #{Story} stalled", pr, ReviewJob.RoundsMost, sha[..8], story);
         return green ? outcome : outcome with { Event = outcome.Event ?? StalledEvent };
 
         Task MainsReds()
@@ -838,8 +853,30 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
-    // The Verify event a red at the gate a round's words bought fires.
+    // The Verify event a red at the gate a round's words bought fires, and a PR's fourth red of its own.
     public const string StalledEvent = "Stalled";
+
+    // The Verify event the next red of the PR's own after that fourth fires: the story is held for a hand.
+    public const string HeldEvent = "Held";
+
+    enum Stop
+    {
+        Stall,
+        Hold,
+    }
+
+    // What a red of the PR's own does to its story past the round it owes, on the thread with that red in it:
+    // Stall at the reviewer's number of red heads with no green between, Hold at any own red after that stall. Both
+    // are counted from a hand's last lift; an analysis that sends the story back gives no rounds anew, as in ReviewJob.
+    async Task<Stop?> Unconverged(int story, int pr, IReadOnlyList<PrNote> thread, CancellationToken ct)
+    {
+        var lift = await ctx.LastLift(story, ct);
+        var (heads, green) = ctx.Markers.OwnReds(thread.Where(n => lift is null || n.At > lift), await Repo.Login(ct));
+        var since = new[] { lift, green }.Max();
+        var board = await ctx.Repo.Login(ct);
+        if ((await ctx.Board.Comments(story, ct)).Any(c => (since is null || c.At > since) && ctx.Markers.Says(c, Markers.RedsStalled(pr), board))) return Stop.Hold;
+        return heads.Count >= ReviewJob.RoundsMost ? Stop.Stall : null;
+    }
 
     // Failures as a thread names them: each test or build error in code, in order.
     static string Named(IReadOnlySet<string> failed, int most = int.MaxValue)

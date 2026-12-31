@@ -12,7 +12,7 @@ namespace NSail.Harness.Jobs;
 // dead-voyage stall and the cap keep their own reads.
 public sealed class StoryCounts(JobContext ctx, JobHistory history)
 {
-    // How long before its `harness:elsewhere-asked` the `stalled` that routes it was put on: the builder labels
+    // How long before its `harness:elsewhere-asked` the `stalled` that routes a story was put on: the builder labels
     // just before it says, so an older one is a real stall the story already wore.
     static readonly TimeSpan RoutedWithin = TimeSpan.FromMinutes(5);
 
@@ -47,8 +47,8 @@ public sealed class StoryCounts(JobContext ctx, JobHistory history)
         return $"Voyages so far: {voyages} · dead in a row: {dead} · stalls since a person last moved it: {stalls} · {Kind(item.Kind)} today on {ctx.Options.Machine}: {seated}{cap}";
     }
 
-    // The `stalled` a builder's `elsewhere` put on only to route the story to the analysis, which it says
-    // right after (DevJob.Deliver): the last one put on within RoutedWithin before each such comment. No stall.
+    // The `stalled` a builder's ending (an `elsewhere`, a `done`, a red's question) put on only to route a story
+    // with a PR open to the analysis, which it says right after (DevJob.Deliver): the last one put on within RoutedWithin before each such comment. No stall.
     static HashSet<DateTimeOffset> Routing(IReadOnlyList<DateTimeOffset> stalled, IReadOnlyList<DateTimeOffset> asked)
     {
         var routing = new HashSet<DateTimeOffset>();
