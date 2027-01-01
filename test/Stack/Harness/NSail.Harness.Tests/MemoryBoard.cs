@@ -238,6 +238,13 @@ sealed class MemoryBoard : IBoard
         return Task.FromResult<IReadOnlyList<StoryComment>>(Cards.TryGetValue(story, out var card) ? card.Comments.ToList() : []);
     }
 
+    public Task Amend(int story, StoryComment comment, string body, CancellationToken ct = default)
+    {
+        var at = Cards[story].Comments.FindIndex(c => c == comment);
+        Cards[story].Comments[at] = Cards[story].Comments[at] with { Body = body };
+        return Task.CompletedTask;
+    }
+
     public Task UpdateBody(int story, string body, CancellationToken ct = default)
     {
         Cards[story].Body = body;

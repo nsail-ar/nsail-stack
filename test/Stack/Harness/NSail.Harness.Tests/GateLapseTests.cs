@@ -169,7 +169,7 @@ public sealed class GateLapseTests : IDisposable
     // The read runs beside the selected run its green owes: a clean read lands only once that run said
     // green; while it goes on the head is approved and waits; one owed past its clock with nothing said
     // takes the green back, and the head is gated again. A read that ends after the run's red, its wait
-    // on main's own red, or its red by time — each of which took the green back — lands nothing.
+    // on main's own red, or its run out of time — each of which took the green back — lands nothing.
     [Theory]
     [InlineData("going", "Approved", false, false)]
     [InlineData("green", "Clean", true, false)]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Board;
 using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Repositories;
@@ -8,8 +9,8 @@ using NSail.Harness.Workers;
 
 namespace NSail.Harness.Tests;
 
-// A gate whose clock ran out with nothing failed is red by time alone: it says what was green and
-// stalls its story for the analyst instead of a round. A saturated machine earns the head one retry first (GateTimeoutTests).
+// A gate whose clock ran out with nothing failed is no red: it says what was green and asks for its turn again, and
+// the second in a row at a head holds its story for a hand. A saturated machine's is none of the two (GateTimeoutTests).
 public class GateOutOfTimeTests
 {
     const string Sha = "abc1234def";
@@ -21,13 +22,19 @@ public class GateOutOfTimeTests
 
     sealed class Repo() : DevJobRunTests.FileRepository("")
     {
-        public List<PrNote> Before { get; } = [];
+        readonly List<PrNote> _notes = [];
 
         public List<(string Sha, string State)> Statuses { get; } = [];
 
         public override Task<IReadOnlyList<PrNote>> Thread(int pr, CancellationToken ct = default)
         {
-            return Task.FromResult<IReadOnlyList<PrNote>>([.. Before, .. Said.Select(s => new PrNote(DateTimeOffset.UtcNow, s.Body, "harness"))]);
+            return Task.FromResult<IReadOnlyList<PrNote>>([.. _notes]);
+        }
+
+        public override Task Comment(int pr, string body)
+        {
+            _notes.Add(new PrNote(DateTimeOffset.UtcNow, body, "harness"));
+            return base.Comment(pr, body);
         }
 
         public override Task SetStatus(string sha, string context, string state, string description, CancellationToken ct = default)
@@ -55,13 +62,18 @@ public class GateOutOfTimeTests
         return (new GateJob(new WorkItem(WorkKind.Gate, 1, 10, "gate", "no gate at this head", Worker: "verify-pr"), ctx), repo, board);
     }
 
-    static Task<JobOutcome> Judge(GateJob job, string output, bool timedOut = true)
+    static Task<JobOutcome> Judge(GateJob job, string output, bool timedOut = true, string sha = Sha)
     {
-        return job.Judge(10, Sha, Main, "/w/slots/slot-1", new ShellResult(124, output, TimedOut: timedOut), new DevJobRunTests.Lines(), CancellationToken.None);
+        return job.Judge(10, sha, Main, "/w/slots/slot-1", new ShellResult(124, output, TimedOut: timedOut), new DevJobRunTests.Lines(), CancellationToken.None);
+    }
+
+    static Task<bool> Held(MemoryBoard board)
+    {
+        return board.HeldForHand(1, new Markers("harness:review"), "harness");
     }
 
     [Fact]
-    public async Task ARunOutOfTimeWithNothingFailedIsRedByTimeSaysWhatWasGreenAndWakesTheAnalyst()
+    public async Task ARunOutOfTimeWithNothingFailedSaysWhatWasGreenAndAsksForItsTurnAgain()
     {
         var (job, repo, board) = Arrange();
 
@@ -69,21 +81,75 @@ public class GateOutOfTimeTests
 
         var (pr, body) = Assert.Single(repo.Said);
         Assert.Equal(10, pr);
-        Assert.Contains("red at `abc1234d`", body, StringComparison.Ordinal);
+        Assert.Contains("out of time at `abc1234d`", body, StringComparison.Ordinal);
         Assert.Contains("passed the 45 min with nothing red", body, StringComparison.Ordinal);
         Assert.Contains("the build and 2 test projects green (NSail.A.Tests, NSail.B.Tests)", body, StringComparison.Ordinal);
-        Assert.Equal(CiState.Red, Markers.GateAt([body], Sha));
-        Assert.Equal([(Sha, "failure")], repo.Statuses);
-        Assert.True(outcome.Failed);
-        Assert.Equal("red — passed the 45 min", outcome.Summary);
+        Assert.Contains("gated again", body, StringComparison.Ordinal);
+        Assert.Null(Markers.GateAt([body], Sha));
+        Assert.Equal([(Sha, "pending")], repo.Statuses);
+        Assert.False(outcome.Failed);
         Assert.Equal(GateJob.OutOfTimeEvent, outcome.Event);
-        var actions = JobEvents.Actions(WorkerTypes.All["Verify"].Defaults, outcome);
-        Assert.Contains(actions, a => a.Action.AddLabel == Labels.Stalled);
-        Assert.Contains(actions, a => a.Action.MoveTo == Stages.Analyze);
-        Assert.DoesNotContain(actions, a => a.Action.AddLabel == Labels.Hand);
-        var wake = Assert.Single(board.Cards[1].Comments);
-        Assert.Contains(Markers.Wake(GateJob.OutOfTimeCause), wake.Body, StringComparison.Ordinal);
-        Assert.Equal(GateJob.OutOfTimeCause, new Markers("reviewer").WakeOf(board.Cards[1].Comments, wake.Author));
+        Assert.Empty(JobEvents.Actions(WorkerTypes.All["Verify"].Defaults, outcome));
+        Assert.Empty(board.Cards[1].Comments);
+        Assert.Empty(board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task TheSecondInARowAtAHeadHoldsTheStoryForAHandWithNoAnalysis()
+    {
+        var (job, repo, board) = Arrange();
+        await Judge(job, Cut);
+
+        var outcome = await Judge(job, Cut);
+
+        Assert.Equal(GateJob.HeldEvent, outcome.Event);
+        Assert.Same(JobEnding.GateOutOfTime, JobEnding.Of(outcome, WorkKind.Gate));
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.True(await Held(board));
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("ran out of time twice in a row at `abc1234d`", said, StringComparison.Ordinal);
+        Assert.Contains("the build and 2 test projects green (NSail.A.Tests, NSail.B.Tests)", said, StringComparison.Ordinal);
+        Assert.Null(Markers.GateAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.DoesNotContain(repo.Statuses, s => s.State == "failure");
+        Assert.Equal([Stages.Analyze], JobEvents.Actions(WorkerTypes.All["Verify"].Defaults, outcome).Select(a => a.Action.MoveTo));
+    }
+
+    // What starts the count over: a new head, a person's lift, a verdict of the gate at the head. What does not: the
+    // harness's own lift, and a run a saturated machine ended.
+    [Theory]
+    [InlineData("head", false)]
+    [InlineData("lift", false)]
+    [InlineData("red", false)]
+    [InlineData("own lift", true)]
+    [InlineData("saturated", true)]
+    public async Task TheCountOfTwoIsInARowAtOneHeadSinceAPersonsLift(string between, bool held)
+    {
+        var (job, repo, board) = Arrange();
+        await Judge(job, Cut);
+        if (between == "lift") await board.Lift(1, Labels.Stalled, by: "ana");
+        if (between == "own lift") await board.Lift(1, Labels.Stalled, own: true);
+        if (between == "red")
+        {
+            await repo.Comment(10, $"red\n{Markers.Gate(false, Sha)}");
+            await repo.Comment(10, $"The analyst had it gated again.\n{Markers.GateLapsed(Sha)}");
+        }
+        if (between == "saturated") await repo.Comment(10, $"broke\n{Markers.GateSaturated(Sha)}");
+
+        var outcome = await Judge(job, Cut, sha: between == "head" ? "def5678abc" : Sha);
+
+        Assert.Equal(held ? GateJob.HeldEvent : GateJob.OutOfTimeEvent, outcome.Event);
+        Assert.Equal(held, board.Cards[1].Labels.Contains(Labels.Stalled));
+    }
+
+    // A head another gate judged while this one ran keeps its verdict.
+    [Fact]
+    public async Task ARunOutOfTimeAtAJudgedHeadIsDropped()
+    {
+        var (job, repo, _) = Arrange();
+        await repo.Comment(10, $"green\n{Markers.Gate(true, Sha, Main)}");
+
+        Assert.True((await Judge(job, Cut)).Idle);
+        Assert.Single(repo.Said);
     }
 
     [Fact]
@@ -93,20 +159,8 @@ public class GateOutOfTimeTests
         var red = await Judge(Arrange().Job, Cut + "  Failed NSail.C.Tests.T.One [12 ms]\n");
 
         Assert.Same(JobEnding.GateOutOfTime, JobEnding.Of(late, WorkKind.Gate));
-        Assert.Equal("failed", JobEnding.GateOutOfTime.ResultOf(late));
+        Assert.Equal("ok", JobEnding.GateOutOfTime.ResultOf(late));
         Assert.Same(JobEnding.Failed, JobEnding.Of(red, WorkKind.Gate));
-    }
-
-    [Fact]
-    public async Task ASaturatedMachineEarnsOneRetryAndTheSecondRunOutOfTimeWakesTheAnalyst()
-    {
-        var (job, repo, _) = Arrange(new PressureReading(23.4, 12));
-
-        await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job, Cut));
-        var outcome = await Judge(job, Cut);
-
-        Assert.Equal(CiState.Red, Markers.GateAt(repo.Said.Select(s => s.Body), Sha));
-        Assert.Equal(GateJob.OutOfTimeEvent, outcome.Event);
     }
 
     [Fact]
@@ -134,6 +188,7 @@ public class GateOutOfTimeTests
         Assert.True(GateJob.IsKeptLine("Build succeeded."));
     }
 
+    // A head red by time that a story stalled for its analyst still carries.
     [Fact]
     public void AHeadRedByTimeGoesToTheAnalystAndNoRound()
     {

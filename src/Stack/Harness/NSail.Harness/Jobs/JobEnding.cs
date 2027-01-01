@@ -44,6 +44,8 @@ internal enum EndingWait
     Limit,
     Quota,
     Pause,
+    // The next pass; a hand where it held the story.
+    PassOrHand,
     Analyst,
     Lapse,
     Cut,
@@ -60,6 +62,8 @@ internal enum EndingHold
     Stalled,
     StalledAtSecond,
     StalledAndRulingAtSecond,
+    // `stalled` held for a hand (Lifts.HoldForHand), at the second in a row at the PR's head.
+    HeldAtSecond,
     Hand,
 }
 
@@ -76,13 +80,14 @@ internal sealed record JobEnding(string Name, EndedBy By, string? Result, Ending
     public static readonly JobEnding WorkspaceNotPrepared = new("workspace not prepared", EndedBy.Machine, HarnessLoop.MachineResult, EndingCount.Nothing, EndingWait.Worker, EndingHold.None);
     public static readonly JobEnding SharedStepFailed = new("shared step failed", EndedBy.Machine, HarnessLoop.SharedResult, EndingCount.Nothing, EndingWait.Pause, EndingHold.None);
     public static readonly JobEnding Saturated = new("gate out of time, machine saturated", EndedBy.Machine, HarnessLoop.MachineResult, EndingCount.Nothing, EndingWait.Item, EndingHold.None);
-    public static readonly JobEnding NoBuildTurn = new("no build turn for a voyage", EndedBy.Machine, "ok", EndingCount.Try, EndingWait.Turnless, EndingHold.None);
+    public static readonly JobEnding NoBuildTurn = new("no build turn for a voyage", EndedBy.Machine, HarnessLoop.MachineResult, EndingCount.Nothing, EndingWait.Turnless, EndingHold.None);
+    public static readonly JobEnding MachineFailed = new("a disk read or write, or a git command, that failed", EndedBy.Machine, HarnessLoop.MachineResult, EndingCount.Nothing, EndingWait.Item, EndingHold.None);
 
     public static readonly JobEnding Limited = new("limit", EndedBy.Provider, HarnessLoop.ProviderResult, EndingCount.Nothing, EndingWait.Limit, EndingHold.None);
     public static readonly JobEnding ProviderFailed = new("failure, or a call nobody answered", EndedBy.Provider, HarnessLoop.ProviderResult, EndingCount.Nothing, EndingWait.Item, EndingHold.None);
     public static readonly JobEnding QuotaWall = new("the agent's quota wall", EndedBy.Provider, "quiet", EndingCount.Nothing, EndingWait.Quota, EndingHold.None);
 
-    public static readonly JobEnding GateOutOfTime = new("a PR's gate", EndedBy.OutOfTime, null, EndingCount.Try, EndingWait.Analyst, EndingHold.Stalled);
+    public static readonly JobEnding GateOutOfTime = new("a PR's gate", EndedBy.OutOfTime, null, EndingCount.Try, EndingWait.PassOrHand, EndingHold.HeldAtSecond);
     public static readonly JobEnding MainOutOfTime = new("main's gate", EndedBy.OutOfTime, null, EndingCount.Try, EndingWait.Lapse, EndingHold.None);
     public static readonly JobEnding VoyageOutOfTime = new("a voyage", EndedBy.OutOfTime, null, EndingCount.DeadVoyage, EndingWait.Board, EndingHold.StalledAtSecond);
     public static readonly JobEnding AnalysisOutOfTime = new("an analysis", EndedBy.OutOfTime, null, EndingCount.DeadAnalysis, EndingWait.Board, EndingHold.StalledAndRulingAtSecond);
@@ -100,7 +105,7 @@ internal sealed record JobEnding(string Name, EndedBy By, string? Result, Ending
     public static readonly IReadOnlyList<JobEnding> All =
     [
         Done, Failed, Broke,
-        WorkspaceNotPrepared, SharedStepFailed, Saturated, NoBuildTurn,
+        WorkspaceNotPrepared, SharedStepFailed, Saturated, NoBuildTurn, MachineFailed,
         Limited, ProviderFailed, QuotaWall,
         GateOutOfTime, MainOutOfTime, VoyageOutOfTime, AnalysisOutOfTime, ReviewOutOfTime, WalkOutOfTime, ReleaseOutOfTime,
         NothingToDo,
@@ -142,8 +147,18 @@ internal sealed record JobEnding(string Name, EndedBy By, string? Result, Ending
             SharedStepException or OperationCanceledException when stopping => lost ? LockLost : byHand ? StoppedByPerson : StoppedWithHost,
             WorkspaceFault => WorkspaceNotPrepared,
             GateJob.MachineSaturated => Saturated,
+            _ when IsMachines(fault) => MachineFailed,
             _ => Broke,
         };
+    }
+
+    // Whether the machine failed the job: a git command that failed, or a disk that refused a read or a write. The exact
+    // type alone: a file or folder that is not there derives from it, and so says nothing of the disk; a connection
+    // that dropped is raised as it too, over its socket's.
+    internal static bool IsMachines(Exception fault)
+    {
+        return fault is GitFault or UnauthorizedAccessException
+            || fault.GetType() == typeof(IOException) && fault.InnerException is not System.Net.Sockets.SocketException;
     }
 
     // Null for a kind no clock of its own ends.

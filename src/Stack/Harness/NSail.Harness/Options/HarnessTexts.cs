@@ -27,6 +27,9 @@ public sealed class HarnessTexts
     public string VoyageProviderEnded { get; set; } = "The voyage ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled`; the story is sent again on a later pass.";
     public string NoBuildTurn { get; set; } = "{machine} gave this voyage no build turn: it waited {minutes} min, from its first unanswered request to its end, and nothing was pushed. That is the machine's failure, not the story's: it does not count toward `stalled`. The story goes back to the queue, and {machine} leaves it to the other machines for {hours} hours.";
     public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}). {next}";
+    public string TurnsSpent { get; set; } = "the seat used all its turns";
+    // Before what a job says of a seat that ended so, where its words name no cause.
+    public string TurnsSpentFirst { get; set; } = "The seat used all its turns.";
     public string VoyageEnded { get; set; } = "The voyage on {machine} ended: {outcome}.";
     public string PushRefused { get; set; } = "The push to `{branch}` was refused (the branch moved past the head the voyage started from): the builder's commits are on `{rescue}`. A hand reconciles them.";
     public string PushNotDelivered { get; set; } = "The push to `{branch}` did not reach the remote in {tries} tries: the provider's failure, not the story's. It does not count toward `stalled`, and the story is sent again on a later pass; a second such push in a row, with nothing delivered between them, counts as a dead voyage. The builder's commits are on {machine}'s local branch alone, and the next voyage of the story there starts from the remote's branch and drops them: unless a hand pushes them first, the work is built again.";
@@ -53,6 +56,7 @@ public sealed class HarnessTexts
     public string ReviewNotGreen { get; set; } = "The review did not read PR #{pr}: its CI is not green ({ci}). Back to the queue.";
     public string ReviewNoVerdict { get; set; } = "The review of PR #{pr} died without a verdict — `stalled`: the analyst reads why.";
     public string ReviewProviderEnded { get; set; } = "The review of PR #{pr} ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled`; the PR is read again on a later pass.";
+    public string WalkProviderEnded { get; set; } = "The QA walk ended on the provider on {machine}: the agent's API {why}. It does not count against the story; it is walked again on a later pass.";
     public string ReviewStoryCrack { get; set; } = "Reading PR #{pr}, the reviewer found a crack in the story's logic, not in the code. Back to Analyze to rule it; the branch `{branch}` stays.";
     public string ReviewFourthRead { get; set; } = "Fourth read with findings on PR #{pr} — `stalled` instead of another round: the analyst reads why it does not converge.";
     public string MergeRefused { get; set; } = "The review came back clean but PR #{pr} did not merge (the head moved after the review read it, a conflict with main, or the API down). Back to Ready: the next round brings main in and asks for a review again.";
@@ -163,8 +167,11 @@ public sealed class HarnessTexts
     public string GateWaits { get; set; } = "red only where `main` is red at `{main}`: not this PR's round. It is gated again once `main` moves.";
     public string GateTimedOut { get; set; } = "passed the {minutes} min";
     public string GateSaturated { get; set; } = "it passed the {minutes} min while the machine was saturated: {reading}";
-    public string GateOutOfTime { get; set; } = "the run {late} with nothing red: {green}. Red by time alone, which no round can fix: the analyst reads it.";
-    public string GateOutOfTimeWakes { get; set; } = "PR #{pr} ran out its gate's clock at `{head}` with nothing red, which no round can fix: `stalled`, so the analyst reads why and may have the head gated again.";
+    public string GateOutOfTime { get; set; } = "the run {late} with nothing red: {green}. No verdict: the head is gated again.";
+    public string GateOutOfTimeWord { get; set; } = "out of time";
+    public string GateOutOfTimeAgain { get; set; } = "the run {late} with nothing red: {green}. The second in a row at this head: the story is held for a person, and no gate runs until they lift it.";
+    public string GateOutOfTimeRed { get; set; } = "the run {late} with nothing red: {green}. The second in a row at this head, red by time alone.";
+    public string GateOutOfTimeTwice { get; set; } = "For a hand: see why PR #{pr}'s gate does not fit its {minutes} min, then take `stalled` off to have it gated again. It ran out of time twice in a row at `{head}` with no test red: {green}.";
     public string GateTestsGreen { get; set; } = "the build and {count} test projects green ({names})";
     public string GateBuildGreen { get; set; } = "the build green, no test project finished";
     public string GateNothingGreen { get; set; } = "the build had not finished";

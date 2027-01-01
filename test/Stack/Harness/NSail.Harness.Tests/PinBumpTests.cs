@@ -740,32 +740,42 @@ public partial class PinBumpTests
         Assert.Empty(board.Cards);
     }
 
+    // No story holds a pin: its first run out of time asks for its turn again and takes the narrower green back; the
+    // second in a row at the head is red by time alone.
     [Fact]
-    public async Task AWholeRunOutOfTimeWithNothingRedOverAGreenThatRanLessReplacesItAndThePinDoesNotLand()
+    public async Task AWholeRunOutOfTimeWithNothingRedTakesBackAGreenThatRanLessAndTheSecondInARowIsRed()
     {
         var repo = Judged(green: true);
+        var cut = new ShellResult(1, "Passed!  - Failed: 0, Passed: 9 - NSail.Optical.E2E.Tests.dll\n", TimedOut: true);
 
-        var outcome = await Judge(Gate(repo, new MemoryBoard(), Fleet()), new ShellResult(1, "Passed!  - Failed: 0, Passed: 9 - NSail.Optical.E2E.Tests.dll\n", TimedOut: true));
+        var first = await Judge(Gate(repo, new MemoryBoard(), Fleet()), cut);
+
+        Assert.False(first.Failed);
+        Assert.Equal(GateJob.OutOfTimeEvent, first.Event);
+        Assert.Null(Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Contains(Markers.GateLapsed(Sha, Main), repo.Said[^1].Body);
+        Assert.Empty(repo.Merges);
+
+        var outcome = await Judge(Gate(repo, new MemoryBoard(), Fleet()), cut);
         var landed = await Run(Gate(repo, new MemoryBoard(), Fleet()));
 
         Assert.True(outcome.Failed);
         var bodies = repo.Said.Select(s => s.Body).ToList();
         Assert.Equal(CiState.Red, Markers.VerdictAt(bodies, Sha));
-        Assert.Contains(Markers.GateLapsed(Sha, Main), bodies[1]);
         Assert.Empty(repo.Merges);
         Assert.False(landed.Idle);
     }
 
     [Fact]
-    public async Task AWholeRunOutOfTimeOnASaturatedMachineOverAGreenThatRanLessIsRedByTimeNotDropped()
+    public async Task AWholeRunOutOfTimeOnASaturatedMachineOverAGreenThatRanLessTakesItBackAsTheMachines()
     {
         var repo = Judged(green: true);
         var job = Gate(repo, new MemoryBoard(), Fleet(), new PressureReading(23.4, 12));
 
-        var outcome = await Judge(job, new ShellResult(1, "", TimedOut: true));
+        await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job, new ShellResult(1, "", TimedOut: true)));
 
-        Assert.True(outcome.Failed);
-        Assert.Equal(CiState.Red, Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Null(Markers.VerdictAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Contains(Markers.GateLapsed(Sha, Main), repo.Said[^1].Body);
         Assert.Empty(repo.Merges);
     }
 

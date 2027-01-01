@@ -308,14 +308,15 @@ public sealed class JobContext(
 
     // A seat's run, and the end of its reach: every clone it shared is rewritten as the harness wrote it
     // before any other git runs there. A restore that fails costs nothing here: the next Prepare redoes it,
-    // and the work the seat left is still to be delivered.
-    public async Task<AgentResult> RunSeat(AgentRun run, CancellationToken ct)
+    // and the work the seat left is still to be delivered. One its API answered ends the outage its story was told of.
+    public async Task<AgentResult> RunSeat(AgentRun run, CancellationToken ct, int? story = null)
     {
         try
         {
             var result = await Agent.Run(run, ct);
             // Marked once the agent ran: a seat that could not be equipped spent none.
             _seated[run.LogPath] = 0;
+            if (story is { } n && result is { ApiFailure: null, QuotaRefused: false }) await PastProvider(n, ct);
             return result;
         }
         finally
@@ -393,21 +394,39 @@ public sealed class JobContext(
         return await repository.PushTimes(story, ct);
     }
 
-    // A job's ending on the provider, said on the story with its marker: once while the same failure repeats, so
-    // a retry that fails as the last one did is silent. False, with nothing said, for the second push that did
-    // not reach the remote or seat that left no result in a row with no branch of the story moved between them:
-    // that one is the story's own, counted as it is without the provider. The run is read from the thread, so it
-    // holds across machines.
-    public async Task<bool> ProviderEnded(int story, string kind, string text, string reason, CancellationToken ct = default)
+    // A job's ending on the provider, said on the story with its marker. The agent's API failing is said once until a
+    // seat of the story gets past it (PastProvider), whichever seat meets it and however it fails. False, with nothing
+    // said, for the second push that did not reach the remote or seat that left no result in a row with no branch of
+    // the story moved between them: that one is the story's own, counted as it is without the provider. Both are read
+    // from the thread, so they hold across machines.
+    public async Task<bool> ProviderEnded(int story, string kind, string text, CancellationToken ct = default)
     {
-        var last = Markers.ProviderEndedLast(await Board.Comments(story, ct), await Repo.Login(ct));
-        if (last?.Kind == kind && !(await PushTimes(story, ct)).Any(p => p > last.Value.Said.At))
+        var thread = await Board.Comments(story, ct);
+        var login = await Repo.Login(ct);
+        if (kind == Markers.FailedApi)
         {
-            if (kind != Markers.FailedApi) return false;
-            if (last.Value.Said.Body.Contains(reason, StringComparison.Ordinal)) return true;
+            if (Markers.OutageOf(thread, login) is not null) return true;
         }
-        await Board.Comment(story, $"{text} {Texts.Signature}\n{Markers.ProviderEnded(kind)}");
+        else if (Markers.ProviderEndedLast(thread, login) is { } last && last.Kind == kind && !(await PushTimes(story, ct)).Any(p => p > last.Said.At))
+        {
+            return false;
+        }
+        await Board.Comment(story, $"{text} {Texts.Signature}\n{Markers.ProviderEnded(kind)}\n{Markers.Uncounted}");
         return true;
+    }
+
+    // A seat of the story its API answered: the comment that told of the outage is marked, so the next one is said
+    // anew. A board that refuses the mark costs the next outage its comment, never the seat's work.
+    async Task PastProvider(int story, CancellationToken ct)
+    {
+        try
+        {
+            if (Markers.OutageOf(await Board.Comments(story, ct), await Repo.Login(ct)) is { } said) await Board.Amend(story, said, $"{said.Body.TrimEnd()}\n{Markers.ProviderBack}", ct);
+        }
+        catch (Exception e) when (e is ProviderException or HttpRequestException)
+        {
+            Logs.CreateLogger<JobContext>().LogWarning("#{Story}: the provider answers again, and the comment that told of its outage could not be marked: {Error}", story, e.Message);
+        }
     }
 
     // A logger's word for a PR's repository: nothing for the default one, ` {name}` for another, so its

@@ -795,6 +795,74 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal("a hand", _loop.Paused);
     }
 
+    static IOException FullDiskFault()
+    {
+        return new IOException("No space left on device : '/w/slots/slot-1/.voyage/story.md'");
+    }
+
+    // A disk that refused a read or a write, or a git command that failed, is the machine's: said once in its log with
+    // what failed, nothing on the story, and the item waits the back-off.
+    [Theory]
+    [InlineData(WorkKind.Gate, true)]
+    [InlineData(WorkKind.Dev, false)]
+    public async Task TwoFaultsOfTheMachineInARowSayNothingOnTheStoryAndStallNothing(WorkKind kind, bool disk)
+    {
+        Exception fault = disk ? FullDiskFault() : new GitFault("git checkout -q: fatal: unable to write new index file");
+        var item = new WorkItem(kind, Story, kind is WorkKind.Gate ? 9 : null, "rest", "rest", Worker: "w");
+
+        var first = await End(fault, item);
+        var error = Assert.Single(_logs.Written, l => l.Level == LogLevel.Error).Text;
+        await End(fault, item);
+
+        Assert.Equal(HarnessLoop.MachineResult, first.Result);
+        Assert.Equal($"machine fault — {fault.Message}", first.Outcome);
+        Assert.Contains(fault.Message, error, StringComparison.Ordinal);
+        Assert.Equal(0, Broke());
+        Assert.Empty(_board.Cards[Story].Comments);
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
+        Assert.True(_loop.BackedOff(item));
+    }
+
+    [FactWithDevFull]
+    public async Task AWriteAFullDiskRefusesIsTheMachines()
+    {
+        var fault = await Assert.ThrowsAnyAsync<IOException>(() => File.WriteAllTextAsync("/dev/full", "x"));
+
+        Assert.Same(JobEnding.MachineFailed, JobEnding.Of(fault, stopping: false, lost: false, byHand: false));
+    }
+
+    [Fact]
+    public async Task AGitCommandThatFailsIsTheMachines()
+    {
+        foreach (var fails in new Func<Task>[] { () => Shell.Git(_root, "rev-parse", "nothing^{commit}"), () => Shell.GitOut(_root, "rev-parse", "nothing^{commit}") })
+        {
+            var fault = await Assert.ThrowsAnyAsync<InvalidOperationException>(fails);
+            Assert.Same(JobEnding.MachineFailed, JobEnding.Of(fault, stopping: false, lost: false, byHand: false));
+        }
+    }
+
+    // What derives from a disk's failure and is not one: a file that is not there, a connection that dropped.
+    [Fact]
+    public void AFileThatIsNotThereAndADroppedConnectionAreNoFaultOfTheDisk()
+    {
+        foreach (var e in new Exception[] { new FileNotFoundException("no solution"), new DirectoryNotFoundException("no folder"), new IOException("reset", new System.Net.Sockets.SocketException(104)) })
+        {
+            Assert.Same(JobEnding.Broke, JobEnding.Of(e, stopping: false, lost: false, byHand: false));
+        }
+    }
+
+    // A fault of the machine between two breaks neither counts nor starts them over.
+    [Fact]
+    public async Task AFaultOfTheMachineBetweenTwoBreaksLeavesThemInARow()
+    {
+        await End(new InvalidOperationException("boom"));
+        await End(FullDiskFault());
+        await End(new InvalidOperationException("boom"));
+
+        Assert.Equal(2, Broke());
+        Assert.Contains(Labels.Stalled, _board.Cards[Story].Labels);
+    }
+
     [Fact]
     public async Task AStorysOwnDoubleBreakStillStallsBesideASharedFailure()
     {
@@ -1325,7 +1393,10 @@ public sealed class JobLimitTests : IDisposable
         ("a call nobody answered", WorkKind.Dev, TimedOut(), JobEnding.ProviderFailed),
         ("the agent's API", WorkKind.Analyze, new AgentApiException(new AgentApiFailure(529), null), JobEnding.ProviderFailed),
         ("the quota wall", WorkKind.Dev, new JobOutcome("quota", DateTimeOffset.UtcNow.AddHours(1)), JobEnding.QuotaWall),
-        ("a gate out of time", WorkKind.Gate, new JobOutcome("red", Event: GateJob.OutOfTimeEvent, Failed: true, OutOfTime: true), JobEnding.GateOutOfTime),
+        ("a gate out of time", WorkKind.Gate, new JobOutcome("out of time", Event: GateJob.OutOfTimeEvent, OutOfTime: true), JobEnding.GateOutOfTime),
+        ("a disk that refused a write", WorkKind.Gate, FullDiskFault(), JobEnding.MachineFailed),
+        ("a file the machine denied", WorkKind.Dev, new UnauthorizedAccessException("Access to the path is denied."), JobEnding.MachineFailed),
+        ("a git command that failed", WorkKind.Dev, new GitFault("git checkout -q: fatal: unable to write new index file"), JobEnding.MachineFailed),
         ("main's gate out of time", WorkKind.Main, new JobOutcome("main timed out", Failed: true, OutOfTime: true), JobEnding.MainOutOfTime),
         ("a voyage out of time", WorkKind.Dev, new JobOutcome("dead voyage (timeout)", Failed: true, OutOfTime: true), JobEnding.VoyageOutOfTime),
         ("an analysis out of time", WorkKind.Analyze, new JobOutcome("no verdict", Failed: true, OutOfTime: true), JobEnding.AnalysisOutOfTime),
@@ -1361,10 +1432,10 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal(ends is JobOutcome { QuotaUntil: not null }, _loop.AgentsOffUntil is not null);
         if (ending.By is EndedBy.Story && ending != JobEnding.Broke) return;
 
-        Assert.Equal(ending == JobEnding.GateOutOfTime, _board.Cards[Story].Labels.Contains(Labels.Stalled));
+        Assert.DoesNotContain(Labels.Stalled, _board.Cards[Story].Labels);
         Assert.Equal(ending.Counts is EndingCount.Break ? 1 : 0, Broke());
         await Sail(job);
-        Assert.Equal(ending == JobEnding.GateOutOfTime || ending == JobEnding.Broke, _board.Cards[Story].Labels.Contains(Labels.Stalled));
+        Assert.Equal(ending == JobEnding.Broke, _board.Cards[Story].Labels.Contains(Labels.Stalled));
         Assert.DoesNotContain(Labels.Hand, _board.Cards[Story].Labels);
     }
 
@@ -1588,7 +1659,7 @@ public sealed class JobLimitTests : IDisposable
         Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
         Assert.Equal(hold, Backoffs(_loop)[$"#{Story}"]);
         Assert.True(_loop.BackedOff(Dev()));
-        Assert.Equal("ok", ended.Result);
+        Assert.Equal(HarnessLoop.MachineResult, ended.Result);
         using var other = new JobLimitTests();
         Assert.False(other._loop.BackedOff(Dev()));
     }

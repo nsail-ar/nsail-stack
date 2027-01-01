@@ -13,6 +13,9 @@ public sealed record AgentResult(int ExitCode, bool TimedOut, DateTimeOffset? Qu
 
     // The turns the run took, where its driver counts them.
     public int? Turns { get; init; }
+
+    // Whether the run ended because it had used every turn it was given (AgentRun.MaxTurns).
+    public bool TurnsSpent { get; init; }
 }
 
 // The agent's API ended the run: a 5xx (its Status), or a call nothing answered (a time-out, a lost

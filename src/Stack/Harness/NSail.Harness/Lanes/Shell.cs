@@ -525,8 +525,8 @@ public static class Shell
     public static async Task<string> GitOut(CancellationToken ct, string workDir, params string[] args)
     {
         var r = await Run("git", args, workDir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct, stdoutOnly: true);
-        if (r.TimedOut) throw new InvalidOperationException($"git {string.Join(' ', args)}: timed out");
-        if (r.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)} exited {r.ExitCode}: {r.Error.Trim()}");
+        if (r.TimedOut) throw new GitFault($"git {string.Join(' ', args)}: timed out");
+        if (r.ExitCode != 0) throw new GitFault($"git {string.Join(' ', args)} exited {r.ExitCode}: {r.Error.Trim()}");
         return r.Output.Trim();
     }
 
@@ -540,8 +540,8 @@ public static class Shell
     public static async Task<string> Git(CancellationToken ct, string workDir, params string[] args)
     {
         var r = await Run("git", args, workDir, new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" }, TimeSpan.FromMinutes(10), ct: ct);
-        if (r.TimedOut) throw new InvalidOperationException($"git {string.Join(' ', args)}: timed out");
-        if (r.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)}: {r.Output.Trim()}");
+        if (r.TimedOut) throw new GitFault($"git {string.Join(' ', args)}: timed out");
+        if (r.ExitCode != 0) throw new GitFault($"git {string.Join(' ', args)}: {r.Output.Trim()}");
         return r.Output.Trim();
     }
 }

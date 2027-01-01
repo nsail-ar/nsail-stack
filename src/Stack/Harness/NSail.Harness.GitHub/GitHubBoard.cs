@@ -382,6 +382,11 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
         await gh.Send(HttpMethod.Post, $"repos/{repo}/issues/{story}/comments", new { body });
     }
 
+    public async Task Amend(int story, StoryComment comment, string body, CancellationToken ct = default)
+    {
+        await gh.Send(HttpMethod.Patch, $"repos/{repo}/issues/comments/{comment.Id}", new { body }, ct);
+    }
+
     public async Task<IReadOnlyList<StoryComment>> Comments(int story, CancellationToken ct = default)
     {
         var all = await gh.GetAll($"repos/{repo}/issues/{story}/comments?per_page=100", ct: ct);

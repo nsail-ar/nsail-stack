@@ -91,7 +91,7 @@ public sealed class ClaudeAgent(ClaudeOptions options, string configRoot) : IAge
         var result = await Shell.Run(command, args, run.WorkDir, env, run.Timeout, log, stdin: run.Prompt, ct: ct, lowPriority: true, runAs: options.RunAs, keep: StreamSignals.IsSignal);
         var signals = StreamSignals.Read(result.Output);
         Heard(signals);
-        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure ?? Died(signals, result)) { Session = signals.Session, Turns = signals.Turns };
+        return new AgentResult(result.ExitCode, result.TimedOut, signals.QuotaUntil, signals.QuotaRefused, signals.Result, signals.ApiFailure ?? Died(signals, result)) { Session = signals.Session, Turns = signals.Turns, TurnsSpent = signals.TurnsSpent };
     }
 
     // A process that ended by itself with no result line was killed or crashed before it could answer: the

@@ -159,7 +159,7 @@ internal static class BuildCarries
     static async Task<string> Log(string dir, string format, string range, CancellationToken ct)
     {
         var r = await Shell.Run("git", ["log", format, range], dir, timeout: TimeSpan.FromMinutes(10), ct: ct, tailChars: int.MaxValue, stdoutOnly: true);
-        return r is { ExitCode: 0, TimedOut: false } ? r.Output : throw new InvalidOperationException($"git log {range} exited {r.ExitCode}: {r.Error.Trim()}");
+        return r is { ExitCode: 0, TimedOut: false } ? r.Output : throw new GitFault($"git log {range} exited {r.ExitCode}: {r.Error.Trim()}");
     }
 
     // The stories a commit says it is of. Its title, and each `* ` line under it, which is the title of a commit it was

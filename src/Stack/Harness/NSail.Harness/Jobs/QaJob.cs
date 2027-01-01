@@ -152,7 +152,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
                 LogPath: logPath,
                 Marketplace: dir,
                 Mcp: mcp,
-                Tools: tools), ct);
+                Tools: tools), ct, n);
             // A walker whose browser is not there still writes a verdict from the story alone: the walk is void, and loud.
             if (File.Exists(logPath) && Browserless(File.ReadLines(logPath), step.Worker.Mcp.Keys))
             {
@@ -164,7 +164,14 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             // A walker that answered its report instead of writing it: its final message is the report.
             var reportFile = Path.Combine(outDir, "report.md");
             var text = File.Exists(reportFile) ? await File.ReadAllTextAsync(reportFile, ct) : FromVerdict(result.Result);
-            var why = text.Length > 0 ? "" : result.TimedOut ? "El walker no terminó a tiempo." : $"El walker terminó sin reporte (exit {result.ExitCode}).";
+            // The walker's API ended the walk, not the story: the loop ends the job on the provider, and it is walked again
+            // after the backoff. One whose process left no result is a walk with no verdict, as for a reviewer.
+            if (text.Length == 0 && result.ApiFailure is { Exit: null } failure)
+            {
+                await ctx.ProviderEnded(n, Markers.FailedApi, HarnessTexts.Fill(ctx.Texts.WalkProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said)), ct);
+                throw new AgentApiException(failure, result.Result);
+            }
+            var why = text.Length > 0 ? "" : result.TimedOut ? "El walker no terminó a tiempo." : result.TurnsSpent ? "El walker gastó todos sus turnos." : $"El walker terminó sin reporte (exit {result.ExitCode}).";
             var (evt, report) = Verdict(text.Length > 0 ? text : why);
             report = $"{report}\n\n{await Evidence(n, dir, shots, started, ct)}\n\nLog: {Path.GetFileName(logPath)} on {ctx.Options.Machine}".Trim();
             if (quota is not null && evt == "NoVerdict") return new JobOutcome("walk stopped at the quota wall", quota);

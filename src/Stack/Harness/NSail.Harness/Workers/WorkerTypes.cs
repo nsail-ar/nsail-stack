@@ -158,18 +158,15 @@ public static class WorkerTypes
                 ["Approved"] = [Remove(Labels.Stalled)],
             }, Minutes: 60),
         // Verify a PR (Target pr) runs over stories; Verify main (Target main) on its own: see Kind.
-        // OutOfTime: a PR's head red by time alone (the clock ran out with nothing failed, past the one
-        // retry a saturated machine earns); no builder can make the machine faster, so the analyst reads it
-        // (`stalled`), and may have the head gated again (Jobs.Verbs).
+        // OutOfTime: the clock ran out with nothing failed, and the head asks for its turn again: no action of its own.
         // Stalled: red again at the one more gate a round's words bought (DevJob.Rerun), for the analyst and a hand, or
         // the PR's fourth red of its own with no green between, for the analyst. Held: another own red after that
-        // stall, still with no green: it waits `stalled` in Analyze until a hand lifts the label.
+        // stall, still with no green, or the second gate in a row out of time at one head: it waits `stalled` in Analyze until a hand lifts the label.
         ["Verify"] = new("Verify", WorkKind.Gate, true, false,
             new FilterOptions { Status = PrStages, Pr = "open", Checks = "ungated", Labels = Holds },
             [.. WorkerType.BaseEvents, Jobs.GateJob.OutOfTimeEvent, Jobs.GateJob.StalledEvent, Jobs.GateJob.HeldEvent],
             new Dictionary<string, IReadOnlyList<ActionOptions>>
             {
-                [Jobs.GateJob.OutOfTimeEvent] = [Add(Labels.Stalled), MoveTo(Stages.Analyze)],
                 [Jobs.GateJob.StalledEvent] = [MoveTo(Stages.Analyze)],
                 [Jobs.GateJob.HeldEvent] = [MoveTo(Stages.Analyze)],
             }, Minutes: 45),

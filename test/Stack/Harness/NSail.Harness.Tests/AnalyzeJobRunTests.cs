@@ -697,6 +697,9 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Contains(Markers.AnalysisDied, board.Cards[1].Comments[0].Body);
     }
 
+    // The wake of a gate out of time that stalled its story for the analyst, as threads still carry it.
+    const string OutOfTimeCause = "gate-out-of-time";
+
     // An analysis whose seat's process left no result, as the stream reads it.
     static Analyst Silent()
     {
@@ -760,11 +763,11 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.AnalysisDied));
     }
 
-    // The same failure of the agent's API is said once on the story while it repeats; another failure is said.
+    // The outage another seat met and told of speaks for the analysis too, however it reads.
     [Theory]
-    [InlineData(503, 1)]
-    [InlineData(529, 2)]
-    public async Task AnApiFailureThatRepeatsIsSaidOnceOnTheStoryUntilItChanges(int status, int comments)
+    [InlineData(503)]
+    [InlineData(529)]
+    public async Task AnOutageAlreadyOnTheStoryIsNotSaidAgain(int status)
     {
         MemoryBoard? board = null;
 
@@ -774,7 +777,38 @@ public class AnalyzeJobRunTests : IDisposable
             EndedOnTheProvider(b, Markers.FailedApi, "answered 503");
         }));
 
-        Assert.Equal(comments, board!.Cards[1].Comments.Count);
+        Assert.Single(board!.Cards[1].Comments);
+    }
+
+    // The provider's ending between two deaths is no word between them: it is neither a death nor a fresh start.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeathTheProvidersEndingAndADeathAreTwoInARow(bool silent)
+    {
+        var dead = new AgentResult(1, false, null, false, null);
+        var (board, first) = await Run(new Analyst(null, null, ended: dead), "a story");
+        Assert.Equal("no verdict — sent again on the next pass", first.Summary);
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Again(board, silent ? Silent() : Unanswered(529)));
+        Assert.Equal(2, board.Cards[1].Comments.Count);
+        var (_, second) = await Again(board, new Analyst(null, null, ended: dead));
+
+        Assert.Equal("died twice — stalled and ruling", second.Summary);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Contains(Labels.Ruling, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AnAnalysisThatUsedAllItsTurnsSaysSo()
+    {
+        var spent = new AgentResult(1, false, null, false, null) { TurnsSpent = true };
+
+        var (board, _) = await Run(new Analyst(null, null, ended: spent), "a story");
+        await Again(board, new Analyst(null, null, ended: spent));
+
+        Assert.Equal(2, board.Cards[1].Comments.Count);
+        Assert.All(board.Cards[1].Comments, c => Assert.StartsWith("The seat used all its turns. The analysis", c.Body, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1968,7 +2002,7 @@ public class AnalyzeJobRunTests : IDisposable
 
     static void Woken(MemoryBoard board)
     {
-        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"Out of time.\n{Markers.Wake(GateJob.OutOfTimeCause)}", "harness"));
+        board.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddMinutes(-5), $"Out of time.\n{Markers.Wake(OutOfTimeCause)}", "harness"));
     }
 
     [Fact]
@@ -1985,7 +2019,7 @@ public class AnalyzeJobRunTests : IDisposable
         var story = board.Cards[1];
         Assert.Equal(Stages.Review, story.Stage);
         Assert.StartsWith("Claim, Done, Readers.", story.Comments[1].Body);
-        Assert.Contains(Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause), story.Comments[^1].Body);
+        Assert.Contains(Markers.Verb(Verb.Regate, OutOfTimeCause), story.Comments[^1].Body);
         Assert.Contains(JobEvents.Actions(WorkerTypes.All["Analyze"].Defaults, outcome), a => a.Action.RemoveLabel == Labels.Stalled);
     }
 
@@ -1996,7 +2030,7 @@ public class AnalyzeJobRunTests : IDisposable
 
         var (board, outcome) = await Run(new Analyst(null, "acted\nregate"), "a story", b =>
         {
-            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-2), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-2), $"Regated.\n{Markers.Verb(Verb.Regate, OutOfTimeCause)}", "harness"));
             Woken(b);
         }, Labels.Stalled);
 
@@ -2005,13 +2039,13 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.Empty(repo.Statuses);
         var filed = board.Cards[100];
         Assert.Contains("`regate`", filed.Title, StringComparison.Ordinal);
-        Assert.Contains(GateJob.OutOfTimeCause, filed.Title, StringComparison.Ordinal);
+        Assert.Contains(OutOfTimeCause, filed.Title, StringComparison.Ordinal);
         Assert.Contains("#1", filed.Body, StringComparison.Ordinal);
         Assert.Equal(new HashSet<string> { "area:stack" }, filed.Labels);
         Assert.Equal(Stages.Analyze, filed.Stage);
         var story = board.Cards[1];
         Assert.Equal([100], story.Blockers);
-        Assert.Contains(Markers.VerbFiled(Verb.Regate, GateJob.OutOfTimeCause), story.Comments[^1].Body);
+        Assert.Contains(Markers.VerbFiled(Verb.Regate, OutOfTimeCause), story.Comments[^1].Body);
         var actions = JobEvents.Actions(WorkerTypes.All["Analyze"].Defaults, outcome);
         Assert.Contains(actions, a => a.Action.AddLabel == Labels.Blocked);
     }
@@ -2022,8 +2056,8 @@ public class AnalyzeJobRunTests : IDisposable
         RedByTime();
         var (again, repeated) = await Run(new Analyst(null, "acted\nregate"), "a story", b =>
         {
-            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-3), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
-            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Filed.\n{Markers.VerbFiled(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-3), $"Regated.\n{Markers.Verb(Verb.Regate, OutOfTimeCause)}", "harness"));
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-1), $"Filed.\n{Markers.VerbFiled(Verb.Regate, OutOfTimeCause)}", "harness"));
             Woken(b);
         }, Labels.Stalled);
 
@@ -2033,7 +2067,7 @@ public class AnalyzeJobRunTests : IDisposable
         var repo = RedByTime();
         var (_, acted) = await Run(new Analyst(null, "acted\nregate"), "a story", b =>
         {
-            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-8), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-8), $"Regated.\n{Markers.Verb(Verb.Regate, OutOfTimeCause)}", "harness"));
             Woken(b);
         }, Labels.Stalled);
 
@@ -2103,14 +2137,14 @@ public class AnalyzeJobRunTests : IDisposable
 
         var (board, outcome) = await Run(new Analyst(null, "acted\nrerun review\nregate"), "a story", b =>
         {
-            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-2), $"Regated.\n{Markers.Verb(Verb.Regate, GateJob.OutOfTimeCause)}", "harness"));
+            b.Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddDays(-2), $"Regated.\n{Markers.Verb(Verb.Regate, OutOfTimeCause)}", "harness"));
             Woken(b);
         }, Labels.Stalled);
 
         Assert.Equal("Repeated", outcome.Event);
         Assert.Empty(_verbs.Asked);
         Assert.Empty(repo.Statuses);
-        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.Verb("rerun-review", GateJob.OutOfTimeCause), StringComparison.Ordinal));
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.Verb("rerun-review", OutOfTimeCause), StringComparison.Ordinal));
         Assert.Equal(Stages.Analyze, board.Cards[1].Stage);
     }
 

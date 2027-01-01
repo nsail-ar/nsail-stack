@@ -100,6 +100,18 @@ public class JobRulesTests
         Assert.Null(StreamSignals.Read("""{"type":"result","terminal_reason":"max_turns","api_error_status":null}""").ApiFailure);
     }
 
+    // As Claude Code ends a run at its last turn: the result line names it, by its subtype or by why it stopped.
+    [Theory]
+    [InlineData("""{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":200}""", true)]
+    [InlineData("""{"type":"result","is_error":true,"terminal_reason":"max_turns"}""", true)]
+    [InlineData("""{"type":"result","subtype":"success","terminal_reason":"completed","result":"error_max_turns"}""", false)]
+    [InlineData("""{"type":"result","subtype":"error_during_execution","is_error":true}""", false)]
+    [InlineData("""{"type":"assistant","subtype":"error_max_turns"}""", false)]
+    public void ARunThatUsedAllItsTurnsIsReadOffItsResultLine(string line, bool spent)
+    {
+        Assert.Equal(spent, StreamSignals.Read(line).TurnsSpent);
+    }
+
     // A run that ends by itself writes its result line, whatever ended it: a process with none and a failing exit was
     // killed or crashed. The wall and the harness's own time-out keep their endings.
     [Fact]

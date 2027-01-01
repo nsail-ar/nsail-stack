@@ -50,6 +50,13 @@ public interface IBoard
 
     Task<IReadOnlyList<StoryComment>> Comments(int story, CancellationToken ct = default);
 
+    // A comment of the story said again with another body, in its place and at its time; a board that edits no
+    // comment leaves it as it is.
+    Task Amend(int story, StoryComment comment, string body, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
+    }
+
     Task UpdateBody(int story, string body, CancellationToken ct = default);
 
     Task Close(int story, CancellationToken ct = default);

@@ -2952,7 +2952,7 @@ public partial class DevJobRunTests : IDisposable
 
     // A seat whose agent's API ended it, as the stream's result reads it (StreamSignals.Read): it commits
     // one file when path is given and leaves the ending file it names, then its API fails it.
-    sealed class ApiEnded(AgentApiFailure? failure, string? path = null, string? file = null) : IAgent
+    sealed class ApiEnded(AgentApiFailure? failure, string? path = null, string? file = null, bool spent = false) : IAgent
     {
         public string Committed { get; private set; } = "";
 
@@ -2970,7 +2970,7 @@ public partial class DevJobRunTests : IDisposable
                 Committed = await Shell.Git(run.WorkDir, "rev-parse", "HEAD");
             }
             if (file is not null) await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", file), "fix(stack): words\n\nThe words.", ct);
-            return new AgentResult(1, false, null, false, "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)", failure);
+            return new AgentResult(1, false, null, false, "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)", failure) { TurnsSpent = spent };
         }
 
         public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
@@ -3009,22 +3009,78 @@ public partial class DevJobRunTests : IDisposable
         Assert.Empty(Repo.Opened);
     }
 
-    // The same failure of the agent's API is said once while it repeats; another failure is said.
+    // An outage of the agent's API is said once, however it reads from one try to the next.
     [Fact]
-    public async Task AnApiFailureThatRepeatsIsSaidOnceOnTheStoryUntilItChanges()
+    public async Task AnOutageOfTheAgentsApiIsSaidOnceOnTheStoryHoweverItReads()
     {
         await Seed();
         var board = Board();
 
-        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(529)), board, new Lines()));
-        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(529)), board, new Lines()));
-        Assert.Single(board.Cards[1].Comments);
-        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(null)), board, new Lines()));
+        foreach (int? status in new int?[] { 529, null, 529 })
+        {
+            await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(status)), board, new Lines()));
+        }
 
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("the agent's API answered 529", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("harness:", Markers.StripStory(said), StringComparison.Ordinal);
+    }
+
+    // The outage a review told of speaks for the builder; a seat that left no result ends nothing of it and keeps its
+    // own word; one the API answered ends it, whatever became of its work, and the next outage is said anew.
+    [Fact]
+    public async Task AnOutageStandsAcrossSeatsUntilOneGetsPastTheProvider()
+    {
+        await Seed();
+        var board = Board();
+        await board.Comment(1, $"The review of PR #7 ended on the provider on another: the agent's API answered 529. — harness\n{Markers.ProviderEnded(Markers.FailedApi)}\n{Markers.Uncounted}");
+
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(null)), board, new Lines()));
+        Assert.Single(board.Cards[1].Comments);
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(null, 137)), board, new Lines()));
         Assert.Equal(2, board.Cards[1].Comments.Count);
-        Assert.Contains("the agent's API answered 529", board.Cards[1].Comments[0].Body, StringComparison.Ordinal);
-        Assert.Contains("the agent's API did not answer", board.Cards[1].Comments[1].Body, StringComparison.Ordinal);
-        Assert.All(board.Cards[1].Comments, c => Assert.DoesNotContain("provider-ended", Markers.StripStory(c.Body), StringComparison.Ordinal));
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(529)), board, new Lines()));
+        Assert.Equal(2, board.Cards[1].Comments.Count);
+        Assert.DoesNotContain(board.Cards[1].Comments, c => c.Body.Contains(Markers.ProviderBack, StringComparison.Ordinal));
+
+        await Run(new Asking(), board, new Lines());
+        Assert.EndsWith(Markers.ProviderBack, board.Cards[1].Comments[0].Body, StringComparison.Ordinal);
+        var before = board.Cards[1].Comments.Count;
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(503)), board, new Lines()));
+
+        Assert.Equal(before + 1, board.Cards[1].Comments.Count);
+        Assert.Contains("the agent's API answered 503", board.Cards[1].Comments[^1].Body, StringComparison.Ordinal);
+    }
+
+    // An outage between two seats that left no result is no word between them.
+    [Fact]
+    public async Task AnOutageBetweenTwoSeatsThatLeftNoResultDoesNotStartTheirCountOver()
+    {
+        await Seed();
+        var board = Board();
+        var silent = new ApiEnded(new AgentApiFailure(null, 137));
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(silent, board, new Lines()));
+        await Assert.ThrowsAsync<AgentApiException>(() => Run(new ApiEnded(new AgentApiFailure(529)), board, new Lines()));
+
+        var second = await Run(silent, board, new Lines());
+
+        Assert.Equal("dead voyage (exit 1)", second.Summary);
+        Assert.Contains(new HarnessTexts().SeatSilentTwice, board.Cards[1].Comments[^1].Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ADeadVoyageWhoseSeatUsedAllItsTurnsSaysSo()
+    {
+        await Seed();
+        var board = Board();
+
+        var outcome = await Run(new ApiEnded(null, spent: true), board, new Lines());
+
+        Assert.Equal("dead voyage (the seat used all its turns)", outcome.Summary);
+        var said = Assert.Single(board.Cards[1].Comments).Body;
+        Assert.Contains("no PR and no hand-off (the seat used all its turns)", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("exit 1", said, StringComparison.Ordinal);
+        Assert.Contains(Markers.Voyage, said, StringComparison.Ordinal);
     }
 
     // A seat whose process left no result is the provider's once: the story's next seat that ends the same way is a

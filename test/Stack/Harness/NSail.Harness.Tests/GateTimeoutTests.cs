@@ -11,8 +11,8 @@ using NSail.Harness.Workers;
 namespace NSail.Harness.Tests;
 
 // A gate that runs out its clock while the kernel reports the machine saturated is the machine's
-// fault once per head: said as infrastructure, with no verdict and no status. The second, or one on
-// a calm machine, is the PR's red.
+// fault, however many at the head: said as infrastructure, with no verdict and no status. One on a calm
+// machine is out of time (GateOutOfTimeTests).
 public class GateTimeoutTests
 {
     const int Pr = 9;
@@ -40,21 +40,33 @@ public class GateTimeoutTests
     }
 
     [Fact]
-    public async Task ASecondTimeoutUnderPressureAtTheSameHeadIsRed()
+    public async Task EveryTimeoutUnderPressureAtTheSameHeadIsTheMachinesAndSaidOnce()
     {
         var (job, repo) = Gate(Saturated);
-        await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job));
 
-        var outcome = await Judge(job);
+        for (var i = 0; i < 3; i++) await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job));
+
+        Assert.Null(Markers.GateAt([Assert.Single(repo.Said).Body], Sha));
+        Assert.Empty(repo.Statuses);
+    }
+
+    // A test that failed under pressure is the machine's once per head, and then the PR's red.
+    [Fact]
+    public async Task ASecondTimeoutUnderPressureWithAFailedTestIsRed()
+    {
+        var (job, repo) = Gate(Saturated);
+        var failing = new ShellResult(-1, "  Failed NSail.A.T.One [3 ms]\n", TimedOut: true);
+        await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job, failing));
+
+        var outcome = await Judge(job, failing);
 
         Assert.True(outcome.Failed);
-        Assert.Equal("red — passed the 45 min", outcome.Summary);
         Assert.Equal(CiState.Red, Markers.GateAt(repo.Said.Select(s => s.Body), Sha));
         Assert.Equal(new[] { "failure" }, repo.Statuses.Select(s => s.State));
     }
 
     [Fact]
-    public async Task ATimeoutOnACalmMachineIsRed()
+    public async Task ATimeoutOnACalmMachineIsNoneOfTheMachinesAndNoRed()
     {
         foreach (var reading in new[] { Calm, null })
         {
@@ -62,10 +74,11 @@ public class GateTimeoutTests
 
             var outcome = await Judge(job);
 
-            Assert.True(outcome.Failed);
-            Assert.Equal("red — passed the 45 min", outcome.Summary);
+            Assert.False(outcome.Failed);
+            Assert.Equal("out of time — passed the 45 min, gated again", outcome.Summary);
             var said = Assert.Single(repo.Said);
-            Assert.Contains(Markers.Gate(false, Sha), said.Body);
+            Assert.Contains(Markers.GateLate(Sha), said.Body);
+            Assert.Null(Markers.GateAt([said.Body], Sha));
             Assert.DoesNotContain("harness:gate:saturated", said.Body);
         }
     }
@@ -80,28 +93,47 @@ public class GateTimeoutTests
         await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Judge(job));
     }
 
-    // A selected run out of its clock on a saturated machine is the machine's too, once per head: it
-    // takes back the green it was owed by, so the head is gated again; the second is red by time.
+    // A selected run out of its clock on a saturated machine is the machine's too, every time: it
+    // takes back the green it was owed by, so the head is gated again.
     [Fact]
-    public async Task ASelectedRunOutOfTimeUnderPressureTakesItsGreenBackOnceAsTheMachines()
+    public async Task ASelectedRunOutOfTimeUnderPressureTakesItsGreenBackAsTheMachinesEveryTime()
     {
         var (job, repo) = Gate(Saturated);
-        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        for (var i = 0; i < 2; i++)
+        {
+            await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
 
-        await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Selected(job));
+            await Assert.ThrowsAsync<GateJob.MachineSaturated>(() => Selected(job));
 
-        var bodies = repo.Said.Select(s => s.Body).ToList();
-        Assert.Contains("broke at `3be6af53`", bodies[^1]);
-        Assert.Null(Markers.GateAt(bodies, Sha));
-        Assert.Null(Markers.SelectedAt(bodies, Sha));
-        Assert.Empty(repo.Statuses);
+            var bodies = repo.Said.Select(s => s.Body).ToList();
+            Assert.Contains("broke at `3be6af53`", bodies[^1]);
+            Assert.Null(Markers.GateAt(bodies, Sha));
+            Assert.Null(Markers.SelectedAt(bodies, Sha));
+            Assert.Empty(repo.Statuses);
+        }
+    }
 
-        await repo.Comment(Pr, $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
-        var outcome = await Selected(job);
+    // On a calm machine it is out of time: its green is taken back with no red, and the second in a row, the green
+    // each gate said before it aside, holds the story.
+    [Fact]
+    public async Task ASelectedRunOutOfTimeTakesItsGreenBackWithNoRedAndTheSecondHoldsTheStory()
+    {
+        var (job, repo) = Gate(Calm);
+        var owed = $"{Markers.Gate(true, Sha, Main)}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}";
+        await repo.Comment(Pr, owed);
 
-        Assert.True(outcome.Failed);
-        Assert.Equal(GateJob.OutOfTimeEvent, outcome.Event);
-        Assert.Equal(CiState.Red, Markers.GateAt(repo.Said.Select(s => s.Body), Sha));
+        var first = await Selected(job);
+
+        Assert.Equal(GateJob.OutOfTimeEvent, first.Event);
+        Assert.Null(Markers.GateAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Null(Markers.SelectedAt(repo.Said.Select(s => s.Body), Sha));
+        Assert.Equal(new[] { "pending" }, repo.Statuses.Select(s => s.State));
+
+        await repo.Comment(Pr, owed);
+        var second = await Selected(job);
+
+        Assert.Equal(GateJob.HeldEvent, second.Event);
+        Assert.Null(Markers.GateAt(repo.Said.Select(s => s.Body), Sha));
     }
 
     static Task<JobOutcome> Selected(GateJob job)
@@ -109,9 +141,9 @@ public class GateTimeoutTests
         return job.SelectedVerdict(Pr, Sha, Main, Path.GetTempPath(), TimedOut, "Selected run.", NullLogger.Instance, CancellationToken.None);
     }
 
-    static Task<JobOutcome> Judge(GateJob job)
+    static Task<JobOutcome> Judge(GateJob job, ShellResult? run = null)
     {
-        return job.Judge(Pr, Sha, Main, Path.GetTempPath(), TimedOut, NullLogger.Instance, CancellationToken.None);
+        return job.Judge(Pr, Sha, Main, Path.GetTempPath(), run ?? TimedOut, NullLogger.Instance, CancellationToken.None);
     }
 
     static (GateJob, PrThread) Gate(PressureReading? reading)

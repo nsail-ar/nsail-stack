@@ -129,6 +129,11 @@ public sealed class MappedBoard(IBoard board, IReadOnlyDictionary<string, string
         return board.Comments(story, ct);
     }
 
+    public Task Amend(int story, StoryComment comment, string body, CancellationToken ct = default)
+    {
+        return board.Amend(story, comment, body, ct);
+    }
+
     public Task UpdateBody(int story, string body, CancellationToken ct = default)
     {
         return board.UpdateBody(story, body, ct);
