@@ -1483,8 +1483,8 @@ the files it leaves.
     the stories of its scope, open and closed: one whose work merged and is in no merge into a line's branch the
     tip holds — built on main before it took the milestone, worked again on main since its merge into the line, or in another repository — stops it, said on the issue with
     the story and where its work merged, `hand`; a fix is never published without a story its milestone still holds. A story
-    that ended with no PR is read the same way: the tip holds the commits its analysis named, or the story is named and
-    the cut stops — this release's own red a hand resolved aside, which the suite judges. An analysis ends such a story
+    that ended with no PR is read the same way: the tip holds the commits its analysis named, by sha or as the same
+    change under another (`git cherry`), or the story is named and the cut stops — this release's own red a hand resolved aside, which the suite judges. An analysis ends such a story
     `done` only where the line's branch holds the commits it names — which may be commits of that branch alone, main holding none of them — or a merge of the story: one whose fix is on main alone
     is refused (`DoneOffItsLine`) and goes to the builder, who brings main's commit to the line by the story's PR; main
     already holds it, and the carry settles as held. A fix is cut only from a branch that holds its
