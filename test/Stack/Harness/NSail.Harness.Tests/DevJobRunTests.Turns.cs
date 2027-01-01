@@ -65,6 +65,7 @@ public partial class DevJobRunTests
 
             var outcome = await Run(seat, board, new Lines(), leases: leases);
 
+            Assert.Same(JobEnding.NoBuildTurn, JobEnding.Of(outcome, WorkKind.Dev));
             Assert.False(outcome.Failed);
             Assert.Equal(evt, outcome.Event);
             Assert.Equal(Stages.Ready, WorkerTypesMove(evt));

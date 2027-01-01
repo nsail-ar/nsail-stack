@@ -2172,6 +2172,27 @@ public partial class DevJobRunTests : IDisposable
         Assert.Contains("Two dead voyages in a row", comments[2]);
     }
 
+    // Out of time by its clock, and a dead voyage all the same: the second in a row stalls.
+    [Fact]
+    public async Task AVoyageItsClockEndedIsOutOfTimeAndCountsAsADeadOne()
+    {
+        await Seed();
+        var board = Board();
+        var late = new Returning(null, null, _ => Task.CompletedTask) { Ended = new AgentResult(-1, true, null, false, null) };
+
+        var first = await Run(late, board, new Lines());
+        var held = board.Cards[1].Labels.Contains(Labels.Stalled);
+        await Run(late, board, new Lines());
+        await Run(late, board, new Lines());
+
+        Assert.Equal("dead voyage (timeout)", first.Summary);
+        Assert.Same(JobEnding.VoyageOutOfTime, JobEnding.Of(first, WorkKind.Dev));
+        Assert.Equal(EndingHold.StalledAtSecond, JobEnding.VoyageOutOfTime.Holds);
+        Assert.False(held);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Contains(Markers.Voyage, board.Cards[1].Comments[0].Body);
+    }
+
     // A push while a voyage runs is its progress: the dead voyage after it is the first again.
     [Fact]
     public async Task APushWhileADeadVoyageRanForgivesTheOneBefore()

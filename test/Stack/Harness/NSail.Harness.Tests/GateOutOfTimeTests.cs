@@ -87,6 +87,17 @@ public class GateOutOfTimeTests
     }
 
     [Fact]
+    public async Task ARunOutOfTimeEndsOutOfTimeAndOneWithAFailedTestAsTheStorys()
+    {
+        var late = await Judge(Arrange().Job, Cut);
+        var red = await Judge(Arrange().Job, Cut + "  Failed NSail.C.Tests.T.One [12 ms]\n");
+
+        Assert.Same(JobEnding.GateOutOfTime, JobEnding.Of(late, WorkKind.Gate));
+        Assert.Equal("failed", JobEnding.GateOutOfTime.ResultOf(late));
+        Assert.Same(JobEnding.Failed, JobEnding.Of(red, WorkKind.Gate));
+    }
+
+    [Fact]
     public async Task ASaturatedMachineEarnsOneRetryAndTheSecondRunOutOfTimeWakesTheAnalyst()
     {
         var (job, repo, _) = Arrange(new PressureReading(23.4, 12));

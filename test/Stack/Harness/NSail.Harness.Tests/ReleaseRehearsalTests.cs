@@ -245,6 +245,22 @@ public sealed class ReleaseRehearsalTests : IDisposable
     }
 
     [FactOn("linux")]
+    public async Task ASuiteOutOfTimeEndsTheJobOutOfTimeAndOneRedByATestAsTheStorys()
+    {
+        await Start();
+        await Commit("a change to the shop", "shop/price.txt");
+        var (ctx, _, _) = Context(integration: DispatchProxy.Create<IBuilder, OutOfTimeBuilder>());
+        var late = await Run(ctx, Rehearsal());
+        var (again, _, _) = Context();
+        Red();
+        var red = await Run(again, Rehearsal());
+
+        Assert.Same(JobEnding.ReleaseOutOfTime, JobEnding.Of(late, WorkKind.Release));
+        Assert.Equal("failed", JobEnding.ReleaseOutOfTime.ResultOf(late));
+        Assert.Same(JobEnding.Failed, JobEnding.Of(red, WorkKind.Release));
+    }
+
+    [FactOn("linux")]
     public async Task WithItsRedOpenARehearsalOfANewHeadStillRunsAndCommentsTheSameStory()
     {
         var first = await Start();

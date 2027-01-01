@@ -39,7 +39,7 @@ public sealed class HarnessLoop(
     // A job that found nothing to do (a story closed, held, already landed) is not sent again
     // for a while: the next pass would plan it again, and the loop would read the board every
     // few seconds for nothing.
-    static readonly TimeSpan Backoff = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan Backoff = TimeSpan.FromMinutes(10);
 
     // The longest a provider's rate-limit wait holds the next pass.
     internal static readonly TimeSpan MaxLimitBackoff = TimeSpan.FromMinutes(10);
@@ -2454,10 +2454,7 @@ public sealed class HarnessLoop(
         var story = running.Item.Story;
         string outcome;
         JobOutcome? ended = null;
-        var provider = false;
-        var stopped = false;
-        var shared = false;
-        var machine = false;
+        JobEnding? ending = null;
         var stop = _stops.GetOrAdd(running.Id, _ => CancellationTokenSource.CreateLinkedTokenSource(_jobsStop.Token));
         try
         {
@@ -2466,164 +2463,16 @@ public sealed class HarnessLoop(
             if (jobs.Lost(running.Item)) throw new OperationCanceledException(stop.Token);
             outcome = result.Summary;
             ended = result;
-            if (result.Idle) _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
-            if (running.Item.Kind == WorkKind.Dev && result.HeldUntil is { } left) _backoff[BackoffKey(running.Item)] = left;
-            if (running.Item is { Kind: WorkKind.Qa, Story: { } walked })
-            {
-                if (result.HeldUntil is { } held) _walkAgain[walked] = held;
-                else if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
-                else if (result.Event == "NotLive") _notLive[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
-                else if (result.Event is not null) _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
-            }
-            if (result.QuotaUntil is { } until)
-            {
-                DateTimeOffset wall;
-                lock (_gate)
-                {
-                    _quotaUntil = wall = LaterWall(_quotaUntil, until);
-                    Persist();
-                }
-                log.LogWarning("out of quota until {Until} UTC — no agent starts; builds go on", WallClock(wall, DateTimeOffset.UtcNow));
-            }
-            // What the job's ending does on the board: its worker's actions, or its type's when the
-            // steps planned it. Under the story's lock still: nobody moves it between the two.
-            // A comment signs as the worker's seat, when it has one.
-            var worker = Known.FirstOrDefault(w => w.Name == running.Item.Worker);
-            var on = worker?.On ?? WorkerTypes.Of(running.Item.Kind)?.Defaults;
-            var signature = worker?.Options.Seat is { } seat && options.Value.Seats.TryGetValue(seat, out var s0) && s0.Signature.Length > 0 ? s0.Signature : options.Value.Texts.Signature;
-            if (story is { } s && on is not null)
-            {
-                foreach (var (evt, action) in JobEvents.Actions(on, result))
-                {
-                    await Quietly(() => JobEvents.Apply(board, s, evt, action, signature, result.Report, jobs.Announced(running.Item), options.Value.Texts, CancellationToken.None), $"#{s} on {evt}: {action}");
-                }
-                if (worker is not null && JobEvents.Settles(worker.Type, on, result))
-                {
-                    _settled[SettledKey(worker.Name, s)] = DateTimeOffset.UtcNow;
-                    state.Settle(_settled);
-                }
-            }
-        }
-        // Not the story's break: nothing counts toward stalled, and nothing is said on it but what a seat's
-        // job said of its agent's API (AgentApiException); it goes back as a break puts it.
-        catch (ProviderException e) when (ProviderWait(e) is not null)
-        {
-            provider = true;
-            outcome = ProviderOutcome(e);
-            var until = DateTimeOffset.UtcNow + ProviderWait(e)!.Value;
-            _backoff[BackoffKey(running.Item)] = until;
-            if (e.RetryAfter is not null)
-            {
-                lock (_gate) _limitedUntil = LaterWall(_limitedUntil, until);
-            }
-            log.LogWarning(e, "{Item} ended on the provider: {Outcome}", running.Item, outcome);
-            if (story is { } n && !jobs.Freed(running.Item))
-            {
-                await LockLabelOff(running.Item, n);
-                await BackToReady(running.Item, n);
-            }
-        }
-        // The harness's own machinery failed for every job alike: it pauses itself and says so on its status; the story is put back as it was, with nothing said and nothing counted.
-        catch (SharedStepException e)
-        {
-            // A host that is stopping does not pause: the job ends as the stop it is.
-            if (stop.IsCancellationRequested)
-            {
-                stopped = true;
-                outcome = await Stopped(running, story);
-            }
-            else
-            {
-                shared = true;
-                outcome = $"paused — {e.Message}";
-                PauseShared(e);
-            }
-            if (story is { } n && !jobs.Freed(running.Item))
-            {
-                await LockLabelOff(running.Item, n);
-                await BackToReady(running.Item, n);
-            }
-        }
-        // The host's stop is asked, not a fault: nothing is said on the story; it goes back as a break puts it.
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
-        {
-            stopped = true;
-            outcome = await Stopped(running, story);
-            log.LogInformation("{Item} {Outcome}", running.Item, outcome);
-            if (story is { } n && !jobs.Freed(running.Item))
-            {
-                await LockLabelOff(running.Item, n);
-                await BackToReady(running.Item, n);
-            }
-        }
-        // The machine's own workspace, not the story: every job of the worker would break the same way, so the
-        // worker backs off on this machine, the fault is said once in its log, and the story goes back as a break puts it.
-        catch (WorkspaceFault e)
-        {
-            machine = true;
-            if (e.HoldsSlot) workspace.Hold(running.Slot);
-            outcome = $"machine fault — {e.Step}";
-            var key = WorkerKey(running.Item) ?? BackoffKey(running.Item);
-            if (!Holds(key))
-            {
-                log.LogError(e, "machine fault on {Machine}: worker {Worker} cannot prepare its workspace ({Step}) — no job of it starts here for {Minutes} minutes", options.Value.Machine, running.Item.Worker ?? running.Item.Kind.ToString().ToLowerInvariant(), e.Step, Backoff.TotalMinutes);
-            }
-            _backoff[key] = DateTimeOffset.UtcNow + Backoff;
-            if (story is { } n && !jobs.Freed(running.Item))
-            {
-                await LockLabelOff(running.Item, n);
-                await BackToReady(running.Item, n);
-            }
-        }
-        // A gate that ran out its clock while the kernel reports the machine saturated: the PR already says so
-        // (GateJob.Judge), the machine's log says it once, and the head is gated again after the back-off.
-        catch (GateJob.MachineSaturated e)
-        {
-            machine = true;
-            outcome = $"machine saturated — {e.Reading}";
-            _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
-            log.LogError("machine saturated on {Machine}: the gate of PR #{Pr} ran out its clock ({Reading}) — gated again in {Minutes} minutes", options.Value.Machine, running.Item.Pr, e.Reading, Backoff.TotalMinutes);
-            if (story is { } n && !jobs.Freed(running.Item))
-            {
-                await LockLabelOff(running.Item, n);
-                await BackToReady(running.Item, n);
-            }
+            ending = JobEnding.Of(result, running.Item.Kind);
+            await Follow(ending, running, result);
         }
         catch (Exception e)
         {
-            outcome = $"failed: {e.Message}";
-            // A job that broke is not sent again on the next pass: it would break the same way, every pass.
-            _backoff[BackoffKey(running.Item)] = DateTimeOffset.UtcNow + Backoff;
-            LogBreak(log, e, running.Item);
-            if (story is { } n && !jobs.Freed(running.Item))
-            {
-                await LockLabelOff(running.Item, n);
-                // Every break is said on the story with its marker; the second in a row is not backed
-                // off but stopped, loud: a job that broke twice breaks every ten minutes forever.
-                var o = options.Value;
-                var kind = running.Item.Kind.ToString().ToLowerInvariant();
-                var twice = false;
-                if (!stop.IsCancellationRequested && !jobs.Lost(running.Item))
-                {
-                    await Quietly(async () =>
-                    {
-                        var since = await jobs.LastLift(n);
-                        twice = jobs.Markers.InARow(await board.Comments(n), Markers.Broke, await jobs.Repo.Login(), since) >= 1;
-                        var said = HarnessTexts.Fill(twice ? o.Texts.JobBrokeTwice : o.Texts.JobBroke, ("kind", kind), ("error", e.Message), ("machine", o.Machine));
-                        var stalls = twice && !(await board.Labels(n)).Contains(Labels.Stalled);
-                        if (stalls) await board.AddLabels(n, Labels.Stalled);
-                        await board.Comment(n, $"{said} {o.Texts.Signature}\n{Markers.Broke}{(stalls ? $"\n{Markers.BrokeStalled}" : "")}");
-                    }, $"#{n} break said");
-                }
-                if (twice)
-                {
-                    outcome += " — broke twice, stalled";
-                }
-                else
-                {
-                    await BackToReady(running.Item, n);
-                }
-            }
+            var hand = _handStopped.GetValueOrDefault(running.Id);
+            var fault = JobEnding.Of(e, stop.IsCancellationRequested, jobs.Lost(running.Item), hand is not null);
+            // A fault in what follows a job that returned is followed as the break it is; the job stays recorded as it ended.
+            ending ??= fault;
+            outcome = await Follow(fault, running, e, hand, stop.IsCancellationRequested);
         }
         finally
         {
@@ -2645,16 +2494,15 @@ public sealed class HarnessLoop(
             if (_stops.TryRemove(running.Id, out var done)) done.Dispose();
             _handStopped.TryRemove(running.Id, out _);
         }
-        var ending = provider ? ProviderResult : stopped ? StoppedResult : shared ? SharedResult : machine ? MachineResult : ended is null ? "broke" : ended.Quiet ? "quiet" : ended.Failed ? "failed" : "ok";
+        var word = ending.ResultOf(ended);
         // A failure recording the end is logged, never left to fault the task: the history is written whatever the metrics did, and it holds the job ended in memory even when its file write fails.
         try
         {
-            metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending is "broke" or ProviderResult or StoppedResult or SharedResult or MachineResult ? ending : "ok", jobs.RepoOf(running.Item).Name);
+            metrics.JobEnded(running.Item.Kind.ToString().ToLowerInvariant(), ending.Metric, jobs.RepoOf(running.Item).Name);
             TimeSpan? waited = _waited.TryRemove(running.Id, out var wait) ? wait : null;
             await Quietly(() =>
             {
-                // A provider's outage, the host's stop, the harness's pause or the machine's fault is not the crew's work, as the quota wall is not.
-                if (!provider && !stopped && !shared && !machine) stats.Ended(running.Item.Kind, story, running.Started, DateTimeOffset.UtcNow, waited, ended);
+                if (ending.Counted) stats.Ended(running.Item.Kind, story, running.Started, DateTimeOffset.UtcNow, waited, ended);
                 // A review that read its PR clean lands it (ReviewJob.Land): the story's PR merged.
                 if (running.Item is { Kind: WorkKind.Review, Pr: { } pr } && ended?.Event == "Clean") stats.Merged(pr, story, DateTimeOffset.UtcNow);
                 return Task.CompletedTask;
@@ -2666,7 +2514,7 @@ public sealed class HarnessLoop(
         }
         try
         {
-            history.Record(new JobRecord(running.Id, running.Item.ToString(), story, running.Started, DateTimeOffset.UtcNow, outcome, running.LogPath, ending, jobs.TookSeat(running.LogPath)));
+            history.Record(new JobRecord(running.Id, running.Item.ToString(), story, running.Started, DateTimeOffset.UtcNow, outcome, running.LogPath, word, jobs.TookSeat(running.LogPath)));
             log.LogInformation("✓ {Item} [{Id}]: {Outcome}", running.Item, running.Id, outcome);
         }
         catch (Exception e)
@@ -2677,20 +2525,160 @@ public sealed class HarnessLoop(
         Wake();
     }
 
-    // A stopped job's outcome. A hand's stop of a job with a story leaves `hand` on it and says so once, before
-    // its lock is released, so no harness takes it again until a hand lifts the label.
-    async Task<string> Stopped(RunningJob running, int? story)
+    // What follows a job that returned: its wait, and what its ending does on the board.
+    async Task Follow(JobEnding ending, RunningJob running, JobOutcome result)
     {
-        if (jobs.Lost(running.Item)) return LostOutcome;
-        if (!_handStopped.TryRemove(running.Id, out var hand)) return "stopped with the host";
-        if (story is { } n)
+        Rest(ending, running.Item);
+        // A builder's hold stands as the wall below does, whatever its job ended in.
+        if (running.Item.Kind is WorkKind.Dev && result.HeldUntil is { } left) _backoff[BackoffKey(running.Item)] = left;
+        WalkRests(running.Item, result);
+        // The wall a seat met stands whatever its job ended in.
+        if (result.QuotaUntil is { } until)
         {
-            var o = options.Value;
-            await Quietly(() => board.AddLabels(n, Labels.Hand), $"#{n} {Labels.Hand} on");
-            var said = HarnessTexts.Fill(o.Texts.HandStopped, ("by", hand.By), ("kind", running.Item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine), ("at", $"{hand.At:HH:mm}"), ("why", hand.Why is null ? "" : $": {hand.Why}"));
-            await Quietly(() => board.Comment(n, $"{said} {o.Texts.Signature}"), $"#{n} hand stop said");
+            DateTimeOffset wall;
+            lock (_gate)
+            {
+                _quotaUntil = wall = LaterWall(_quotaUntil, until);
+                Persist();
+            }
+            log.LogWarning("out of quota until {Until} UTC — no agent starts; builds go on", WallClock(wall, DateTimeOffset.UtcNow));
         }
-        return hand.Outcome;
+        // What the job's ending does on the board: its worker's actions, or its type's when the
+        // steps planned it. Under the story's lock still: nobody moves it between the two.
+        // A comment signs as the worker's seat, when it has one.
+        var worker = Known.FirstOrDefault(w => w.Name == running.Item.Worker);
+        var on = worker?.On ?? WorkerTypes.Of(running.Item.Kind)?.Defaults;
+        var signature = worker?.Options.Seat is { } seat && options.Value.Seats.TryGetValue(seat, out var s0) && s0.Signature.Length > 0 ? s0.Signature : options.Value.Texts.Signature;
+        if (running.Item.Story is not { } s || on is null) return;
+        foreach (var (evt, action) in JobEvents.Actions(on, result))
+        {
+            await Quietly(() => JobEvents.Apply(board, s, evt, action, signature, result.Report, jobs.Announced(running.Item), options.Value.Texts, CancellationToken.None), $"#{s} on {evt}: {action}");
+        }
+        if (worker is not null && JobEvents.Settles(worker.Type, on, result))
+        {
+            _settled[SettledKey(worker.Name, s)] = DateTimeOffset.UtcNow;
+            state.Settle(_settled);
+        }
+    }
+
+    // What follows a job that threw, and its outcome: the ending is said where it is, its wait starts, and the story
+    // goes back where the next pass can take it again. Only a break is said on the story and counted, and only a
+    // person's stop holds it at once.
+    async Task<string> Follow(JobEnding ending, RunningJob running, Exception e, HandStop? hand, bool stopping)
+    {
+        var item = running.Item;
+        if (e is WorkspaceFault { HoldsSlot: true }) workspace.Hold(running.Slot);
+        var outcome = OutcomeOf(ending, e, hand);
+        Log(ending, e, item, outcome);
+        Rest(ending, item, e);
+        if (ending.Holds is EndingHold.Hand && hand is not null) await HoldForHand(item, hand);
+        if (item.Story is not { } n || jobs.Freed(item)) return outcome;
+        await LockLabelOff(item, n);
+        if (ending.Counts is EndingCount.Break && !stopping && !jobs.Lost(item) && await BrokeTwice(item, n, e)) return $"{outcome} — broke twice, stalled";
+        await BackToReady(item, n);
+        return outcome;
+    }
+
+    static string OutcomeOf(JobEnding ending, Exception e, HandStop? hand)
+    {
+        if (ending == JobEnding.LockLost) return LostOutcome;
+        if (ending == JobEnding.StoppedByPerson) return hand!.Outcome;
+        if (ending == JobEnding.StoppedWithHost) return "stopped with the host";
+        return e switch
+        {
+            ProviderException p when ending.By is EndedBy.Provider => ProviderOutcome(p),
+            SharedStepException => $"paused — {e.Message}",
+            WorkspaceFault w => $"machine fault — {w.Step}",
+            GateJob.MachineSaturated m => $"machine saturated — {m.Reading}",
+            _ => $"failed: {e.Message}",
+        };
+    }
+
+    // Before the ending's wait starts: a worker already resting had its fault said.
+    void Log(JobEnding ending, Exception e, WorkItem item, string outcome)
+    {
+        if (ending.By is EndedBy.Provider)
+        {
+            log.LogWarning(e, "{Item} ended on the provider: {Outcome}", item, outcome);
+        }
+        else if (ending.Result == StoppedResult)
+        {
+            log.LogInformation("{Item} {Outcome}", item, outcome);
+        }
+        else if (e is WorkspaceFault fault)
+        {
+            if (!Holds(WorkerKey(item) ?? BackoffKey(item))) log.LogError(e, "machine fault on {Machine}: worker {Worker} cannot prepare its workspace ({Step}) — no job of it starts here for {Minutes} minutes", options.Value.Machine, item.Worker ?? item.Kind.ToString().ToLowerInvariant(), fault.Step, Backoff.TotalMinutes);
+        }
+        else if (e is GateJob.MachineSaturated saturated)
+        {
+            log.LogError("machine saturated on {Machine}: the gate of PR #{Pr} ran out its clock ({Reading}) — gated again in {Minutes} minutes", options.Value.Machine, item.Pr, saturated.Reading, Backoff.TotalMinutes);
+        }
+        else if (ending.Counts is EndingCount.Break)
+        {
+            LogBreak(log, e, item);
+        }
+    }
+
+    // The wait an ending starts here. Any other is the board's, a hand's or its job's to end.
+    void Rest(JobEnding ending, WorkItem item, Exception? e = null)
+    {
+        var now = DateTimeOffset.UtcNow;
+        switch (ending.Waits)
+        {
+            case EndingWait.Item:
+                _backoff[BackoffKey(item)] = now + Backoff;
+                break;
+            case EndingWait.Worker:
+                _backoff[WorkerKey(item) ?? BackoffKey(item)] = now + Backoff;
+                break;
+            case EndingWait.Limit:
+                var until = now + ProviderWait(e!)!.Value;
+                _backoff[BackoffKey(item)] = until;
+                lock (_gate) _limitedUntil = LaterWall(_limitedUntil, until);
+                break;
+            case EndingWait.Pause:
+                PauseShared((SharedStepException)e!);
+                break;
+        }
+    }
+
+    // A QA walk's own clocks, by its verdict: until the next cut, or until it is tried again.
+    void WalkRests(WorkItem item, JobOutcome result)
+    {
+        if (item is not { Kind: WorkKind.Qa, Story: { } walked }) return;
+        if (result.HeldUntil is { } held) _walkAgain[walked] = held;
+        else if (QaJob.WaitsForTheCut(result)) _walked[walked] = DateTimeOffset.UtcNow;
+        else if (result.Event == "NotLive") _notLive[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
+        else if (result.Event is not null) _walkAgain[walked] = DateTimeOffset.UtcNow + QaJob.DoubtRecheck;
+    }
+
+    // Every break is said on the story with its marker; the second in a row is not backed off but stopped, loud:
+    // a job that broke twice breaks every ten minutes forever. Whether this one is the second.
+    async Task<bool> BrokeTwice(WorkItem item, int n, Exception e)
+    {
+        var o = options.Value;
+        var twice = false;
+        await Quietly(async () =>
+        {
+            var since = await jobs.LastLift(n);
+            twice = jobs.Markers.InARow(await board.Comments(n), Markers.Broke, await jobs.Repo.Login(), since) >= 1;
+            var said = HarnessTexts.Fill(twice ? o.Texts.JobBrokeTwice : o.Texts.JobBroke, ("kind", item.Kind.ToString().ToLowerInvariant()), ("error", e.Message), ("machine", o.Machine));
+            var stalls = twice && !(await board.Labels(n)).Contains(Labels.Stalled);
+            if (stalls) await board.AddLabels(n, Labels.Stalled);
+            await board.Comment(n, $"{said} {o.Texts.Signature}\n{Markers.Broke}{(stalls ? $"\n{Markers.BrokeStalled}" : "")}");
+        }, $"#{n} break said");
+        return twice;
+    }
+
+    // A hand's stop of a job with a story leaves `hand` on it and says so once, before its lock is released, so no
+    // harness takes it again until a hand lifts the label.
+    async Task HoldForHand(WorkItem item, HandStop hand)
+    {
+        if (item.Story is not { } n) return;
+        var o = options.Value;
+        await Quietly(() => board.AddLabels(n, Labels.Hand), $"#{n} {Labels.Hand} on");
+        var said = HarnessTexts.Fill(o.Texts.HandStopped, ("by", hand.By), ("kind", item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine), ("at", $"{hand.At:HH:mm}"), ("why", hand.Why is null ? "" : $": {hand.Why}"));
+        await Quietly(() => board.Comment(n, $"{said} {o.Texts.Signature}"), $"#{n} hand stop said");
     }
 
     sealed record HandStop(string By, DateTimeOffset At, string? Why)

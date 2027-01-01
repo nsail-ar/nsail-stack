@@ -59,11 +59,15 @@ public class QaLiveTests : IDisposable
     {
         public string? Prompt { get; private set; }
 
+        // How a walk its clock ended comes back: with no report.
+        public bool Late { get; init; }
+
         public string Driver => "test";
 
         public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
         {
             Prompt = run.Prompt;
+            if (Late) return new AgentResult(-1, true, null, false, null);
             await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".qa", "report.md"), "VERDICT: ok\nIt does what the story says.", ct);
             return new AgentResult(0, false, null, false, null);
         }
@@ -141,7 +145,7 @@ public class QaLiveTests : IDisposable
 
     string? _onLine;
 
-    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false, bool onLine = false, Action<HarnessOptions, MemoryBoard>? arrange = null)
+    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false, bool onLine = false, Action<HarnessOptions, MemoryBoard>? arrange = null, bool late = false)
     {
         var merge = await Released(carried, onLine);
         var board = new MemoryBoard();
@@ -159,7 +163,7 @@ public class QaLiveTests : IDisposable
         var repo = new DevJobRunTests.FileRepository(Remote) { Landed = new Merge(merge, DateTimeOffset.UtcNow.AddHours(-1)) };
         if (_onLine is { } fixedThere) repo.Merged.Add(new PrRef(4, "nsail#1: the story", "story/nsail-1", DateTimeOffset.UtcNow.AddHours(-2), "acme/app", fixedThere, "release/shop/1.0"));
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "QA", "qa@example.com");
-        var walker = new Walker();
+        var walker = new Walker { Late = late };
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             walker, options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
         var job = new QaJob(new WorkItem(WorkKind.Qa, 1, null, "rest", "rest", Worker: "test"), ctx, new JobHistory(Path.Combine(_root, "history")), tenant);
@@ -195,6 +199,19 @@ public class QaLiveTests : IDisposable
         Assert.Contains("Shop test runs shop/v1.1.0: this story is in it: yes", walker.Prompt);
         Assert.Equal(Stages.Qa, board.Cards[1].Stage);
         Assert.Contains("{\"identity\":\"ana\",\"credential\":\"p\\u0022w\"}", tenant.SignIns);
+    }
+
+    [Fact]
+    public async Task AWalkItsClockEndedIsOutOfTimeAndKeepsItsStoryUntilTheNextCut()
+    {
+        var (outcome, board, _, _) = await Walk(new Tenant("1.1.0"), late: true);
+
+        Assert.Equal("NoVerdict", outcome.Event);
+        Assert.Same(JobEnding.WalkOutOfTime, JobEnding.Of(outcome, WorkKind.Qa));
+        Assert.Equal(EndingWait.Cut, JobEnding.WalkOutOfTime.Waits);
+        Assert.True(QaJob.WaitsForTheCut(outcome));
+        Assert.DoesNotContain(WorkerTypes.All["Test"].Defaults["NoVerdict"], a => a.AddLabel is not null);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
     }
 
     // A story of a release that has a ring is walked at the ring, by the job as by the pass: the walker is given

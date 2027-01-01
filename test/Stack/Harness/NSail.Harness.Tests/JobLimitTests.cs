@@ -38,6 +38,7 @@ public sealed class JobLimitTests : IDisposable
     readonly MemoryBoard _board = new();
     readonly Locks _locks = new();
     readonly JobHistory _history;
+    readonly JobStats _stats = new(null);
     readonly HarnessMetrics _metrics = new();
     readonly DevJobRunTests.Lines _logs = new();
     readonly Lifetime _lifetime = new();
@@ -53,7 +54,7 @@ public sealed class JobLimitTests : IDisposable
         var repo = new DevJobRunTests.FileRepository("unused");
         var jobs = _context = new JobContext(_board, new RepositorySet([(repo, options.Repositories[0]), (new Framework(), options.Repositories[1])]), new Dictionary<string, Workspace> { [repo.Name] = workspace }, new NoAgent(), options, [], NullLoggerFactory.Instance, new BuildLeases(1));
         _loop = new HarnessLoop(null!, _board, _locks, workspace,
-            _history, new JobStats(null), jobs, new BuildLeases(1), null!, Options.Create(options), _lifetime, _metrics,
+            _history, _stats, jobs, new BuildLeases(1), null!, Options.Create(options), _lifetime, _metrics,
             new WatchState(null), new HarnessState(Path.Combine(_root, "state")), new Logger<HarnessLoop>(_logs)) { Beat = Beat };
         _board.Add(Story, stage: Stages.InProgress, labels: [Labels.Claimed]);
     }
@@ -1300,6 +1301,94 @@ public sealed class JobLimitTests : IDisposable
         var said = Assert.Single(_logs.Written, l => l.Level == LogLevel.Warning);
         Assert.Contains("#7", said.Text);
         Assert.Contains("403 the project refuses the item", said.Text);
+    }
+
+    // Every way a job ends, one case each: what it returns or throws, its kind, and its member of the list.
+    static readonly (string Way, WorkKind Kind, object Ends, JobEnding Ending)[] Ways =
+    [
+        ("did its work", WorkKind.Dev, new JobOutcome("PR #9 opened", Event: "Opened"), JobEnding.Done),
+        ("asked for a person", WorkKind.Dev, new JobOutcome("ruling", Event: "Ruling"), JobEnding.Done),
+        ("named a wall", WorkKind.Dev, new JobOutcome("a wall", Event: "Walled"), JobEnding.Done),
+        ("held for a hand", WorkKind.Dev, new JobOutcome("asks for a hand", Event: "Held"), JobEnding.Done),
+        ("went wrong", WorkKind.Dev, new JobOutcome("dead voyage (exit 1)", Failed: true), JobEnding.Failed),
+        ("a PR's fourth red", WorkKind.Gate, new JobOutcome("red", Event: GateJob.StalledEvent, Failed: true), JobEnding.Failed),
+        ("broke", WorkKind.Dev, new InvalidOperationException("boom"), JobEnding.Broke),
+        ("an answer that is no limit", WorkKind.Dev, Status(HttpStatusCode.NotFound), JobEnding.Broke),
+        ("cancelled by nobody", WorkKind.Dev, new OperationCanceledException(), JobEnding.Broke),
+        ("no workspace", WorkKind.Dev, Fetch(), JobEnding.WorkspaceNotPrepared),
+        ("a shared step", WorkKind.Dev, Shared(() => Task.CompletedTask), JobEnding.SharedStepFailed),
+        ("a saturated gate", WorkKind.Gate, Saturated(), JobEnding.Saturated),
+        ("handed off with no build turn", WorkKind.Dev, new JobOutcome("no build turn", Event: "HandedOff", HeldUntil: DateTimeOffset.UtcNow + DevJob.TurnlessHold), JobEnding.NoBuildTurn),
+        ("cut with no build turn", WorkKind.Dev, new JobOutcome("no build turn", Event: "Unfinished", HeldUntil: DateTimeOffset.UtcNow + DevJob.TurnlessHold), JobEnding.NoBuildTurn),
+        ("a limit", WorkKind.Dev, Limited(TimeSpan.FromMinutes(3)), JobEnding.Limited),
+        ("the provider's failure", WorkKind.Dev, Status(HttpStatusCode.BadGateway), JobEnding.ProviderFailed),
+        ("a call nobody answered", WorkKind.Dev, TimedOut(), JobEnding.ProviderFailed),
+        ("the agent's API", WorkKind.Analyze, new AgentApiException(new AgentApiFailure(529), null), JobEnding.ProviderFailed),
+        ("the quota wall", WorkKind.Dev, new JobOutcome("quota", DateTimeOffset.UtcNow.AddHours(1)), JobEnding.QuotaWall),
+        ("a gate out of time", WorkKind.Gate, new JobOutcome("red", Event: GateJob.OutOfTimeEvent, Failed: true, OutOfTime: true), JobEnding.GateOutOfTime),
+        ("main's gate out of time", WorkKind.Main, new JobOutcome("main timed out", Failed: true, OutOfTime: true), JobEnding.MainOutOfTime),
+        ("a voyage out of time", WorkKind.Dev, new JobOutcome("dead voyage (timeout)", Failed: true, OutOfTime: true), JobEnding.VoyageOutOfTime),
+        ("an analysis out of time", WorkKind.Analyze, new JobOutcome("no verdict", Failed: true, OutOfTime: true), JobEnding.AnalysisOutOfTime),
+        ("a review out of time", WorkKind.Review, new JobOutcome("no verdict", Failed: true, OutOfTime: true), JobEnding.ReviewOutOfTime),
+        ("a walk out of time", WorkKind.Qa, new JobOutcome("walked: NoVerdict", Event: "NoVerdict", Failed: true, Report: "", OutOfTime: true), JobEnding.WalkOutOfTime),
+        ("a suite out of time", WorkKind.Release, new JobOutcome("suite passed", Failed: true, OutOfTime: true), JobEnding.ReleaseOutOfTime),
+        ("nothing to do", WorkKind.Dev, new JobOutcome("closed", Idle: true), JobEnding.NothingToDo),
+        ("nothing to do at the wall", WorkKind.Dev, new JobOutcome("closed", DateTimeOffset.UtcNow.AddHours(1), Idle: true), JobEnding.NothingToDo),
+    ];
+
+    public static TheoryData<string> EveryWay => [.. Ways.Select(w => w.Way)];
+
+    // The member of each, and that the loop does of it what the list says: the word, the count, the wait and the hold.
+    [Theory]
+    [MemberData(nameof(EveryWay))]
+    public async Task EveryWayAJobEndsIsOneOfTheListAndTheLoopDoesWhatTheListSaysOfIt(string way)
+    {
+        using var metric = new Jobs();
+        var (_, kind, ends, ending) = Ways.Single(w => w.Way == way);
+        var item = new WorkItem(kind, Story, kind is WorkKind.Gate or WorkKind.Review ? 9 : null, "rest", "rest", Worker: "w");
+        IJob job = ends is Exception e ? new Throws(item, e) : new Answers(item, (JobOutcome)ends);
+
+        Assert.Same(ending, ends is Exception thrown ? JobEnding.Of(thrown, stopping: false, lost: false, byHand: false) : JobEnding.Of((JobOutcome)ends, kind));
+        var record = await Sail(job);
+
+        Assert.Equal(ending.ResultOf(ends as JobOutcome), record.Result);
+        Assert.Equal(ending.Metric, Assert.Single(metric.Outcomes));
+        Assert.Equal(ending.Counted ? 1 : 0, CountedBy(record, item));
+        Assert.Equal(ending.Waits is EndingWait.Worker, _loop.BackedOff(item with { Story = 8, Pr = null }));
+        Assert.Equal(ending.Waits is EndingWait.Item or EndingWait.Limit or EndingWait.Turnless, _loop.BackedOff(item with { Worker = "another" }));
+        Assert.Equal(ending.Waits is EndingWait.Limit, _loop.LimitedUntil is not null);
+        Assert.Equal(ending.Waits is EndingWait.Pause, _loop.Paused is not null);
+        Assert.Equal(ends is JobOutcome { QuotaUntil: not null }, _loop.AgentsOffUntil is not null);
+        if (ending.By is EndedBy.Story && ending != JobEnding.Broke) return;
+
+        Assert.Equal(ending == JobEnding.GateOutOfTime, _board.Cards[Story].Labels.Contains(Labels.Stalled));
+        Assert.Equal(ending.Counts is EndingCount.Break ? 1 : 0, Broke());
+        await Sail(job);
+        Assert.Equal(ending == JobEnding.GateOutOfTime || ending == JobEnding.Broke, _board.Cards[Story].Labels.Contains(Labels.Stalled));
+        Assert.DoesNotContain(Labels.Hand, _board.Cards[Story].Labels);
+    }
+
+    // The day's tries and the crew's jobs agree on it.
+    int CountedBy(JobRecord record, WorkItem item)
+    {
+        var holder = JobContext.HolderOf(item);
+        _history.Record(record with { Id = $"seated-{holder}", Seated = true });
+        var tries = _history.Seated(holder, DateTimeOffset.UtcNow.AddDays(-1));
+        Assert.Equal(tries, _stats.View("24h", DateTimeOffset.UtcNow).Roles.Sum(r => r.Jobs));
+        return tries;
+    }
+
+    // What ends a job that is being stopped: its lock's loss before a person's word, and that before the host's.
+    [Fact]
+    public void AStoppedJobsEndingIsWhoStoppedIt()
+    {
+        foreach (var e in new Exception[] { new OperationCanceledException(), Shared(() => Task.CompletedTask) })
+        {
+            Assert.Same(JobEnding.StoppedWithHost, JobEnding.Of(e, stopping: true, lost: false, byHand: false));
+            Assert.Same(JobEnding.StoppedByPerson, JobEnding.Of(e, stopping: true, lost: false, byHand: true));
+            Assert.Same(JobEnding.LockLost, JobEnding.Of(e, stopping: true, lost: true, byHand: true));
+        }
+        Assert.Same(JobEnding.Broke, JobEnding.Of(new InvalidOperationException(), stopping: true, lost: false, byHand: true));
     }
 
     sealed class Answers(WorkItem item, JobOutcome outcome) : IJob

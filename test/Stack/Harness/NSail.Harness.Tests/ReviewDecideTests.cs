@@ -194,6 +194,18 @@ public class ReviewDecideTests : IDisposable
     }
 
     [Fact]
+    public async Task AReadItsClockEndedIsOutOfTimeAndStallsTheStory()
+    {
+        var (job, _, board) = Arrange();
+
+        var ending = await Decide(job, null, new AgentResult(-1, true, null, false, null));
+
+        Assert.Same(JobEnding.ReviewOutOfTime, JobEnding.Of(ending.Outcome(null), WorkKind.Review));
+        Assert.Equal(EndingHold.Stalled, JobEnding.ReviewOutOfTime.Holds);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
     public async Task CleanMergesTheReadHeadAndEndsClean()
     {
         var (job, repo, board) = Arrange();

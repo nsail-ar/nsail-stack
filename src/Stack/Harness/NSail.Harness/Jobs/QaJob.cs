@@ -171,7 +171,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
             if (evt is "Bug" && await Before(n, WorkerTypes.QaBugMarker, ct)) evt = "BugAgain";
             DateTimeOffset? hold = null;
             if (evt is "Doubt") (evt, report, hold) = await Doubted(n, text, report, ct);
-            return new JobOutcome(evt == "NotLive" ? $"{Walked}NotLive{At}{builds}" : $"{Walked}{evt}{UntilOf(hold)}", quota, Event: evt, Failed: evt == "NoVerdict", Report: report, HeldUntil: hold);
+            return new JobOutcome(evt == "NotLive" ? $"{Walked}NotLive{At}{builds}" : $"{Walked}{evt}{UntilOf(hold)}", quota, Event: evt, Failed: evt == "NoVerdict", Report: report, HeldUntil: hold, OutOfTime: text.Length == 0 && result.TimedOut);
         }
     }
 
@@ -530,7 +530,7 @@ public sealed class QaJob(WorkItem item, JobContext ctx, JobHistory history, Htt
         var quota = refused ? until ?? DateTimeOffset.UtcNow.AddHours(1) : (DateTimeOffset?)null;
         var ended = result.ExitCode == 0 ? "walked" : $"walk ended {(result.TimedOut ? "by timeout" : $"with exit {result.ExitCode}")}";
         var file = Item.Story is { } s ? Path.Combine(temp, "qa", "verdicts", $"{s}.md") : null;
-        if (file is null || !File.Exists(file)) return new JobOutcome(ended, quota, Failed: result.ExitCode != 0);
+        if (file is null || !File.Exists(file)) return new JobOutcome(ended, quota, Failed: result.ExitCode != 0, OutOfTime: result.TimedOut);
 
         var text = await File.ReadAllTextAsync(file, ct);
         var (evt, report) = Verdict(text);
