@@ -19,7 +19,7 @@
             <NsTd For="() => row.Name">
                 @if (Kind == "lookup")
                 {
-                    <NsAutocomplete TItem="string" TValue="string" Label="" Lazy="true" OnSearch="Search" @bind-Value="row.Name" />
+                    <NsAutocomplete TItem="string" TValue="string" Label="" Lazy="true" OnLoad="Load" OnSearch="Search" @bind-Value="row.Name" />
                 }
                 else
                 {
@@ -127,6 +127,11 @@
         {
             args.Problem = BusinessProblem.RuleViolation("NoStock", "No stock left.");
         }
+    }
+
+    static void Load(LoadEventArgs<string, string> args)
+    {
+        args.Item = args.Value;
     }
 
     // Slower than a reader, whose Enter lands before the answer: one pressed on a list already

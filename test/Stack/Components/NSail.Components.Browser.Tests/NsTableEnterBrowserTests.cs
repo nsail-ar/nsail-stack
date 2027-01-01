@@ -100,13 +100,15 @@ public sealed class NsTableEnterBrowserTests(BrowserHost host) : IClassFixture<B
         await Open($"/?enter=lookup&ends={ends}&places=true");
 
         await Edit(0);
+        await Assertions.Expect(Box(0, 0)).ToHaveValueAsync("A");
         await Box(0, 0).FocusAsync();
-        await Retype("App");
+        await Selected();
+        await Type("Ban");
         await Press("Enter");
 
         if (ends)
         {
-            await Told("Apple");
+            await Told("Banana");
             await Settled();
             await Assertions.Expect(Scan).ToBeFocusedAsync();
             await Open(0);
@@ -117,7 +119,7 @@ public sealed class NsTableEnterBrowserTests(BrowserHost host) : IClassFixture<B
             await Open(1);
         }
 
-        await Values("Apple1,B1");
+        await Values("Banana1,B1");
         await Assertions.Expect(Rows).ToHaveCountAsync(2);
     }
 
@@ -273,6 +275,18 @@ public sealed class NsTableEnterBrowserTests(BrowserHost host) : IClassFixture<B
     {
         return _page.EvaluateAsync("""
             async () => { for (let left = 40; left > 0; left--) await new Promise(requestAnimationFrame); }
+            """);
+    }
+
+    // A focused lookup selects its text over the circuit: landing in the middle of a word, the next
+    // letter would replace the ones before it.
+    Task Selected()
+    {
+        return _page.WaitForFunctionAsync("""
+            () => {
+                const box = document.activeElement;
+                return box.value.length > 0 && box.selectionStart === 0 && box.selectionEnd === box.value.length;
+            }
             """);
     }
 
