@@ -59,6 +59,10 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
 
     public ReleaseRun Run => Runs.GetValueOrDefault(Issue.Number, ReleaseRun.None);
 
+    // The stories of a fix's scope whose work is whole on its line's branch, with only their carry owed
+    // (Carries.Whole), each with that branch, asked of the code host at this read.
+    public IReadOnlyDictionary<int, string> WholeOnLine { get; init; } = new Dictionary<int, string>();
+
     public ReleaseIssues Tree => new(Stories, Label, ReleaseIssues.Products(Options), new HashSet<int>(), i => IsRed(i.Title))
     {
         Above = Below.Where(b => b.Parent != Issue.Number && Stories.All(s => s.Number != b.Story.Number)).DistinctBy(b => b.Story.Number).ToDictionary(b => b.Story.Number, b => b.Parent),
@@ -66,6 +70,7 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         Published = Published,
         Rings = ReleaseIssues.RingsOf(Options),
         Runs = Runs,
+        WholeOnLine = WholeOnLine,
         Prefixes = ReleaseIssues.PrefixesOf(Options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase))),
     };
 
@@ -92,15 +97,31 @@ internal sealed record ReleaseBrief(Issue Issue, string Product, WorkerOptions W
         IReadOnlyList<FamilyStory> members = [.. wearers.Where(m => m.Number != n && !ReleaseJob.IsSuiteRed(ctx.Options, m.Title) && !asking.Contains(m.Number))];
         IReadOnlyList<FamilyStory> left = [.. wearers.Where(m => m.Number != n && !m.Open && (ReleaseJob.IsSuiteRed(ctx.Options, m.Title) || asking.Contains(m.Number)))];
         var under = left.Count == 0 ? [] : await Descend(ctx.Board, n, left, stories, ct);
-        return new ReleaseBrief(issue, product, worker, stories, children, await ctx.Board.BlockedBy(n, ct), label, ctx.Options)
+        var blockers = await ctx.Board.BlockedBy(n, ct);
+        IReadOnlyList<(FamilyStory Story, int Parent)> below = [.. await Descend(ctx.Board, n, members, stories, ct), .. under.Where(b => b.Parent != n)];
+        return new ReleaseBrief(issue, product, worker, stories, children, blockers, label, ctx.Options)
         {
+            WholeOnLine = await Whole(ctx, product, worker, issue, [.. below.Select(b => b.Story.Number), .. issue.OpenBlockers], stories, ct),
             Worn = worn,
             Members = members,
-            Below = [.. await Descend(ctx.Board, n, members, stories, ct), .. under.Where(b => b.Parent != n)],
+            Below = below,
             Left = left,
             Published = await PublishedOf(ctx, stories.Where(i => i.Number != n && i.Has(label)), ct),
             Runs = await ReleaseRun.All(ctx.Board, ctx.Options, ctx.Markers, ctx.Repo.Login, stories, ct),
         };
+    }
+
+    static async Task<IReadOnlyDictionary<int, string>> Whole(JobContext ctx, string product, WorkerOptions worker, Issue release, IReadOnlyCollection<int> scope, IReadOnlyList<Issue> stories, CancellationToken ct)
+    {
+        var whole = new Dictionary<int, string>();
+        if (ReleaseVersion.Titled(worker.TagPrefixOf(product.ToLowerInvariant()), release.Milestone?.Title) is not { } version || ReleaseVersion.OpensLine(version)) return whole;
+        var line = ReleaseJob.LineBranch(product.ToLowerInvariant(), version);
+        foreach (var story in stories.Where(s => scope.Contains(s.Number) && !s.Has(Labels.NoCarry) && !Stages.Landed.Contains(s.Stage)))
+        {
+            if (!await Carries.Whole(ctx.Repos, ctx.Names, story, ct)) continue;
+            if ((await Carries.Owed(ctx.Repos, ctx.Board, ctx.Markers, ctx.Names, story.Number, ct)).Any(pr => pr.Base == line)) whole[story.Number] = line;
+        }
+        return whole;
     }
 
     // Those of these release issues that stand where stories are walked and say they published.

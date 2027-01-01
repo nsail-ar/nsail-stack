@@ -449,7 +449,7 @@ the files it leaves.
     whose PRs the tag holds (or, with no PR of its own, the commits its analysis named) moves to Released — a story fixed on a
     line's branch is two PRs, the one into the line and its carry to main (`{prefix}/{key}-{n}-carry`), and a tag that holds
     either holds it: the line's fix holds the first, a later version the carry, and the story keeps its fix's milestone
-    whichever is walked first (*The stamp*, below) — but for another
+    whichever is walked first (*The stamp*, below); one still owing its carry when its fix is walked stays where it is, and moves once the carry lands (*A fix's stories*) — but for another
     product's red-suite story, which ships with its own product's cut, and for this product's, which moves when the tag holds
     its newest fix (`StoryLanding`): the one story carries every red of its product while open — and
     the closed version says it was walked (for a release issue's cut, the walk's word on the issue). A Merged story it would take with no merged PR it can link (no `{key}#N:`
@@ -1233,7 +1233,7 @@ the files it leaves.
     without, and what hangs from a fix's release issue is the fix's only by the milestone it wears. Only
     an open milestone whose version is still to be published is a fix to build: a closed one, or an open one
     whose version is out, is the stamp of a cut made — an automatic cut's number is a patch too — and a story
-    that wears it is built on the default branch. A story worked again (Analyze to Review) while it wears the
+    that wears it is built on the default branch. A story worked again (Analyze to Review, its carry not merely owed) while it wears the
     milestone of a release that published is said once on that release's issue (`ReleaseReturned`,
     `harness:release-returned:<n>`): a person puts it in a new patch's milestone, where it is built on that
     line, or in the next version's.
@@ -1376,7 +1376,13 @@ the files it leaves.
     earlier voyage left on the carry's branch — and its PR is read as any other (`HarnessTexts.CarryRead`,
     `harness:carry-read:<sha>`). Seated for either reason, the builder is told the listed files of the fix and
     that they are carried under the same names as on the line's branch, never re-created (`CarryListed`), with
-    what the deployment adds about them (`CarryListedNote`). The story is Merged when the carry is: until then its merge into
+    what the deployment adds about them (`CarryListedNote`). The story is Merged when the carry is, and its fix waits for none of it: a story
+    whose work is whole on the line's branch — back in Ready or beyond, with no PR of it open but the carry, no
+    sub-issue and no pinned repository's label — is resolved for the cut of that line's fix (`Carries.Whole`), which the job asks the
+    code host again under its lock. So a fix is published and walked with the carry on its way: the story keeps the
+    fix's milestone, which keeps the release open, and once the carry lands the pass puts it in Released, where that
+    version's tag holds its merge (`ReleasePairs.Release`) — what walks stories walks it then. Where the product's
+    releases are walked build by build (`Ring`) its fixes wait for the carry. Until it lands the merge into
     the line is no landing, whatever a seat says: a builder's "nothing to build" does not land it, and an analysis
     that ends `done`, `closed` or `split` is refused (`DoneOwesMain`). The debt is the merge's, whatever becomes
     of its story: a pass reads every merge into a line's branch that nothing settled (`IRepository.MergedInto`),
@@ -1514,7 +1520,7 @@ the files it leaves.
     files a `bug` story for it (`LineRedTitle`, one per commit the suite went red at), born wearing the fix's
     milestone — which is what makes it the fix's: in its scope, built on the line's branch and carried to main
     —, in Analyze, hung from the issue where the board takes the link and named on it (`LineRed`); the release
-    — In-Progress, with no hold — is cut again once that story is Merged. A cut that comes back red to a commit
+    — In-Progress, with no hold — is cut again once that story's PR into the line is merged (*A fix's stories*). A cut that comes back red to a commit
     whose red already wears the milestone — the story resolved or closed by a hand, the branch where it was —
     files no second story: said once, `hand`. What QA finds in a fix goes by the same rule: a story hung from
     the fix's release issue is the fix's — built on its line, carried, waited for by its cut — when it wears

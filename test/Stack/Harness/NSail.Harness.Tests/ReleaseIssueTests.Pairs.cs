@@ -663,6 +663,67 @@ public partial class ReleaseIssueTests
         Assert.Contains(Markers.ReleaseReturned(3), said.Body);
     }
 
+    // The work of a story whose carry is owed, or whose carry a job is landing, is in the version that published: nobody
+    // is told to move it to a new patch.
+    [Theory]
+    [InlineData("owes", false)]
+    [InlineData("landing", false)]
+    [InlineData("again", true)]
+    public void AStoryWhoseCarryIsStillOwedIsNotSaidAsWorkedAgain(string state, bool said)
+    {
+        var fixture = new Fixture().Story(7, Stages.Qa, Release).Wears(7, "shop/v1.3.1").Story(3, Stages.Review, "area:shop").Wears(3, "shop/v1.3.1").ReleasePublished(7).Tagged("shop/v1.3.1");
+        if (state == "owes") fixture.WholeOnLine(3, "release/shop/1.3");
+        if (state == "landing") fixture.HeldBy(3, "box2", at: DateTimeOffset.UtcNow.AddMinutes(-5));
+        var snapshot = fixture.Build();
+
+        var words = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Words(new HarnessTexts());
+
+        Assert.Equal(said, words.Any(w => w.Marker == Markers.ReleaseReturned(3)));
+    }
+
+    // A fix was walked while its story still owed main the carry; the carry landed since. The pass puts the story in
+    // Released where the fix's tag holds its merge, once, and leaves every other where it is.
+    [Theory]
+    [InlineData("landed", Stages.Released)]
+    [InlineData("unstamped", Stages.Merged)]
+    [InlineData("opens", Stages.Merged)]
+    [InlineData("again", Stages.Merged)]
+    [InlineData("moved", Stages.Ready)]
+    public async Task AStoryWhoseCarryLandsAfterItsFixWasWalkedIsReleased(string state, string stage)
+    {
+        var version = state == "opens" ? "shop/v1.3.0" : "shop/v1.3.1";
+        var board = new MemoryBoard();
+        var worn = board.Plan(version).Number;
+        board.Add(7, "the fix", stage: Stages.Qa, labels: ["release", "area:shop"]).Milestone = worn;
+        board.Add(3, "a story", stage: Stages.Merged, labels: ["area:shop"]).Milestone = worn;
+        var fixture = new Fixture().Story(7, Stages.Qa, Release).Wears(7, version).Story(3, Stages.Merged, "area:shop").Wears(3, version).ReleasePublished(7).Tagged(version);
+        if (state != "unstamped") fixture.Stamped(7, version);
+        var snapshot = fixture.Build();
+        if (state == "moved") board.Cards[3].Stage = Stages.Ready;
+        var asks = 0;
+        var at = DateTimeOffset.UtcNow.AddHours(-2);
+        var repo = Stub<IRepository>.Make(new Dictionary<string, Func<object?[], object?>>
+        {
+            ["get_DefaultBranch"] = _ => "main",
+            ["PrsOf"] = _ => Task.FromResult<IReadOnlyList<PrRef>>([new PrRef(14, "t", "story/app-3", at, "acme/app", "online", "release/shop/1.3"), new PrRef(15, "t", "story/app-3-carry", at.AddHours(1), "acme/app", "carry", "main")]),
+            ["Holds"] = a => { asks++; return Task.FromResult(state != "again" && (string)a[0]! == version && (string)a[1]! == "online"); },
+        });
+        var repos = new RepositorySet([(repo, new RepositoryOptions { Name = "acme/app" })]);
+        repos.Lines();
+        var carried = WorkerPlanner.Released(snapshot, snapshot.Issues, SampleWorkers.Workers, Asking).Carried();
+        var asked = new HashSet<string>();
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await ReleasePairs.Release(board, repos, new StoryNames("app", ["story"]), carried, snapshot.Issues, asked, NullLogger.Instance, CancellationToken.None);
+        }
+
+        Assert.Equal(state is "landed" or "again" or "moved", carried.Count == 1);
+        Assert.Equal(stage, board.Cards[3].Stage);
+        Assert.Equal(worn, board.Cards[3].Milestone);
+        if (state == "again") Assert.Equal(1, asks);
+    }
+
     // Two releases wait for the same story's carry: each is told, by the same word.
     [Fact]
     public async Task AWordOwedToTwoReleasesForTheSameStoryIsSaidOnEach()

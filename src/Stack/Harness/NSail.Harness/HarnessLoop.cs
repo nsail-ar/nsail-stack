@@ -1452,6 +1452,9 @@ public sealed class HarnessLoop(
     // What this harness already asked of the pinned repositories for their pins' PRs (PinOffers.Keep).
     readonly HashSet<string> _pinsAsked = [];
 
+    // The stories whose merge into a line no walked fix's tag holds, as last asked (ReleasePairs.Release).
+    readonly HashSet<string> _uncarried = [];
+
     // The words a pass owed a release issue and found said (ReleasePairs.Tell).
     readonly HashSet<string> _told = [];
 
@@ -1805,6 +1808,7 @@ public sealed class HarnessLoop(
                     await ReleasePairs.Tell(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Words(o.Texts), o.Texts, _told, log, stop);
                     await ReleasePairs.Return(board, locks, new LockHolder(o.Machine, "releases", "Releases", DateTimeOffset.UtcNow, _instance), jobs.Markers, jobs.Repo.Login, pairs.Regrown(), o.Texts, _joined, DateTimeOffset.UtcNow, log, stop);
                     await ReleasePairs.Start(board, pairs.Unstarted(), log, stop);
+                    await ReleasePairs.Release(board, jobs.Repos, jobs.Names, pairs.Carried(), snapshot.Issues, _uncarried, log, stop);
                     await ReleasePairs.Keep(board, locks, new LockHolder(o.Machine, "milestones", "Milestones", DateTimeOffset.UtcNow, _instance), pairs.Unfiled(),
                         pairs.MilestonesOf(plan.Chores.Where(c => c.Kind == ChoreKind.Close).Select(c => c.Story)), releases, _stamps, log, stop,
                         columnless: pairs.Columnless(), unlabelled: pairs.Unlabelled(), published: async (release, ct) => await ReleaseIssues.SaysPublished(board, release, jobs.Markers, await jobs.Repo.Login(ct), ct));

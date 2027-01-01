@@ -59,6 +59,15 @@ internal static class Carries
         return [.. onLines.Where(pr => !repos.Settled.ContainsKey(pr.Number))];
     }
 
+    // Whether the work of a story that owes the default branch a fix is whole on the line it merged into: it is being
+    // carried or waits to be, and no PR of it is open but that carry. One routed to a pinned repository has a half
+    // that no line holds, and one sent back to an earlier column has more to do.
+    public static async Task<bool> Whole(RepositorySet repos, StoryNames names, Issue story, CancellationToken ct)
+    {
+        if (story.SubIssues > 0 || story.Stage is not (Stages.Ready or Stages.InProgress or Stages.Review) || repos.IsPinned(story.Labels)) return false;
+        return (await repos.PrsOf(story.Number, "open", ct)).All(pr => repos.IsDefault(pr.Repo) && names.IsCarry(pr.Head) && pr.OntoDefault(repos.Default.DefaultBranch));
+    }
+
     // What a story that wears `no-carry` still had owed, settled in the harness's words for its thread; null with
     // nothing owed. The label is honoured whenever it is put on, not only at the merge into the line.
     public static async Task<string?> Waived(JobContext ctx, int story, CancellationToken ct)
