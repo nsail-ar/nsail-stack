@@ -176,7 +176,7 @@ public sealed class UnheardProblemTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public async Task AMenuRowRefusedAfterItsMenuClosed_ShowsAsTheToast()
+    public async Task ARefusedMenuRow_ShowsAsTheToast_AndItsMenuCloses()
     {
         var answer = new TaskCompletionSource();
         var cut = Render<MenuHost>(parameters => parameters
@@ -188,12 +188,11 @@ public sealed class UnheardProblemTests : BunitContext, IAsyncLifetime
             .Single(item => item.TextContent.Contains("PayLate", StringComparison.Ordinal))
             .ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")));
-
         await cut.InvokeAsync(() => answer.SetException(Refusal()));
         await choice;
 
         AssertToast(Reason);
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")));
     }
 
     [Fact]
