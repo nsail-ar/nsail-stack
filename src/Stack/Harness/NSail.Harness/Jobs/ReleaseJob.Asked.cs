@@ -943,7 +943,7 @@ public sealed partial class ReleaseJob
                 // This release's own red, resolved by a hand, names nothing: the suite, run again at the tip, judges it (LineRed).
                 if (named is null && await SaidOnIssue(release.Issue.Number, Markers.ReleaseRed(story), ct)) continue;
                 var there = named is not null;
-                foreach (var sha in named?.Shas ?? []) there &= await Holds(dir, tip, sha);
+                foreach (var sha in named?.Shas ?? []) there &= await BuildCarries.HoldsNamed(dir, tip, sha, ct);
                 if (!there) astray.Add($"#{story} ({(named is null ? "no PR of it merged, and its analysis named no commit" : "no PR of it merged, and the branch lacks the commit its analysis named")})");
                 continue;
             }

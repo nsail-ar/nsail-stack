@@ -605,13 +605,20 @@ public partial class ReleaseIssueTests
     [InlineData("left", "#41 (no PR of it merged, and its analysis named no commit)")]
     [InlineData("main", "#41 (no PR of it merged, and the branch lacks the commit its analysis named)")]
     [InlineData("line", null)]
+    // Main's commit, which the line holds as another: the same change brought there by another story's PR.
+    [InlineData("same", null)]
     public async Task AStoryOfAFixThatEndedWithNoPrIsHeldByTheLineOrTheFixIsNotCut(string named, string? astray)
     {
         using var rig = await Rig();
         await OnALine(rig);
         var tip = await FixedOnTheLine(rig, 42);
         var done = rig.Board.Add(41, "done with no PR", stage: Stages.Closed, labels: ["area:shop"], closedAt: DateTimeOffset.UtcNow);
-        if (named is "main" or "line") done.Comments.Add(new(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([named == "line" ? tip : (await rig.Head("main"))!])}", rig.Board.Actor));
+        if (named == "same")
+        {
+            await rig.Write("shop/fix-42.txt", "fixed\n");
+            await rig.Commit("app#44: fix(shop): the price, on main (#95)");
+        }
+        if (named is "main" or "line" or "same") done.Comments.Add(new(DateTimeOffset.UtcNow, $"Done.\n{Markers.Fix([named == "line" ? tip : (await rig.Head("main"))!])}", rig.Board.Actor));
         var issue = Issue(rig, "shop/v1.0.1", scope: named == "left" ? [42] : [41, 42]);
         if (named == "left")
         {

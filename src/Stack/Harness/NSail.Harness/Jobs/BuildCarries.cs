@@ -266,7 +266,7 @@ internal static class BuildCarries
         var parts = new List<(bool? Held, string? Why)>();
         foreach (var pr in prs.Where(pr => !Paired(ctx, pr))) parts.Add(await Holds(ctx, pr, at, log, dir, ct));
         parts.Add(await HoldsEitherHalf(ctx, prs.Where(pr => Paired(ctx, pr)).ToList(), at, log, dir, ct));
-        foreach (var sha in fixes) parts.Add(await Reads(sha, at, log, dir));
+        foreach (var sha in fixes) parts.Add(await HoldsNamed(dir, at, sha, ct) ? (true, null) : await Reads(sha, at, log, dir));
         return All(parts);
     }
 
@@ -327,7 +327,17 @@ internal static class BuildCarries
         return (await Reads(sha, tag, log, dir)).Held == true;
     }
 
-    // The same, null where git does not answer: it exits 1 for a commit that is not in the history, and with anything else for one it could not look for.
+    // A commit an analysis named: in the history, or the same change there under another sha — the fix of the
+    // default branch brought to a line by another story's PR, whose squash says nothing of where it came from.
+    public static async Task<bool> HoldsNamed(string dir, string at, string sha, CancellationToken ct = default)
+    {
+        if ((await Shell.Run("git", ["merge-base", "--is-ancestor", sha, at], dir, ct: ct)).ExitCode == 0) return true;
+        // `-` before a commit whose patch `at` has and this commit's history has not.
+        var same = await Shell.Run("git", ["cherry", at, sha, $"{sha}^"], dir, stdoutOnly: true, ct: ct);
+        return same.ExitCode == 0 && same.Output.StartsWith("- ", StringComparison.Ordinal);
+    }
+
+    // The same as Holds, null where git does not answer: it exits 1 for a commit that is not in the history, and with anything else for one it could not look for.
     static async Task<(bool? Held, string? Why)> Reads(string sha, string tag, string log, string dir)
     {
         var ancestor = await Shell.Run("git", ["merge-base", "--is-ancestor", sha, tag], dir);

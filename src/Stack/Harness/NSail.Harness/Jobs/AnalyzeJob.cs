@@ -520,7 +520,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         var lacks = new List<string>();
         foreach (var sha in fix)
         {
-            if (line is null || (await Shell.Run("git", ["merge-base", "--is-ancestor", sha, line.Value.Sha], mirror, ct: ct)).ExitCode != 0) lacks.Add($"`{sha[..Math.Min(8, sha.Length)]}`");
+            if (line is null || !await BuildCarries.HoldsNamed(mirror, line.Value.Sha, sha, ct)) lacks.Add($"`{sha[..Math.Min(8, sha.Length)]}`");
         }
         if (fix.Count == 0 && (await ctx.Repos.Default.PrsOf(n, "merged", ct)).Any(pr => pr.MergeSha is not null && pr.Base == patch.Branch)) return null;
         if (fix.Count > 0 && lacks.Count == 0) return null;
