@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using Microsoft.Extensions.Logging.Abstractions;
+using NSail.Harness.Builds;
+using NSail.Harness.GitHub;
+using NSail.Harness.Jobs;
 using NSail.Harness.Lanes;
 using NSail.Harness.Planning;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Tests;
 
@@ -117,6 +122,49 @@ public sealed class PressureTests : IDisposable
     public void TheBuildTurnsAreWhatTheMemoryHolds(double totalMb, int nodes, int turns)
     {
         Assert.Equal(turns, new PressureOptions().Turns(3, nodes, 0, new PressureReading(0, 0, totalMb, totalMb)));
+    }
+
+    // The width gives way only where not even one build at BuildNodes fits, and never under one node.
+    [Theory]
+    [InlineData(2048.0, 4, 1)]
+    [InlineData(7944.0, 4, 1)]
+    [InlineData(10240.0, 4, 2)]
+    [InlineData(16383.0, 4, 3)]
+    [InlineData(16384.0, 4, 4)]
+    [InlineData(49152.0, 4, 4)]
+    [InlineData(10240.0, 1, 1)]
+    [InlineData(null, 4, 4)]
+    public void ABuildIsNoWiderThanTheMemoryHolds(double? totalMb, int nodes, int width)
+    {
+        Assert.Equal(width, new PressureOptions().Width(nodes, totalMb is { } total ? new PressureReading(0, 0, total, total) : null));
+        Assert.Equal(nodes, new PressureOptions().Width(nodes, new PressureReading(0, 0)));
+    }
+
+    // The builds the harness runs itself, the default repository's and another's, take that width.
+    [Theory]
+    [InlineData(7944, "-maxcpucount:1")]
+    [InlineData(16384, "-maxcpucount:4")]
+    public void TheHarnessOwnBuildsRunAtTheWidthTheMemoryHolds(double totalMb, string width)
+    {
+        var o = new HarnessOptions
+        {
+            Repositories =
+            [
+                new RepositoryOptions { Name = "acme/app", Build = new BuildOptions { Solution = "S.sln" } },
+                new RepositoryOptions { Name = "acme/lib", Label = "area:lib", Build = new BuildOptions { Solution = "L.sln" } },
+            ],
+        };
+        var repos = o.Repositories.Select(r => (Repo: (IRepository)new GitHubRepository(null!, r, o.Names(), "t"), Options: r)).ToList();
+        var ctx = new JobContext(new MemoryBoard(), new RepositorySet([.. repos]), new Dictionary<string, Workspace>(), new NoAgent(), o, [], NullLoggerFactory.Instance, new BuildLeases(1))
+        {
+            Pressure = new FixedPressure(new PressureReading(0, 0, totalMb, totalMb)),
+        };
+
+        foreach (var (repo, _) in repos)
+        {
+            var builder = Assert.IsType<DotNetBuilder>(ctx.BuilderOf(repo));
+            Assert.Equal(width, builder.PublishArgs("src/App/App.csproj", "1.4.0", "/work/publish/app")[^1]);
+        }
     }
 
     // Under the floor no turn is granted beyond those held, and one always is, so a lane is never stuck.

@@ -1744,6 +1744,7 @@ public sealed class HarnessLoop(
             if (down.Count > 0) log.LogWarning("{Down} not answering: the workers that need it wait", string.Join(", ", down));
             var (plan, saturated) = Saturated(WorkerPlanner.Make(snapshot, workers, PlannerOptionsOf(o), (w, item) => May(w, item, o, down)), reading, o.Pressure);
             if (limits.Builds < o.Builds) plan = plan with { Notes = [.. plan.Notes, $"memory holds {limits.Builds} of {o.Builds} build turns here"] };
+            if (o.Pressure.Width(o.BuildNodes, reading) is var width && width < o.BuildNodes) plan = plan with { Notes = [.. plan.Notes, $"memory holds {width} of {o.BuildNodes} build nodes here"] };
             plan = await Live(plan, snapshot, stop);
             _stalled = snapshot.Issues.Count(i => i.Has(Labels.Stalled));
             Unsettle(snapshot.Issues);

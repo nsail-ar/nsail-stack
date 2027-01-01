@@ -148,6 +148,23 @@ public sealed partial class PassBudgetTests
         Assert.Equal(asked, stack.Asked);
     }
 
+    // What the memory narrows is said in the pass's notes with both numbers: the turns, then the width.
+    // A machine that holds a build at BuildNodes, or reports no memory, says nothing of the width.
+    [Theory]
+    [InlineData(7944.0, "memory holds 1 of 3 build turns here", "memory holds 1 of 4 build nodes here")]
+    [InlineData(16384.0, "memory holds 1 of 3 build turns here")]
+    [InlineData(null)]
+    public async Task APassSaysWhatTheMemoryNarrows(double? totalMb, params string[] said)
+    {
+        var reading = totalMb is { } total ? new PressureReading(0, 0, total, total) : null;
+        using var harness = new FakeGitHub.Harness(new FakeGitHub(), pressure: new FixedPressure(reading));
+
+        var pass = await harness.Start();
+
+        Assert.Null(pass.Error);
+        Assert.Equal(said, pass.Plan!.Notes.Where(n => n.StartsWith("memory holds", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task APassBillsOnlyTheReadWhoseAnswerMoved()
     {

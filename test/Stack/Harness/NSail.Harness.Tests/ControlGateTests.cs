@@ -176,6 +176,16 @@ public class ControlGateTests
     }
 
     [Fact]
+    public void ABuildOfAKindNoBuilderHasFailsTheStart()
+    {
+        var o = new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "harness-settings.json")).Build()
+            .GetSection(HarnessOptions.Section).Get<HarnessOptions>()!;
+        o.DefaultRepository.Build = new BuildOptions { Kind = "Make" };
+
+        Assert.Contains("no builder of Kind Make", Assert.Throws<InvalidOperationException>(o.Validate).Message);
+    }
+
+    [Fact]
     public async Task ALaneHoldsTheLeaseTokenAndNeverTheControlToken()
     {
         var o = Options();
@@ -190,6 +200,28 @@ public class ControlGateTests
             Assert.Equal("lease-secret", env["HARNESS_LEASE_TOKEN"]);
             Assert.DoesNotContain("control-secret", env.Values);
         }
+    }
+
+    // A lane's own dotnet and its test hosts take their width from its environment (shims/dotnet).
+    [Theory]
+    [InlineData(7944, "1")]
+    [InlineData(10240, "2")]
+    [InlineData(16384, "4")]
+    public async Task ALaneBuildsAtTheWidthTheMemoryHolds(double totalMb, string nodes)
+    {
+        var o = Options();
+        o.Repositories = [new RepositoryOptions { Name = "acme/app" }];
+        var repo = new NSail.Harness.GitHub.GitHubRepository(null!, o.Repositories[0], o.Names(), "t");
+        var ctx = new NSail.Harness.Jobs.JobContext(new MemoryBoard(), new RepositorySet([(repo, o.Repositories[0])]), new Dictionary<string, NSail.Harness.Lanes.Workspace>(), new NoAgent(), o, [],
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, new NSail.Harness.Planning.BuildLeases(1))
+        {
+            Pressure = new FixedPressure(new NSail.Harness.Lanes.PressureReading(0, 0, totalMb, totalMb)),
+        };
+
+        var lane = await ctx.LaneEnv(DateTimeOffset.UtcNow, new NSail.Harness.Planning.WorkItem(NSail.Harness.Planning.WorkKind.Dev, 1, null, "t", "r"));
+
+        Assert.Equal(nodes, lane["HARNESS_BUILD_NODES"]);
+        Assert.Equal(nodes, ctx.SeatEnv(lane)["HARNESS_BUILD_NODES"]);
     }
 
     // The environment the harness gives every lane, the seat's and the browser check's alike, carries the node
