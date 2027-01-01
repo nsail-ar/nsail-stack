@@ -80,6 +80,7 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             Unshipped = await ReadUnshipped(releases, ct, flight.ShipTags, givenUp, issues, stamped),
             WalksGivenUp = givenUp,
             OwesMain = owes,
+            WholeOnLine = await ReadWhole(issues, owes, ct),
             Waived = await ReadWaived(issues, ct),
             Published = releases,
             ShippedFixes = shipped,
@@ -747,6 +748,24 @@ public sealed class SnapshotReader(IBoard board, RepositorySet repos, IStoryLock
             if (!owes.TryGetValue(story, out var held) || Earlier(line, held)) owes[story] = line;
         }
         return owes;
+    }
+
+    // Those of the stories that owe the default branch a fix whose work is whole on their line (Carries.Whole). One the
+    // code host fails to answer for is not read as whole: its release waits a pass.
+    internal async Task<IReadOnlyDictionary<int, string>> ReadWhole(IReadOnlyList<Issue> issues, IReadOnlyDictionary<int, string> owes, CancellationToken ct = default)
+    {
+        var whole = new Dictionary<int, string>();
+        foreach (var issue in issues.Where(i => owes.ContainsKey(i.Number)))
+        {
+            try
+            {
+                if (await Jobs.Carries.Whole(repos, options.Names(), issue, ct)) whole[issue.Number] = owes[issue.Number];
+            }
+            catch (ProviderException)
+            {
+            }
+        }
+        return whole;
     }
 
     static bool Earlier(string line, string than)

@@ -25,7 +25,10 @@ namespace NSail.Harness.Planning;
 // a pinned repository, once a release of it holds the merge), one with stories of its own when each of
 // them is, a sub-issue the board does not read (another repository's) when it closes, and another
 // release when it publishes. What hangs from a release issue is the reds its own cut files, which are no
-// scope.
+// scope. A fix (`X.Y.Z`, Z above 0) ships what its line's branch holds: a story whose work is whole there
+// and owes the default branch only its carry (WholeOnLine) is resolved for that fix's cut, and is Released
+// once the carry lands, where the version was walked by then (Carried). Not where the product's releases are
+// walked build by build: what is walked there has landed.
 // The release of a story (ReleaseOf) is the one of the milestone it wears, else of the nearest ancestor
 // that wears one, open or closed: a story keeps its epic and wears its milestone. Only a milestone whose
 // title reads as a version of a product places a story: any other — a sprint's, a draft titled `1.0` —
@@ -241,6 +244,28 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // The stories whose fix merged into a line's branch and is still owed to the default one, each with that
     // branch (BoardSnapshot.OwesMain).
     public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
+
+    // Those of them whose work is whole on that branch (BoardSnapshot.WholeOnLine).
+    public IReadOnlyDictionary<int, string> WholeOnLine { get; init; } = new Dictionary<int, string>();
+
+    // The line's branch a fix's release is cut from with its stories' carries still owed; null for any other release.
+    string? LineOf(Issue release)
+    {
+        return VersionOf(release) is { } version && !ReleaseVersion.OpensLine(version) && ProductOf(release.Labels, products) is { } product && !Rings.ContainsKey(product)
+            ? ReleaseJob.LineBranch(product.ToLowerInvariant(), version) : null;
+    }
+
+    // The stories of a fix that published and was walked while they owed the default branch their carry, now landed
+    // there, each with that release, its tag and the milestone the walk stamped: no walk goes back for them
+    // (ReleasePairs.Release).
+    public IReadOnlyList<(int Release, int Story, string Tag, int? Milestone)> Carried()
+    {
+        if (label is null) return [];
+        return [.. issues.Where(s => s.Stage == Stages.Merged && s.SubIssues == 0 && !IsRelease(s) && !red(s)).OrderBy(s => s.Number)
+            .Select(s => (Release: ReleaseOf(s), Story: s))
+            .Where(s => s.Release is { } release && LineOf(release) is not null && Published.Contains(release.Number) && Stamped.Contains(release.Number) && Tags.ContainsKey(release.Number))
+            .Select(s => (s.Release!.Number, s.Story.Number, Tags[s.Release.Number], s.Story.Milestone is null ? StampedIn.TryGetValue(s.Release.Number, out var stamp) ? stamp : s.Release.Milestone?.Number : null))];
+    }
 
     // Whether this pass could not read what the default branch is owed (BoardSnapshot.OwesUnread).
     public bool OwesUnread { get; init; }
@@ -626,11 +651,12 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     }
 
     // The stories worked again while they wear the milestone of a release that published, each with that
-    // release's issue: what is built for one now is in no cut of that version (ReleasePairs.Tell).
+    // release's issue: what is built for one now is in no cut of that version (ReleasePairs.Tell). Not one whose carry
+    // is owed or a job is landing: its work is in that version.
     public IReadOnlyList<(int Release, int Story)> Returned()
     {
         if (label is null) return [];
-        return [.. issues.Where(i => !IsRelease(i) && i.Milestone is not null && i.Stage is Stages.Analyze or Stages.Ready or Stages.InProgress or Stages.Review)
+        return [.. issues.Where(i => !IsRelease(i) && i.Milestone is not null && i.Stage is Stages.Analyze or Stages.Ready or Stages.InProgress or Stages.Review && !OwesMain.ContainsKey(i.Number) && !Live.Contains(i.Number))
             .Select(i => (Release: ReleaseIn(i.Milestone!), Story: i.Number)).Where(r => r.Release is not null && Published.Contains(r.Release.Number))
             .Select(r => (r.Release!.Number, r.Story)).OrderBy(r => r.Story)];
     }
@@ -709,15 +735,17 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // `of`: the milestone of the release that asks. What hangs from the story and is placed in another
     // open version's milestone is that version's: an epic that spans two is resolved for each by its own.
     // `cut`: asked for a release's cut, which is of the default branch: it waits for that branch's pin too.
-    bool Resolved(Issue story, HashSet<int> seen, int? of = null, bool cut = false)
+    // `line`: the branch a fix is cut from, which holds the work of a story that owes only its carry.
+    bool Resolved(Issue story, HashSet<int> seen, int? of = null, bool cut = false, string? line = null)
     {
         if (!seen.Add(story.Number)) return true;
         if (IsRelease(story)) return Published.Contains(story.Number);
         if (story.SubIssues > 0)
         {
             return story.OpenSubIssues <= Children[story.Number].Count(c => c.Parent == story.Number)
-                && Children[story.Number].Where(c => of is null || !Elsewhere(c, of.Value)).All(c => Resolved(c, seen, of, cut));
+                && Children[story.Number].Where(c => of is null || !Elsewhere(c, of.Value)).All(c => Resolved(c, seen, of, cut, line));
         }
+        if (line is not null && WholeOnLine.GetValueOrDefault(story.Number) == line) return true;
         return Stages.Landed.Contains(story.Stage) && !awaitingRelease.Contains(story.Number) && !(cut && AwaitingPin.Contains(story.Number));
     }
 
@@ -775,9 +803,10 @@ public sealed class ReleaseIssues(IReadOnlyList<Issue> issues, string? label, IR
     // What the release's cut still waits for: the stories of its scope not yet resolved.
     public IReadOnlyList<string> Waits(Issue release)
     {
-        var waits = Scope(release).Where(c => !Resolved(c, [], release.Milestone?.Number, cut: true)).Select(c => $"#{c.Number}").ToList();
+        var line = LineOf(release);
+        var waits = Scope(release).Where(c => !Resolved(c, [], release.Milestone?.Number, cut: true, line)).Select(c => $"#{c.Number}").ToList();
         waits.AddRange(release.OpenBlockers.Where(b => b != release.Number).Distinct().Order()
-            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [], release.Milestone?.Number, cut: true)).Select(b => $"#{b}"));
+            .Where(b => !_byNumber.TryGetValue(b, out var blocker) || !Resolved(blocker, [], release.Milestone?.Number, cut: true, line)).Select(b => $"#{b}"));
         return waits.Distinct().ToList();
     }
 

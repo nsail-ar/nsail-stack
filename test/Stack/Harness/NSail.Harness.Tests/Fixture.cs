@@ -36,6 +36,7 @@ sealed class Fixture
     readonly Dictionary<int, IReadOnlySet<int>> _analyzed = [];
     readonly List<Repositories.Release> _published = [];
     readonly Dictionary<int, string> _owesMain = [];
+    readonly Dictionary<int, string> _wholeOnLine = [];
     readonly HashSet<int> _waived = [];
     readonly List<string> _givenUp = [];
     readonly Dictionary<string, string> _lines = [];
@@ -249,6 +250,13 @@ sealed class Fixture
         return this;
     }
 
+    // A story whose work is whole on this line's branch, its carry alone owed to main.
+    public Fixture WholeOnLine(int story, string line)
+    {
+        _wholeOnLine[story] = line;
+        return OwesMain(story, line);
+    }
+
     // A line of a product the newest releases do not name (`shop/1.3`), with its newest version as the code host said it.
     public Fixture Line(string line, string newest)
     {
@@ -324,6 +332,7 @@ sealed class Fixture
             Milestones = _milestones,
             Published = _published,
             OwesMain = _owesMain,
+            WholeOnLine = _wholeOnLine,
             OwesUnread = _unread.Count > 0,
             Unread = _unread,
             Waived = _waived,

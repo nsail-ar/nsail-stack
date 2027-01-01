@@ -3,6 +3,7 @@
 
 using NSail.Harness.Board;
 using NSail.Harness.Locks;
+using NSail.Harness.Repositories;
 
 namespace NSail.Harness.Planning;
 
@@ -154,6 +155,38 @@ public static class ReleasePairs
             catch (ProviderException e)
             {
                 log.LogWarning("#{Story} belongs to the sent fix of release #{Release} and was not put in {Stage}: {Error}", story, release, Stages.Analyze, e.Message);
+            }
+        }
+    }
+
+    // The stories whose carry landed after the fix that ships them was walked (ReleaseIssues.Carried) are Released, as
+    // that walk would have left them: where the version's tag holds their merge into its line. One worked again since
+    // is in no such tag, and waits for the next version's walk. `asked`: the ones found so, not asked again until
+    // something touches them.
+    public static async Task Release(IBoard board, RepositorySet repos, StoryNames names, IReadOnlyList<(int Release, int Story, string Tag, int? Milestone)> carried, IReadOnlyList<Issue> issues, ISet<string> asked,
+        ILogger log, CancellationToken ct)
+    {
+        foreach (var (release, story, tag, milestone) in carried)
+        {
+            var key = $"{story} {tag} {issues.First(i => i.Number == story).TouchedAt:O}";
+            if (asked.Contains(key)) continue;
+            try
+            {
+                var held = false;
+                foreach (var merge in await repos.OnLines(story, names, ct)) held |= await repos.Default.Holds(tag, merge, ct);
+                if (!held)
+                {
+                    asked.Add(key);
+                    continue;
+                }
+                if (await board.StageOf(story, ct) != Stages.Merged) continue;
+                if (milestone is { } stamp && await board.MilestoneOf(story, ct) is null) await board.SetMilestone(story, stamp, ct);
+                await board.SetStage(story, Stages.Released, ct);
+                log.LogInformation("#{Story} shipped in {Tag} (release #{Release}) and its carry landed — put in {Stage}", story, tag, release, Stages.Released);
+            }
+            catch (ProviderException e)
+            {
+                log.LogWarning("#{Story} shipped in {Tag} (release #{Release}) and was not put in {Stage}: {Error}", story, tag, release, Stages.Released, e.Message);
             }
         }
     }

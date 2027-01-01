@@ -404,6 +404,7 @@ public static class WorkerPlanner
             NewestOfLine = NewestOfLines(board, prefixes),
             LineBranches = board.LineBranches,
             OwesMain = board.OwesMain,
+            WholeOnLine = board.WholeOnLine,
             OwesUnread = board.OwesUnread,
             Above = board.Above,
             Worn = board.WornAbove,

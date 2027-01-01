@@ -27,8 +27,8 @@ public partial class ReleaseIssueTests
     }
 
     // The story fixed on the line by its own PR, which writes the file there, and carried to main by another:
-    // Merged. The line's tip.
-    internal static async Task<string> FixedOnTheLine(RedRig rig, int story, string? file = null, string text = "fixed\n", string line = Line)
+    // Merged — or, not `carried`, in Ready for that carry. The line's tip.
+    internal static async Task<string> FixedOnTheLine(RedRig rig, int story, string? file = null, string text = "fixed\n", string line = Line, bool carried = true)
     {
         await Shell.Git(rig.Seed, "fetch", "-q", "origin");
         await Shell.Git(rig.Seed, "checkout", "-q", "--detach", $"origin/{line}");
@@ -36,6 +36,13 @@ public partial class ReleaseIssueTests
         var tip = await rig.Commit($"app#{story}: fix(shop): the price (#{80 + story})", line);
         await Shell.Git(rig.Seed, "checkout", "-q", "main");
         rig.Repo.Merged.Add(new PrRef(80 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}", DateTimeOffset.UtcNow, "acme/app", tip, line));
+        if (!carried)
+        {
+            rig.Ctx.Repos.Lines();
+            if (rig.Board.Cards.TryGetValue(story, out var owing)) owing.Stage = Stages.Ready;
+            else rig.Board.Add(story, "the price", stage: Stages.Ready, labels: ["area:shop"]);
+            return tip;
+        }
         await rig.Write($"shop/carried-{story}.txt", "fixed\n");
         var carry = await rig.Commit($"app#{story}: fix(shop): the price (#{90 + story})");
         rig.Repo.Merged.Add(new PrRef(90 + story, $"app#{story}: fix(shop): the price", $"story/app-{story}-carry", DateTimeOffset.UtcNow, "acme/app", carry));
@@ -121,6 +128,43 @@ public partial class ReleaseIssueTests
         Assert.Equal(("release-shop.yml", $"{{ tested_sha = {mended}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
         await Out(rig, "shop/v1.0.1");
         Assert.Equal(Stages.Qa, issue.Stage);
+    }
+
+    // The line holds the story's work and main waits for its carry: the fix is cut, and the story keeps the milestone.
+    // With more of it on its way — a PR of it into the line still open, or the story back in Analyze — it is not.
+    [TheoryOn("linux")]
+    [InlineData("owed", true)]
+    [InlineData("carrying", true)]
+    [InlineData("more", false)]
+    [InlineData("analyze", false)]
+    public async Task AFixIsCutWithItsStorysCarryStillOwed(string state, bool cut)
+    {
+        using var rig = await Rig();
+        await OnALine(rig);
+        var tip = await FixedOnTheLine(rig, 41, carried: false);
+        var issue = Issue(rig, "shop/v1.0.1", scope: 41);
+        if (state == "analyze") rig.Board.Cards[41].Stage = Stages.Analyze;
+        if (state is "more" or "carrying")
+        {
+            var carry = state == "carrying";
+            rig.Board.Cards[41].Stage = Stages.Review;
+            rig.Repo.Open.Add(new PrRef(150, "app#41: fix(shop): the price", carry ? "story/app-41-carry" : "story/app-41", null, "acme/app", null, carry ? "" : Line));
+        }
+
+        var outcome = await rig.Run(Asked());
+
+        if (!cut)
+        {
+            Assert.Equal("release #7 waits for #41", outcome.Summary);
+            Assert.Empty(rig.Repo.Dispatched);
+            return;
+        }
+        outcome = await Out(rig, "shop/v1.0.1");
+        Assert.False(outcome.Failed, outcome.Summary);
+        Assert.Equal(("release-shop.yml", $"{{ tested_sha = {tip}, version = 1.0.1 }}"), Assert.Single(rig.Repo.Dispatched));
+        Assert.Equal(issue.Milestone, rig.Board.Cards[41].Milestone);
+        Assert.Equal(Stages.Qa, issue.Stage);
+        Assert.Equal(state == "carrying" ? Stages.Review : Stages.Ready, rig.Board.Cards[41].Stage);
     }
 
     // Resolved with the branch where it was, the red's story fixed nothing there: cut again, the release would run its suite red at every pass.

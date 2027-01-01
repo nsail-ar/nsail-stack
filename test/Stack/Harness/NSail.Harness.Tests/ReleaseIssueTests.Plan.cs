@@ -575,6 +575,38 @@ public partial class ReleaseIssueTests
         Assert.Contains(plan.Items, i => i.Story == 3 && i.Kind == WorkKind.Dev);
     }
 
+    // A fix is cut from its line's branch, so a story whose work is whole there holds it no more, its carry still to
+    // be built; the version that opens the next line waits for that carry, and so does a fix of another line.
+    [Theory]
+    [InlineData("shop/v1.3.1", "release/shop/1.3", true, true)]
+    [InlineData("shop/v1.3.1", "release/shop/1.3", false, false)]
+    [InlineData("shop/v1.3.1", "release/shop/1.2", true, false)]
+    [InlineData("shop/v1.4", "release/shop/1.3", true, false)]
+    public void AFixIsCutOnceItsLineHoldsItsStoriesWhole(string version, string line, bool whole, bool cut)
+    {
+        var board = new Fixture().Story(7, "Ready", Release).Wears(7, version).Story(3, "Ready", "area:shop").Wears(3, version).Tagged("shop/v1.3.0");
+
+        var plan = Plan(whole ? board.WholeOnLine(3, line) : board.OwesMain(3, line));
+
+        Assert.Equal(cut, plan.Items.Any(i => i.Kind == WorkKind.Release && i.Story == 7));
+        Assert.Equal(!cut, plan.Notes.Any(n => n.EndsWith(" waits for #3", StringComparison.Ordinal)));
+        Assert.Contains(plan.Items, i => i.Story == 3 && i.Kind == WorkKind.Dev);
+    }
+
+    // What is walked build by build has landed on main: where a product's releases have a ring, its fixes wait for the carry.
+    [Fact]
+    public void AFixWalkedBuildByBuildWaitsForItsStorysCarry()
+    {
+        IReadOnlyList<string> Waits(PlannerOptions options)
+        {
+            var board = new Fixture().Story(7, "Ready", Release).Wears(7, "shop/v1.3.1").Story(3, "Ready", "area:shop").Wears(3, "shop/v1.3.1").WholeOnLine(3, "release/shop/1.3").Tagged("shop/v1.3.0").Build();
+            return WorkerPlanner.Released(board, board.Issues, SampleWorkers.Workers, options).Waits(board.Issues.Single(i => i.Number == 7));
+        }
+
+        Assert.Empty(Waits(Asking));
+        Assert.Equal(["#3"], Waits(Asking with { Rings = new Dictionary<string, RingOptions>(StringComparer.OrdinalIgnoreCase) { ["shop"] = new() } }));
+    }
+
     // Another product's line, a line that is not earlier, a fix release (cut from its own line) and a preview wait for no carry.
     [Theory]
     [InlineData("1.4", "release/clinic/1.3")]

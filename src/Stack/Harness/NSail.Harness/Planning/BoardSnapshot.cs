@@ -162,6 +162,9 @@ public sealed record BoardSnapshot(
     // with that branch (SnapshotReader.ReadOwesMain): its builder's next voyage is the carry.
     public IReadOnlyDictionary<int, string> OwesMain { get; init; } = new Dictionary<int, string>();
 
+    // Those of them whose work is whole on that branch (Carries.Whole): a fix of the line is cut with only their carry owed.
+    public IReadOnlyDictionary<int, string> WholeOnLine { get; init; } = new Dictionary<int, string>();
+
     // The stories in Ready whose merge into a line's branch `no-carry` makes their landing, not yet said
     // (SnapshotReader.ReadWaived): no new work, as a carry is none.
     public IReadOnlySet<int> Waived { get; init; } = new HashSet<int>();
