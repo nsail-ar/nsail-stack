@@ -31,6 +31,11 @@
             <TableScreen Cell="@Table" Whole="Whole" Link="Link"
                          @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
+        else if (Enter is not null)
+        {
+            <EnterScreen Kind="@Enter" Ends="Ends" Places="Places" Refuses="Refuses"
+                         @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
         else if (Frame is not null)
         {
             <FrameScreen Host="@Frame" Dark="Dark" Chrome="@Chrome" Lines="@(Lines ?? 60)" Name="@(Name ?? "Store")" Chip="@Chip" Boxed="Boxed"
@@ -97,6 +102,20 @@
 
     [SupplyParameterFromQuery]
     bool Link { get; set; }
+
+    /// <summary>Opens the screen Enter is walked on, and says what its rows are typed into
+    /// through.</summary>
+    [SupplyParameterFromQuery]
+    string? Enter { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Ends { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Places { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Refuses { get; set; }
 
     /// <summary>Opens the frame's screen, and says which panel holds its lines.</summary>
     [SupplyParameterFromQuery]

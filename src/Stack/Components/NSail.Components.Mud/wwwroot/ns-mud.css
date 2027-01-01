@@ -98,8 +98,10 @@
    Agregar is the one face there is, and the grid still owns the control the keystroke presses
    (ui/hosts.md). Clipped near zero and taken out of flow, the same technique .ns-field-described
    spends for the opposite reason — display:none would take the control out of the layout, and
-   out of the layout is exactly how a keystroke reads "there is no way in" (ns.js, live). */
-.ns-cells-add-undrawn {
+   out of the layout is exactly how a keystroke reads "there is no way in" (ns.js, live). The
+   controls a row keeps for its keys alone are undrawn the same way. */
+.ns-cells-add-undrawn,
+.ns-row-undrawn {
     position: absolute;
     width: 1px;
     height: 1px;

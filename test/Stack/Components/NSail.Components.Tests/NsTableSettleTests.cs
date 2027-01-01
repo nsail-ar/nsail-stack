@@ -268,4 +268,70 @@ public sealed class NsTableSettleTests : BunitContext, IAsyncLifetime
 
         Assert.Equal(1, cut.Instance.Submits);
     }
+
+    // A row already written, open again with a new value.
+    static async Task Reopen(IRenderedComponent<TableFormHost> cut, string text)
+    {
+        await Press(cut, "Agregar");
+        await Type(cut, "Armazón");
+        await Press(cut, "Confirmar");
+        await Press(cut, "Editar");
+        await Type(cut, text);
+    }
+
+    /// <summary>A new row's confirm is Enter's usual one, so only the written row's is told.</summary>
+    [Fact]
+    public async Task AWrittenRowsConfirmIsToldOnceWithItsRow()
+    {
+        var cut = Render<TableFormHost>(ps => ps.Add(p => p.Ends, true));
+
+        await Reopen(cut, "Cristal");
+
+        Assert.Empty(cut.Instance.Told);
+
+        await Press(cut, "Confirmar");
+
+        Assert.Equal(["Cristal"], cut.Instance.Told);
+        Assert.Empty(cut.FindAll(".ns-row-commit"));
+    }
+
+    [Fact]
+    public async Task ARefusedRowIsNotTold()
+    {
+        var cut = Render<TableFormHost>(ps => ps.Add(p => p.Ends, true));
+
+        await Reopen(cut, "Cristal");
+        cut.Render(ps => ps.Add(p => p.Refuse, true));
+        await Press(cut, "Confirmar");
+
+        Assert.Equal("Obligatorio", RowError(cut));
+        Assert.Empty(cut.Instance.Told);
+    }
+
+    [Fact]
+    public async Task ARowTheSubmitConfirmsIsNotTold()
+    {
+        var cut = Render<TableFormHost>(ps => ps.Add(p => p.Ends, true));
+
+        await Reopen(cut, "Cristal");
+        await Submit(cut);
+
+        Assert.Equal(1, cut.Instance.Submits);
+        Assert.Equal("Cristal", cut.Instance.Committed);
+        Assert.Empty(cut.Instance.Told);
+    }
+
+    /// <summary>The arrows press a control of their own, which commits and tells nobody.</summary>
+    [Fact]
+    public async Task ARowTheArrowsLeaveIsConfirmedAndNotTold()
+    {
+        var cut = Render<TableFormHost>(ps => ps.Add(p => p.Ends, true));
+
+        await Reopen(cut, "Cristal");
+        await cut.InvokeAsync(() => cut.Find(".ns-row-leave").Click());
+
+        Assert.Equal("Cristal", cut.Instance.Committed);
+        Assert.Empty(cut.FindAll(".ns-row-commit"));
+        Assert.Empty(cut.Instance.Told);
+    }
 }

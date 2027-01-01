@@ -1,0 +1,151 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using MudBlazor
+@using NSail.Components
+@using NSail.Paging
+@using NSail.Problems
+
+@* A scan box over two written rows, which is where Enter's answer matters: the next keys are
+   either the box's or the quantity of another row. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+@{
+    RenderFragment<Line> editor = row =>
+        @<text>
+            <NsTd For="() => row.Name">
+                @if (Kind == "lookup")
+                {
+                    <NsAutocomplete TItem="string" TValue="string" Label="" Lazy="true" OnLoad="Load" OnSearch="Search" @bind-Value="row.Name" />
+                }
+                else
+                {
+                    <NsTextField @bind-Value="row.Name" Label="" />
+                }
+            </NsTd>
+            <NsTd For="() => row.Quantity">
+                <NsNumericField TValue="int" @bind-Value="row.Quantity" Label="" />
+            </NsTd>
+        </text>;
+}
+
+<NsMainLayout>
+    <Content>
+        <NsPanel>
+            <Content>
+                <input aria-label="Scan" @ref="_scan" />
+                <output>@string.Join(",", _told)</output>
+                <span id="values">@string.Join(",", _rows.Select(row => $"{row.Name}{row.Quantity}"))</span>
+                @if (Kind == "list")
+                {
+                    <NsListEditor TItem="Line" Items="_rows" Title="Lines" NewItem="@(() => new Line())" OnAdd="@(() => { })">
+                        <ItemTemplate Context="row">@row.Name @row.Quantity</ItemTemplate>
+                        <ItemEditor Context="row">
+                            <NsNumericField TValue="int" @bind-Value="row.Quantity" />
+                        </ItemEditor>
+                    </NsListEditor>
+                }
+                else
+                {
+                    <NsTable TRow="Line" Rows="DataPage<Line>.From(_rows)" Title="Lines" RowEditor="editor"
+                             NewRow="NewRow" OnRowCommit="Commit" OnRowConfirmed="Confirmed">
+                        <HeaderContent>
+                            <NsTh For="() => context.Name">Name</NsTh>
+                            <NsTh For="() => context.Quantity">Quantity</NsTh>
+                        </HeaderContent>
+                        <RowTemplate Context="row">
+                            <NsTd For="() => row.Name">@row.Name</NsTd>
+                            <NsTd For="() => row.Quantity">
+                                @if (Kind == "typed")
+                                {
+                                    <NsNumericField TValue="int" @bind-Value="row.Quantity" Label="" />
+                                }
+                                else
+                                {
+                                    @row.Quantity
+                                }
+                            </NsTd>
+                        </RowTemplate>
+                    </NsTable>
+                }
+            </Content>
+        </NsPanel>
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    readonly Brand _brand = new();
+    readonly List<Line> _rows = [new() { Name = "A", Quantity = 1 }, new() { Name = "B", Quantity = 1 }];
+    readonly List<string> _told = [];
+    ElementReference _scan;
+
+    /// <summary>What the rows are typed into through: the open row's boxes ("cells"), a box the
+    /// read row draws ("typed"), a searching lookup ("lookup"), or a list editor ("list").</summary>
+    [Parameter]
+    public string Kind { get; set; } = "cells";
+
+    /// <summary>Whether the table declares that its written rows end at their own confirm.</summary>
+    [Parameter]
+    public bool Ends { get; set; }
+
+    /// <summary>Whether the screen, once told, puts the cursor in the scan box.</summary>
+    [Parameter]
+    public bool Places { get; set; }
+
+    /// <summary>Whether a row's confirm is refused.</summary>
+    [Parameter]
+    public bool Refuses { get; set; }
+
+    EventCallback<Line> Confirmed => Ends ? EventCallback.Factory.Create<Line>(this, Told) : default;
+
+    async Task Told(Line row)
+    {
+        _told.Add(row.Name);
+
+        if (Places)
+        {
+            await _scan.FocusAsync();
+        }
+    }
+
+    Line NewRow()
+    {
+        var row = new Line();
+
+        _rows.Add(row);
+
+        return row;
+    }
+
+    void Commit(RowEditEventArgs<Line> args)
+    {
+        if (Refuses)
+        {
+            args.Problem = BusinessProblem.RuleViolation("NoStock", "No stock left.");
+        }
+    }
+
+    static void Load(LoadEventArgs<string, string> args)
+    {
+        args.Item = args.Value;
+    }
+
+    // Slower than a reader, whose Enter lands before the answer: one pressed on a list already
+    // drawn is the list's.
+    static async Task Search(SearchEventArgs<string> args)
+    {
+        await Task.Delay(1000);
+
+        args.Results = new[] { "Apple", "Banana" }.Where(name => name.StartsWith(args.Text ?? "", StringComparison.Ordinal)).ToArray();
+    }
+
+    public sealed class Line
+    {
+        public string Name { get; set; } = "";
+        public int Quantity { get; set; }
+    }
+}
