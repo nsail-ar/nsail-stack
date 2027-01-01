@@ -66,7 +66,7 @@ public sealed class ProcPressure(string root = "/proc/pressure", string meminfo 
 }
 
 // Where a pressure reading saturates the machine (HarnessOptions.Pressure), and how many builds its
-// memory holds at once.
+// memory holds at once and how wide.
 public sealed class PressureOptions
 {
     [FromOps(0, 100)]
@@ -80,7 +80,7 @@ public sealed class PressureOptions
     public double MemoryFloorMb { get; set; } = 4096;
 
     // What one MSBuild node (or test host) of a build takes at its peak, in MB: a build takes it
-    // BuildNodes times.
+    // once per node it runs at (Width).
     [FromOps(1, 1024 * 1024)]
     public double NodeMb { get; set; } = 3072;
 
@@ -99,8 +99,9 @@ public sealed class PressureOptions
     }
 
     // The build turns this machine grants now: the configured ones, no more than its memory beyond
-    // the floor holds at BuildNodes nodes each (never under one), and none beyond those held while
-    // the memory available is under the floor. With no reading, the configured ones.
+    // the floor holds at BuildNodes nodes each (never under one: Width narrows that one), and none
+    // beyond those held while the memory available is under the floor. With no reading, the configured
+    // ones.
     public int Turns(int builds, int nodes, int held, PressureReading? reading)
     {
         var turns = Math.Max(1, builds);
@@ -111,6 +112,16 @@ public sealed class PressureOptions
         }
         if (reading?.AvailableMb is { } available && available < MemoryFloorMb) turns = Math.Min(turns, Math.Max(1, held));
         return turns;
+    }
+
+    // The nodes one build runs at here: the configured ones, no more than the memory beyond the floor
+    // holds, never under one. By the total memory, as the turns: where one whole build fits, its width
+    // is the configured one. With no reading, the configured ones.
+    public int Width(int nodes, PressureReading? reading)
+    {
+        var width = Math.Max(1, nodes);
+        if (reading?.TotalMb is not { } total) return width;
+        return Math.Min(width, Math.Max(1, (int)Math.Floor((total - MemoryFloorMb) / NodeMb)));
     }
 
     static string Said(string what, double read, string op, double bound)

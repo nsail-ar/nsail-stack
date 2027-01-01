@@ -20,8 +20,8 @@ case "${1:-}" in
 esac
 
 # MSBuild starts a node per core, and a test run a host per project at once: two builds on a
-# sixteen-core box were thirty-odd processes. A lane's build gets HARNESS_BUILD_NODES of them,
-# unless the command names its own.
+# sixteen-core box were thirty-odd processes. A lane's build gets HARNESS_BUILD_NODES of them
+# (BuildNodes, or the fewer the machine's memory holds), unless the command names its own.
 nodes() {
   case " $* " in
     *" -m"*|*" -maxcpucount"*|*" /m"*|*" -- "*) ;;

@@ -908,12 +908,17 @@ the files it leaves.
   one started under a held turn (an E2E fixture publishing its host) rides it. A turn not granted in
   `HARNESS_QUEUE_FIRST` seconds (default 5) is said on stderr as queued, not hung, with how many wait for a turn
   (from the open jobs read), and again every `HARNESS_QUEUE_EVERY` (default 180); a turn granted at once prints nothing. `BuildNodes` (default
-  4) is how wide each build runs.
+  4) is how wide each build runs, and how many test hosts its tests start at once.
   The turns are `Builds`, no more than the machine's memory holds: `/proc/meminfo`'s `MemTotal` less
   `Pressure:MemoryFloorMb` (default 4096), over `Pressure:NodeMb` (default 3072, what one node takes at
   its peak) times `BuildNodes`, never under one; the plan's notes say so when memory holds fewer
   (`memory holds 1 of 3 build turns here`). A machine with less than its configured builds' worth of
-  memory runs fewer of them instead of swapping. While `MemAvailable` is under the floor no turn is
+  memory runs fewer of them instead of swapping. Where not even one build at `BuildNodes` fits, the one
+  turn's build is narrower: as many nodes as the memory beyond the floor holds at `Pressure:NodeMb` each,
+  never under one, and its test hosts the same (at the defaults, 1 node with 7944 MB, 2 with 10240, 4 with
+  16384). The notes say it too (`memory holds 1 of 4 build nodes here`). It holds for every build, the harness's own and
+  a lane's, except a lane's command that names its own width. A machine that reports no memory (Windows) builds at
+  `BuildNodes`. While `MemAvailable` is under the floor no turn is
   granted beyond those held.
   Beside it, `affected` tells a lane what its work affects, as the gate reckons it: everything since
   the checkout's merge-base with the default branch, uncommitted work included. It asks the

@@ -71,6 +71,9 @@ public sealed class JobContext(
     // The machine's pressure as the kernel reports it, read where a decision needs it.
     public IPressure Pressure { get; init; } = new ProcPressure();
 
+    // The nodes a build runs at here, its test hosts too: BuildNodes, or what the memory holds of them.
+    internal int BuildNodes => Options.Pressure.Width(Options.BuildNodes, Pressure.Read());
+
     // How often a pin's whole run asks whether its PR was closed unmerged.
     public TimeSpan PinWatch { get; init; } = TimeSpan.FromMinutes(1);
 
@@ -261,12 +264,16 @@ public sealed class JobContext(
     }
 
     // How the default repository builds and tests, when it says (Repositories[].Build).
-    public IBuilder? Builder { get; init; } = Builders.For(options.DefaultRepository.Build, () => options.BuildNodes);
+    public IBuilder? Builder
+    {
+        get => field ??= Builders.For(Options.DefaultRepository.Build, () => BuildNodes);
+        init;
+    }
 
     // How a repository builds and tests, when its Build says.
     public IBuilder? BuilderOf(IRepository repository)
     {
-        return Repos.IsDefault(repository.Name) ? Builder : Builders.For(Repos.OptionsOf(repository).Build, () => Options.BuildNodes);
+        return Repos.IsDefault(repository.Name) ? Builder : Builders.For(Repos.OptionsOf(repository).Build, () => BuildNodes);
     }
 
     // What a job runs: its worker's seat (with the worker's prompt layered after the seat's), command,
@@ -462,7 +469,7 @@ public sealed class JobContext(
         env["HARNESS_HOLDER"] = HolderOf(_within.GetValueOrDefault(item, item));
         // The turn is the outer job's, held through its steps.
         if (_within.ContainsKey(item)) env["HARNESS_LEASE_HELD"] = "1";
-        env["HARNESS_BUILD_NODES"] = Options.BuildNodes.ToString(CultureInfo.InvariantCulture);
+        env["HARNESS_BUILD_NODES"] = BuildNodes.ToString(CultureInfo.InvariantCulture);
         env["HARNESS_RANK"] = Planner.Rank(item.Tier).ToString(CultureInfo.InvariantCulture);
         // The compiler server and MSBuild nodes outlive a build by design and hold gigabytes: a lane
         // that builds a few times an hour is better off paying the startup than keeping them.

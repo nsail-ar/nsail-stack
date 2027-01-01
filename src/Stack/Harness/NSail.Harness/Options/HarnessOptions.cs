@@ -82,13 +82,15 @@ public sealed class HarnessOptions
     public int MostLanes => Agents + Builds;
 
     // The MSBuild nodes (and test hosts at once) one build may start: the turns bound how many
-    // builds run, this how wide each one runs.
+    // builds run, this how wide each one runs, or what the machine's memory holds of it
+    // (PressureOptions.Width).
     [FromOps(1, FromOpsAttribute.Count)]
     public int BuildNodes { get; set; } = 4;
 
     // The kernel's pressure (/proc/pressure) and the memory available (/proc/meminfo) at which the
     // machine is saturated: no new job starts, and a gate that runs out its clock then is the
-    // machine's fault, and with a test red only the first at a head. Its memory also bounds the build turns.
+    // machine's fault, and with a test red only the first at a head. Its memory also bounds the build
+    // turns and a build's width.
     public Lanes.PressureOptions Pressure { get; set; } = new();
 
     // With every lane idle and nothing to take, the board is read again this often;
@@ -283,6 +285,7 @@ public sealed class HarnessOptions
         {
             throw new InvalidOperationException($"Harness:Repositories: {r.Name} is Gated and names no Build: the gate would have nothing to build it with");
         }
+        foreach (var r in Repositories) _ = NSail.Harness.Builds.Builders.For(r.Build, () => BuildNodes);
         if (Workers.Count == 0) throw new InvalidOperationException("Harness:Workers names no worker: the harness would take nothing");
         if (Control.ResolveToken() is { } control && control == Control.ResolveLeaseToken())
         {

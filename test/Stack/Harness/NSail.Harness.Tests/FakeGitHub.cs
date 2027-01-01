@@ -358,7 +358,7 @@ sealed class FakeGitHub : HttpMessageHandler
 
         public Lifetime Host { get; } = new();
 
-        public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null, string? remote = null, HttpMessageHandler? tenants = null, IRepository? pinned = null)
+        public Harness(FakeGitHub hub, HarnessOptions? options = null, ILogger<HarnessLoop>? log = null, string? remote = null, HttpMessageHandler? tenants = null, IRepository? pinned = null, IPressure? pressure = null)
         {
             var o = options ?? new HarnessOptions { Machine = "box", Mode = HarnessMode.Live, Repositories = [new RepositoryOptions { Name = Repo }] };
             var gh = new GitHubClient(new HttpClient(hub) { BaseAddress = new Uri("https://api.github.com/") }) { Delay = (_, _) => Task.CompletedTask };
@@ -368,7 +368,7 @@ sealed class FakeGitHub : HttpMessageHandler
             var locks = new RefLock(gh, Repo, Key, "main");
             var leases = new BuildLeases(1);
             var workspace = new Workspace(Path.Combine(_root, "ws"), remote ?? $"https://example.com/{Repo}.git", null, 1, "Gru", "gru@example.com");
-            var jobs = new JobContext(board, repos, new Dictionary<string, Workspace> { [Repo] = workspace }, new NoAgent(), o, [], NullLoggerFactory.Instance, leases);
+            var jobs = new JobContext(board, repos, new Dictionary<string, Workspace> { [Repo] = workspace }, new NoAgent(), o, [], NullLoggerFactory.Instance, leases) { Pressure = pressure ?? new ProcPressure() };
             var history = new JobHistory(Path.Combine(_root, "history"));
             Loop = new HarnessLoop(new SnapshotReader(board, repos, locks, o), board, locks, workspace, history,
                 new JobStats(null), jobs, leases, null!, Options.Create(o), Host, _metrics, new WatchState(null), new HarnessState(Path.Combine(_root, "state")),
