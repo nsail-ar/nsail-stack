@@ -9,7 +9,7 @@ namespace NSail.Harness.Jobs;
 // worker's actions on it. Failed: its work went wrong (a red build, a dead voyage, no verdict); the
 // worker's Failed actions run instead of its Succeeded ones. Report: what the job wrote for the story,
 // quoted by an action's comment as {report}. HeldUntil: the story is not taken again before then
-// (a QA doubt's hold). A job that ended on the agent's quota
+// (a QA doubt's hold), on this machine alone for a builder that got no build turn. A job that ended on the agent's quota
 // wall or found nothing to do ends in no event: neither is the story's doing. OutOfTime: the job's own clock
 // ended it, with no failed test. Which ending of the closed list it is, and what follows: JobEnding.
 public sealed record JobOutcome(string Summary, DateTimeOffset? QuotaUntil = null, bool Idle = false, string? Event = null, bool Failed = false, string? Report = null, DateTimeOffset? HeldUntil = null, bool OutOfTime = false)
@@ -19,7 +19,7 @@ public sealed record JobOutcome(string Summary, DateTimeOffset? QuotaUntil = nul
 
 // How a job's work ended, before the loop's bookkeeping: a plain summary is a success with no event
 // of its own.
-public sealed record Ending(string Summary, string? Event = null, bool Failed = false, bool OutOfTime = false)
+public sealed record Ending(string Summary, string? Event = null, bool Failed = false, DateTimeOffset? HeldUntil = null, bool OutOfTime = false)
 {
     public static implicit operator Ending(string summary)
     {
@@ -28,6 +28,6 @@ public sealed record Ending(string Summary, string? Event = null, bool Failed = 
 
     public JobOutcome Outcome(DateTimeOffset? quotaUntil)
     {
-        return new JobOutcome(Summary, quotaUntil, Event: Event, Failed: Failed, OutOfTime: OutOfTime);
+        return new JobOutcome(Summary, quotaUntil, Event: Event, Failed: Failed, HeldUntil: HeldUntil, OutOfTime: OutOfTime);
     }
 }

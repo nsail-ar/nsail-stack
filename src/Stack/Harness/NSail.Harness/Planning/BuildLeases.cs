@@ -29,6 +29,9 @@ public sealed class BuildLeases(int limit)
     // Since when each holder has asked without being granted: kept when a wait is cancelled, cleared by a grant or
     // ReleaseHolder.
     readonly Dictionary<string, DateTimeOffset> _since = [];
+    // The first ask of each holder since its last grant, kept until a grant answers it, whatever the holder does
+    // meanwhile: no sweep drops it, for a voyage may give up asking long before it ends.
+    readonly Dictionary<string, DateTimeOffset> _unanswered = [];
     long _seq;
 
     // A plan change moves it: a lower limit revokes nothing (turns held run out), a higher one
@@ -64,6 +67,18 @@ public sealed class BuildLeases(int limit)
         lock (_gate) return _waiting.Any(w => w.Holder == holder);
     }
 
+    // Since when this holder's last ask for a turn has gone unanswered; null when it was granted, or it never asked.
+    public DateTimeOffset? UnansweredSince(string holder)
+    {
+        lock (_gate) return _unanswered.TryGetValue(holder, out var since) ? since : null;
+    }
+
+    // A job starts with no ask of its holder's behind it: a process that outlived the last job may have left one.
+    public void ForgetUnanswered(string holder)
+    {
+        lock (_gate) _unanswered.Remove(holder);
+    }
+
     public IReadOnlyList<BuildLease> Holders()
     {
         lock (_gate) return _held.Values.Select(h => h.Lease).OrderBy(l => l.At).ToList();
@@ -84,6 +99,7 @@ public sealed class BuildLeases(int limit)
         {
             w = new Waiter(rank, _seq++, at, holder, turn, new TaskCompletionSource<BuildLease>(TaskCreationOptions.RunContinuationsAsynchronously), pid, beyond);
             _since.TryAdd(holder, at);
+            _unanswered.TryAdd(holder, at);
             _waiting.Add(w);
             Grant(at);
         }
@@ -138,6 +154,7 @@ public sealed class BuildLeases(int limit)
         lock (_gate)
         {
             _since.Remove(holder);
+            _unanswered.Remove(holder);
             var gone = _held.Values.Where(h => h.Lease.Holder == holder).Select(h => h.Lease.Id).ToList();
             foreach (var id in gone) _held.Remove(id);
             if (gone.Count > 0) Grant(now ?? DateTimeOffset.UtcNow);
@@ -164,6 +181,10 @@ public sealed class BuildLeases(int limit)
             if (next is null) return;
             _waiting.Remove(next);
             _since.Remove(next.Holder);
+            // A holder that asked twice at once still waits for the turn this grant did not give.
+            var left = _waiting.Where(w => w.Holder == next.Holder).ToList();
+            if (left.Count > 0) _unanswered[next.Holder] = left.Min(w => w.At);
+            else _unanswered.Remove(next.Holder);
             var lease = new BuildLease(Guid.NewGuid(), next.Holder, at, next.Pid);
             _held[lease.Id] = (lease, next.Turn, next.Beyond);
             next.Grant.TrySetResult(lease);

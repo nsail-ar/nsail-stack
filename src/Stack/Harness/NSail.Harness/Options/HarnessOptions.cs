@@ -73,6 +73,11 @@ public sealed class HarnessOptions
     [FromOps(0, FromOpsAttribute.Count)]
     public int Browsers { get; set; } = 1;
 
+    // The building stories this machine runs for each build turn it grants: past them no new story starts, or its
+    // builders would wait in line for a turn until their shells cut them. Every developer job counts.
+    [FromOps(1, FromOpsAttribute.Count)]
+    public int StoriesPerTurn { get; set; } = 2;
+
     // The slots a workspace keeps: every lane that may run at once.
     public int MostLanes => Agents + Builds;
 

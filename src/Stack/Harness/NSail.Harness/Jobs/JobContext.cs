@@ -120,6 +120,9 @@ public sealed class JobContext(
         });
     }
 
+    // The builders running as a step of another job, which the loop's running jobs do not show.
+    internal int BuildersWithin => _within.Keys.Count(i => i.Kind == WorkKind.Dev);
+
     sealed class Step(Action ended) : IDisposable
     {
         public void Dispose()

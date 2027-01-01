@@ -132,4 +132,17 @@ public sealed class PressureTests : IDisposable
         Assert.Equal(4096, new HarnessOptions().Pressure.MemoryFloorMb);
         Assert.Equal(3072, new HarnessOptions().Pressure.NodeMb);
     }
+
+    // The building stories held by the turns are said with both numbers; with none held the plan is left as it was.
+    [Fact]
+    public void TheStoriesTheTurnsHoldBackAreSaidWithBothNumbers()
+    {
+        var limits = Room with { Builds = 1, Stories = 2 };
+
+        var held = HarnessLoop.Unserved(Work, [new WorkItem(WorkKind.Dev, 7, null, "p1", "p1"), new WorkItem(WorkKind.Dev, 8, null, "rest", "rest")], 3, limits);
+
+        Assert.Equal(["an earlier note", "3 building stories here, and its 1 build turn(s) serve 2 at most: no new story starts — #7 would be next"], held.Notes);
+        Assert.Same(Work, HarnessLoop.Unserved(Work, [], 3, limits));
+        Assert.Equal(2, new HarnessOptions().StoriesPerTurn);
+    }
 }

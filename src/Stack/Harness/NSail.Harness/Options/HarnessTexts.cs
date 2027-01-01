@@ -25,6 +25,7 @@ public sealed class HarnessTexts
     public string GateStillRed { get; set; } = "For a hand: decide what becomes of PR #{pr}, whose rounds do not converge, then take `stalled` off. Its gate is red again at `{head}` after the reds that stalled the story, with no green between.";
     public string HeadMoved { get; set; } = "PR #{pr} moved to `{head}` under this round, past the head it was planned on and built from: nothing was pushed, and the gate judges the new head.";
     public string VoyageProviderEnded { get; set; } = "The voyage ended on the provider on {machine}: the agent's API {why}. It does not count toward `stalled`; the story is sent again on a later pass.";
+    public string NoBuildTurn { get; set; } = "{machine} gave this voyage no build turn: it waited {minutes} min, from its first unanswered request to its end, and nothing was pushed. That is the machine's failure, not the story's: it does not count toward `stalled`. The story goes back to the queue, and {machine} leaves it to the other machines for {hours} hours.";
     public string DeadVoyage { get; set; } = "The voyage ended with no PR and no hand-off ({why}{pushed}). {next}";
     public string VoyageEnded { get; set; } = "The voyage on {machine} ended: {outcome}.";
     public string PushRefused { get; set; } = "The push to `{branch}` was refused (the branch moved past the head the voyage started from): the builder's commits are on `{rescue}`. A hand reconciles them.";

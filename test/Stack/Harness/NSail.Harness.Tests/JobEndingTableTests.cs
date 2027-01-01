@@ -37,6 +37,7 @@ public class JobEndingTableTests
         [EndingWait.Own] = $"none: the next pass that plans it; a QA walk, the next cut, `QaJob.{nameof(QaJob.DoubtRecheck)}` or its doubt's own hold",
         [EndingWait.Item] = $"`HarnessLoop.{nameof(HarnessLoop.Backoff)}`, its item",
         [EndingWait.Worker] = $"`HarnessLoop.{nameof(HarnessLoop.Backoff)}`, every job of its worker on the machine",
+        [EndingWait.Turnless] = $"`DevJob.{nameof(DevJob.TurnlessHold)}`, its item",
         [EndingWait.Limit] = $"what it asked, from `HarnessLoop.{nameof(HarnessLoop.MinLimitBackoff)}` to `HarnessLoop.{nameof(HarnessLoop.MaxLimitBackoff)}`, its item and every pass",
         [EndingWait.Quota] = "the wall's reset, every agent on the machine",
         [EndingWait.Pause] = "the harness pauses until a pass runs the step again and it succeeds",

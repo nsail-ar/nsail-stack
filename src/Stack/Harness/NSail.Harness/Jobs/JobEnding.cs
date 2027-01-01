@@ -39,6 +39,8 @@ internal enum EndingWait
     Own,
     Item,
     Worker,
+    // The hold its builder names (JobOutcome.HeldUntil).
+    Turnless,
     Limit,
     Quota,
     Pause,
@@ -74,6 +76,7 @@ internal sealed record JobEnding(string Name, EndedBy By, string? Result, Ending
     public static readonly JobEnding WorkspaceNotPrepared = new("workspace not prepared", EndedBy.Machine, HarnessLoop.MachineResult, EndingCount.Nothing, EndingWait.Worker, EndingHold.None);
     public static readonly JobEnding SharedStepFailed = new("shared step failed", EndedBy.Machine, HarnessLoop.SharedResult, EndingCount.Nothing, EndingWait.Pause, EndingHold.None);
     public static readonly JobEnding Saturated = new("gate out of time, machine saturated", EndedBy.Machine, HarnessLoop.MachineResult, EndingCount.Nothing, EndingWait.Item, EndingHold.None);
+    public static readonly JobEnding NoBuildTurn = new("no build turn for a voyage", EndedBy.Machine, "ok", EndingCount.Try, EndingWait.Turnless, EndingHold.None);
 
     public static readonly JobEnding Limited = new("limit", EndedBy.Provider, HarnessLoop.ProviderResult, EndingCount.Nothing, EndingWait.Limit, EndingHold.None);
     public static readonly JobEnding ProviderFailed = new("failure, or a call nobody answered", EndedBy.Provider, HarnessLoop.ProviderResult, EndingCount.Nothing, EndingWait.Item, EndingHold.None);
@@ -97,7 +100,7 @@ internal sealed record JobEnding(string Name, EndedBy By, string? Result, Ending
     public static readonly IReadOnlyList<JobEnding> All =
     [
         Done, Failed, Broke,
-        WorkspaceNotPrepared, SharedStepFailed, Saturated,
+        WorkspaceNotPrepared, SharedStepFailed, Saturated, NoBuildTurn,
         Limited, ProviderFailed, QuotaWall,
         GateOutOfTime, MainOutOfTime, VoyageOutOfTime, AnalysisOutOfTime, ReviewOutOfTime, WalkOutOfTime, ReleaseOutOfTime,
         NothingToDo,
@@ -123,6 +126,7 @@ internal sealed record JobEnding(string Name, EndedBy By, string? Result, Ending
     {
         if (outcome.Idle) return NothingToDo;
         if (outcome.QuotaUntil is not null) return QuotaWall;
+        if (kind is WorkKind.Dev && outcome.HeldUntil is not null) return NoBuildTurn;
         if (outcome.OutOfTime && OutOfTimeOf(kind) is { } late) return late;
         return outcome.Failed ? Failed : Done;
     }

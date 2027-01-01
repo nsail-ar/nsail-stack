@@ -1234,6 +1234,12 @@ public sealed class HarnessLoop(
         return _running.Values.SelectMany(r => Capacity.Needs(r.Item)).GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count());
     }
 
+    // Every developer job running here, the builder a release's job seats on its red included.
+    internal int Building()
+    {
+        return _running.Values.Count(r => r.Item.Kind == WorkKind.Dev) + jobs.BuildersWithin;
+    }
+
     internal bool Settled(WorkItem item, IReadOnlyList<Board.Issue> issues)
     {
         if (item is not { Worker: { } w, Story: { } n } || !_settled.TryGetValue(SettledKey(w, n), out var at)) return false;
@@ -1731,6 +1737,7 @@ public sealed class HarnessLoop(
             seen = BoardViews.Of(snapshot);
             var reading = jobs.Pressure.Read();
             var limits = new Limits(o.Agents, o.Pressure.Turns(o.Builds, o.BuildNodes, leases.Held, reading), o.Browsers);
+            limits = limits with { Stories = limits.Builds * o.StoriesPerTurn };
             leases.Limit = limits.Builds;
             var conditions = workers.SelectMany(w => w.Options.When.Use.Select(u => o.Conditions[u]).Append(w.Options.When));
             var down = await Down(conditions.SelectMany(c => c.Reachable).Distinct(), stop);
@@ -1760,7 +1767,10 @@ public sealed class HarnessLoop(
             StopIfDrained();
             if (drainBy is { } by) runnable = runnable.Where(i => DrainTakes(DateTimeOffset.UtcNow, LimitOf(i), by));
             var open = Paused is null || drainBy is not null;
-            var take = open && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker()) : [];
+            var building = Building();
+            var unserved = new List<WorkItem>();
+            var take = open && !saturated ? Capacity.Pick(runnable, InUse(), limits, WorkerMax(), RunningByWorker(), building, unserved) : [];
+            plan = Unserved(plan, unserved, building + take.Count(i => i.Kind == WorkKind.Dev), limits);
             var ahead = BesideSuite(take, Known);
             var (placed, held) = await Place([.. ahead, .. take.Except(ahead)], workspace.Free(), Usable(Browsers, o.Mode == HarnessMode.Live, stop));
             take = placed;
@@ -1905,6 +1915,14 @@ public sealed class HarnessLoop(
     {
         if (o.Saturated(reading) is not { } why) return (plan, false);
         return (plan with { Notes = [.. plan.Notes, $"machine saturated ({why}) — no new job starts"] }, true);
+    }
+
+    // The plan says when the building stories, those this pass takes included, are as many as the machine's build
+    // turns serve, and the first story that waits for it.
+    internal static Plan Unserved(Plan plan, IReadOnlyList<WorkItem> held, int building, Limits limits)
+    {
+        if (held.Count == 0) return plan;
+        return plan with { Notes = [.. plan.Notes, $"{building} building stories here, and its {limits.Builds} build turn(s) serve {limits.Stories} at most: no new story starts — #{held[0].Story} would be next"] };
     }
 
     // A machine whose suite runs starts no gate, a PR's or main's: a gate is granted no build
@@ -2511,6 +2529,8 @@ public sealed class HarnessLoop(
     async Task Follow(JobEnding ending, RunningJob running, JobOutcome result)
     {
         Rest(ending, running.Item);
+        // A builder's hold stands as the wall below does, whatever its job ended in.
+        if (running.Item.Kind is WorkKind.Dev && result.HeldUntil is { } left) _backoff[BackoffKey(running.Item)] = left;
         WalkRests(running.Item, result);
         // The wall a seat met stands whatever its job ended in.
         if (result.QuotaUntil is { } until)
