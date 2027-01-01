@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
 using Bunit;
+using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,6 +39,7 @@ public sealed class UnheardProblemTests : BunitContext, IAsyncLifetime
         Services.AddSingleton<Mediator>(new CapturingMediator());
         Services.AddSingleton<MessageContextAccessor>();
         Services.AddSingleton(new RouteTable(typeof(UnheardProblemTests).Assembly, []));
+        AddAuthorization().SetAuthorized("probe");
     }
 
     Task IAsyncLifetime.InitializeAsync()
@@ -149,7 +151,13 @@ public sealed class UnheardProblemTests : BunitContext, IAsyncLifetime
     [InlineData(typeof(DialogFormActProbeBody))]
     public async Task AnActCancelledBecauseItsDialogClosed_SaysNothing(Type body)
     {
-        var host = Open(body, token => Task.Delay(Timeout.Infinite, token));
+        var host = Open(body, token =>
+        {
+            var answer = new TaskCompletionSource();
+            token.Register(() => answer.TrySetCanceled(token));
+
+            return answer.Task;
+        });
 
         var press = Press(host, ".probe-act");
 
@@ -172,15 +180,15 @@ public sealed class UnheardProblemTests : BunitContext, IAsyncLifetime
     {
         var answer = new TaskCompletionSource();
         var cut = Render<MenuHost>(parameters => parameters
-            .Add(host => host.Extra, new ActionItem { Name = "Refuse", OnClick = () => answer.Task }));
+            .Add(host => host.Extra, new ActionItem { Name = "PayLate", OnClick = () => answer.Task }));
 
         await cut.Find(".mud-menu button").ClickAsync(new MouseEventArgs());
 
         var choice = cut.FindAll(".mud-menu-item")
-            .Single(item => item.TextContent.Contains("Refuse", StringComparison.Ordinal) && !item.HasAttribute("href") && !item.TextContent.Contains("Refused", StringComparison.Ordinal))
+            .Single(item => item.TextContent.Contains("PayLate", StringComparison.Ordinal))
             .ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".mud-menu-item")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".ns-menu-popover.mud-popover-open")));
 
         await cut.InvokeAsync(() => answer.SetException(Refusal()));
         await choice;
