@@ -101,6 +101,7 @@ sealed class RedRig : IDisposable
     {
         Directory.CreateDirectory(Root);
         const string run = """
+            if [ -f suite-broken ]; then echo "MSBUILD : error MSB4177: Invalid property."; exit 1; fi
             found=0; red=0
             for f in tests/*; do
               t=$(basename "$f")

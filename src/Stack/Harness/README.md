@@ -1013,7 +1013,8 @@ the files it leaves.
   - the proof, which is the PR's gate verdict: on main with the fix, the tests the red names, then what a gate
     runs for the diff. A theory's failed cases run alone where the suite is the repository's builder's
     (`Suite`, `Integration`), else the whole theory, which the log says. A named test no longer there by that
-    name is said in the verdict (`harness:named-gone:<sha>`), and the fix is then read whatever its sort;
+    name is said in the verdict (`harness:named-gone:<sha>`), and the fix is then read whatever its sort. A run that ends
+    before any of them did is red and says that none ran;
   - the read, whose findings go back to the builder; a clean one lands at once, with no merge queue;
   - the carry: when the product's newest day branch (`release/{product}/{day}`; a line's branch,
     `release/{product}/{X.Y}`, is never the carry's) holds the commit the red was found at

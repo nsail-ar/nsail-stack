@@ -213,6 +213,25 @@ public partial class ReleaseRedTests
         }
     }
 
+    [FactOn("linux")]
+    public async Task ARunThatBreaksBeforeAnyTestSaysNoneOfThemRan()
+    {
+        using var rig = new RedRig();
+        await rig.Start();
+        await rig.Break();
+        rig.Seats.Analyst = Ready();
+        rig.Seats.Builder = (run, nth) => Build(run, nth == 1 ? [.. Fixed, ("suite-broken", "yes\n")] : [("suite-broken", null)]);
+        rig.Seats.Reviewer = Reads("clean");
+
+        var outcome = await rig.Run(rig.Rehearsal());
+
+        Assert.False(outcome.Failed, outcome.Summary);
+        var broken = Assert.Single(rig.Repo.Said, s => s.Body.Contains("harness:gate:red", StringComparison.Ordinal)).Body;
+        Assert.Contains($"None of the red's tests ran on it, for the run ended before any did: `{Price}`", broken);
+        Assert.DoesNotContain("The red's tests ran on it", broken);
+        Assert.Contains($"The red's tests ran on it: `{Price}`", Assert.Single(rig.Repo.Said, s => s.Body.Contains("harness:gate:green", StringComparison.Ordinal)).Body);
+    }
+
     [TheoryOn("linux")]
     [InlineData(null)]
     // Test-only and sorted obvious, it would land unread: a name gone sends it to be read.
