@@ -28,6 +28,9 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
     // How often a voyage's seat is sent back to a red of its repository's guards; past it the push goes up red.
     const int GuardReturns = 2;
 
+    // How long a machine that gave a voyage no build turn leaves its story to the others.
+    internal static readonly TimeSpan TurnlessHold = TimeSpan.FromHours(2);
+
     // What a job stopped while its guards judged has to deliver the ending its seat left: within what the
     // host's stop gives its running jobs to end (HarnessLoop.StopAsync).
     static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(45);
@@ -145,6 +148,7 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         await ctx.Fire(Item, "Started", n, log, ct);
         if (!labels.Contains(Labels.Claimed)) await board.AddLabels(n, Labels.Claimed);
         var claimedAt = DateTimeOffset.UtcNow;
+        ctx.Leases.ForgetUnanswered(JobContext.HolderOf(Item));
         _openAtClaim = (await ctx.Repos.PrsOf(n, "open", ct)).Select(p => (p.Repo, p.Number)).ToHashSet();
         var axe = claimedAt.AddMinutes(Step.Minutes - 5);
 
@@ -1203,6 +1207,17 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return (await DeadVoyages(ctx, n, ct, (claimedAt, DateTimeOffset.UtcNow))).Tries >= 2 ? ctx.Texts.ThisDeadStalls : ctx.Texts.NextDeadStalls;
         }
 
+        // A voyage that pushed nothing and whose last request for a build turn was never granted could build nothing:
+        // the machine's failure, said with no voyage marker. Null when it was granted one or never asked.
+        (string Said, int Minutes, DateTimeOffset Until)? Turnless()
+        {
+            if (pushed || ctx.Leases.UnansweredSince(JobContext.HolderOf(Item)) is not { } since) return null;
+            var now = DateTimeOffset.UtcNow;
+            var minutes = (int)(now - since).TotalMinutes;
+            var text = HarnessTexts.Fill(ctx.Texts.NoBuildTurn, ("machine", ctx.Options.Machine), ("minutes", minutes), ("hours", (int)TurnlessHold.TotalHours));
+            return ($"{text} {ctx.Texts.Signature}", minutes, now + TurnlessHold);
+        }
+
         // Held as the analyst's `hand` holds a story, a red too: no analysis or voyage takes it until a hand lifts it.
         async Task<Ending> Held(string words, string why)
         {
@@ -1290,6 +1305,11 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             }
             if (await OnMainsRed(null) is { } mainsOff) return await WaitsOnMain(mainsOff, handoff);
             if (await CiAgain(null, handoff) is { } ranOff) return ranOff;
+            if (Turnless() is { } idle)
+            {
+                await Say($"{Words(handoff)}\n\n{idle.Said}");
+                return new Ending($"handed off, nothing pushed: no build turn in {idle.Minutes} min", "HandedOff", HeldUntil: idle.Until);
+            }
             await Say($"{Words(handoff)}\n{Markers.Voyage}\n{Markers.VoyageFrom(claimedAt)}");
             return new Ending("handed off, nothing pushed", "HandedOff");
         }
@@ -1366,6 +1386,12 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
             return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head");
         }
         if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null);
+        // A seat that left a PR's words ended by them, and a second silent one in a row is the agent's failure.
+        if (silent.Length == 0 && Out("pr.md").Length == 0 && Turnless() is { } cut)
+        {
+            await Say(cut.Said);
+            return new Ending($"voyage ended ({why}) with nothing pushed: no build turn in {cut.Minutes} min", "Unfinished", HeldUntil: cut.Until);
+        }
         var next = silent.Length > 0 ? $"{ctx.Texts.SeatSilentTwice} {await Next()}" : await Next();
         await Say(Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", next)), claimedAt) + silent);
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);

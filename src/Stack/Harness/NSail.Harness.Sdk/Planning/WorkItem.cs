@@ -17,7 +17,9 @@ namespace NSail.Harness.Planning;
 // Suites: a Gate that runs every browser suite whole (a pin's with no verdict at its head, its worker
 // running no Command, on a machine that runs every browser suite of the fleet), so it holds a browser
 // and a suite's build turn as a cut's suite does.
-public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, string Why, string? Workflow = null, string? Sha = null, string? PrRepo = null, string? Worker = null, string? ProductName = null, string? Tag = null, bool Browserless = false, string? Ahead = null, bool Suites = false)
+// PastLimit: a Dev with no PR that is no new work, so the machine's limit on its building stories does not hold it: a red's fix,
+// which its Tier does not tell when it wears `bug`, or the carry of a fix its line already holds.
+public sealed record WorkItem(WorkKind Kind, int? Story, int? Pr, string Tier, string Why, string? Workflow = null, string? Sha = null, string? PrRepo = null, string? Worker = null, string? ProductName = null, string? Tag = null, bool Browserless = false, string? Ahead = null, bool Suites = false, bool PastLimit = false)
 {
     // What a Release's rehearsal says of itself (its Why): its suite on main's head, stopping at the verdict.
     public const string Rehearsal = "rehearsal";

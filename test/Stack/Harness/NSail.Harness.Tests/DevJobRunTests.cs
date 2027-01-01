@@ -1952,7 +1952,7 @@ public partial class DevJobRunTests : IDisposable
 
     // A seat that does what it is given in its checkout and ends with a PR's words, or dies after it.
     // Its ending is the file it names (none for a seat that dies with that exit code).
-    sealed class Acting(Func<string, Task> act, Exception? dies = null, string? file = "pr.md", int exit = 0) : IAgent
+    sealed class Acting(Func<string, Task> act, Exception? dies = null, string? file = "pr.md", int exit = 0, bool timedOut = false) : IAgent
     {
         public string Driver => "test";
 
@@ -1961,7 +1961,7 @@ public partial class DevJobRunTests : IDisposable
             await act(run.WorkDir);
             if (dies is not null) throw dies;
             if (file is not null) await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".voyage", "out", file), "fix(stack): words\n\nThe words.", ct);
-            return new AgentResult(exit, false, null, false, null);
+            return new AgentResult(exit, timedOut, null, false, null);
         }
 
         public Task<IReadOnlyDictionary<string, string>> ScriptEnvironment(string name, string workDir, CancellationToken ct)
