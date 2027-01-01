@@ -165,6 +165,14 @@ public sealed class ShimTests : IDisposable
         Assert.Equal(["take", "dotnet test S.sln -maxcpucount:4 held=1", "give"], Said());
     }
 
+    [FactOn("unix")]
+    public async Task ACommandThatNamesItsOwnWidthKeepsIt()
+    {
+        await ShimWith(new() { ["HARNESS_BUILD_NODES"] = "1" }, "build", "S.sln", "-maxcpucount:2");
+
+        Assert.Equal(["take", "dotnet build S.sln -maxcpucount:2 held=1", "give"], Said());
+    }
+
     Task<int> Shim(params string[] args)
     {
         return ShimWith([], args);
