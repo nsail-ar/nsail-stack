@@ -29,7 +29,7 @@
     @if (TableMounted)
     {
         <NsTable TRow="TestModel" Rows="Page" Title="Líneas" RowEditor="editor"
-                 NewRow="NewRow" NewRowEmpty="Blank" OnRowCommit="Commit" OnRowRemove="RemoveRow">
+                 NewRow="NewRow" NewRowEmpty="Blank" OnRowCommit="Commit" OnRowConfirmed="Confirmed" OnRowRemove="RemoveRow">
             <HeaderContent>
                 <NsTh For="() => context.Name" />
             </HeaderContent>
@@ -72,6 +72,13 @@
     [Parameter]
     public bool AnswersEmpty { get; set; } = true;
 
+    /// <summary>Whether the table declares that its written rows end at their own confirm.</summary>
+    [Parameter]
+    public bool Ends { get; set; }
+
+    /// <summary>The rows the screen was told about, in order.</summary>
+    public List<string> Told { get; } = [];
+
     public int Submits { get; private set; }
 
     /// <summary>How many rows the collection holds — the factory appends before returning, so a
@@ -86,6 +93,10 @@
     public int Commits { get; private set; }
 
     DataPage<TestModel> Page => DataPage<TestModel>.From(_rows);
+
+    EventCallback<TestModel> Confirmed => Ends
+        ? EventCallback.Factory.Create<TestModel>(this, row => Told.Add(row.Name))
+        : default;
 
     Func<TestModel, bool>? Blank => AnswersEmpty ? Empty : null;
 

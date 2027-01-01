@@ -940,8 +940,9 @@
         // A GRID's own Enter: the row is confirmed and the cursor keeps going down the column
         // being typed in -- the next row opened for it where the host opens one row at a time,
         // and a new row where there is none below, which is a counter writing a sale line after
-        // line without reaching for the mouse. Never the document: a grid is a FIELD of the
-        // document it stands in, and confirming a line is not saving a sale.
+        // line without reaching for the mouse. A row that ends at its own confirm (ns-row-ends)
+        // is confirmed and nothing else. Never the document: a grid is a FIELD of the document it
+        // stands in, and confirming a line is not saving a sale.
         const grid = target.closest(".ns-cells");
         const row = grid ? target.closest(CELL_ROW) : null;
 
@@ -1048,6 +1049,10 @@
     // `step` is which way the cursor goes and `adding` whether running out of rows means making
     // one: Enter walks DOWN and writes the next line where there is none, and the arrows walk
     // either way and stop at the ends -- a grid is not a ring.
+    //
+    // A row marked ns-row-ends (NsTable's OnRowConfirmed) gives Enter no move: the press tells
+    // the screen, which places the cursor itself, so the arrows leave such a row by a control
+    // that commits and tells nobody.
     async function advanceCells(grid, from, row, step, adding) {
         const cell = from.closest("td");
         const column = cell ? cell.cellIndex : -1;
@@ -1056,9 +1061,12 @@
         if (at < 0)
             return;
 
+        const ends = adding && row.classList.contains("ns-row-ends");
+
         await frame();
 
-        const commit = rowAt(grid, at)?.querySelector(".ns-row-commit");
+        const open = rowAt(grid, at);
+        const commit = (adding ? null : open?.querySelector(".ns-row-leave")) ?? open?.querySelector(".ns-row-commit");
 
         // Leaving an open row is CLOSING it, and the only thing that may close it is the row's
         // own Confirmar: a host that opens one row at a time greys every other row's pencil
@@ -1073,6 +1081,13 @@
 
             if (!closed)
                 return;
+        } else if (ends) {
+            open?.querySelector(".ns-row-end")?.click();
+        }
+
+        if (ends) {
+            rest(grid, at);
+            return;
         }
 
         if (rowAt(grid, at + step)) {
@@ -1102,8 +1117,8 @@
 
     // Enter that a field answered ITSELF (data-ns-row-enter): the autocomplete took the one
     // article the code names, or found nothing to resolve, and the policy above left the
-    // keystroke to it. The cursor is still in the box, so the row it stands in is confirmed and
-    // the next one opened exactly as Enter does in a cell. Outside a grid it is nothing.
+    // keystroke to it. The cursor is still in the box, so the row it stands in is answered
+    // exactly as Enter in a cell answers it. Outside a grid it is nothing.
     function confirmRow() {
         const from = document.activeElement;
 
@@ -1135,7 +1150,7 @@
     }
 
     // Where the cursor comes to rest when the move was not made -- the arrows ran out of grid,
-    // or the last row was confirmed and there is no way in to press: the row the keystroke
+    // the row ends at its own confirm and the screen placed no cursor, or the last row was confirmed and there is no way in to press: the row the keystroke
     // confirmed, on its own pencil, which is both what names that row and the way back into it.
     // Confirming a row takes its boxes off the screen with the cursor inside them, and a
     // keystroke never drops the focus on the document body (WCAG 2.4.3) -- it is the answer a

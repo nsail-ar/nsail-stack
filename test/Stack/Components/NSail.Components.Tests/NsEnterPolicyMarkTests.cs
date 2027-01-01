@@ -238,6 +238,45 @@ public sealed class NsEnterPolicyMarkTests : BunitContext, IAsyncLifetime
         Assert.Null(cut.Find(".ns-row-commit").GetAttribute("data-ns-field"));
     }
 
+    /// <summary>What a table says of each row when its written rows end at their own confirm: the
+    /// open new row is the one that keeps Enter's usual answer. Both controls the keys press
+    /// there are out of a hand's reach.</summary>
+    [Fact]
+    public async Task ATableWhoseRowsEnd_MarksEveryRowButTheNewOne()
+    {
+        var cut = Render<TableFormHost>(p => p.Add(x => x.Ends, true));
+
+        await cut.InvokeAsync(() => cut.Find(".ns-cells-add").Click());
+        Assert.DoesNotContain("ns-row-ends", cut.Find(".ns-cells tbody tr").ClassList);
+
+        await cut.InvokeAsync(() => cut.Find(".ns-row-commit").Click());
+        Assert.Contains("ns-row-ends", cut.Find(".ns-cells tbody tr").ClassList);
+        AssertUndrawn(cut.Find(".ns-row-end"));
+
+        await cut.InvokeAsync(() => cut.Find(".ns-row-edit").Click());
+        Assert.Contains("ns-row-ends", cut.Find(".ns-cells tbody tr").ClassList);
+        AssertUndrawn(cut.Find(".ns-row-leave"));
+    }
+
+    [Fact]
+    public async Task ATableThatDeclaresNothing_CarriesNoneOfIt()
+    {
+        var cut = Render<TableFormHost>();
+
+        await cut.InvokeAsync(() => cut.Find(".ns-cells-add").Click());
+        Assert.Empty(cut.FindAll(".ns-row-ends, .ns-row-undrawn"));
+
+        await cut.InvokeAsync(() => cut.Find(".ns-row-commit").Click());
+        Assert.Empty(cut.FindAll(".ns-row-ends, .ns-row-undrawn"));
+    }
+
+    static void AssertUndrawn(AngleSharp.Dom.IElement control)
+    {
+        Assert.Contains("ns-row-undrawn", control.ClassList);
+        Assert.Equal("true", control.GetAttribute("aria-hidden"));
+        Assert.Equal("-1", control.GetAttribute("tabindex"));
+    }
+
     /// <summary>A grid nobody types into is READ, so its Enter is the document's and not the
     /// row's — the mark is the way in, never the table.</summary>
     [Fact]

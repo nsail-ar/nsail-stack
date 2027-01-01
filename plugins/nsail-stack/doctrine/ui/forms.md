@@ -280,7 +280,9 @@ What it never does is save a document in the middle of being written:
   write to still send the question the line above keeps for them.
 - **In a grid cell or a list-editor row, Enter confirms the row and the cursor keeps going down
   the column it was typing in**; on the last row it adds one, which is a counter writing a sale
-  line after line without reaching for the mouse. It never submits the document: a grid is a
+  line after line without reaching for the mouse. In a table whose written rows end at their own
+  confirm (`NsTable.OnRowConfirmed`, [hosts.md](hosts.md)) Enter confirms the row, opens no other
+  and adds none, and the cursor is the screen's. It never submits the document: a grid is a
   FIELD of the document it stands in, and confirming a line is not saving a sale
   ([hosts.md](hosts.md)). A searching lookup in the row gives that Enter itself, after what the
   key resolved — the policy leaves it the key on a mark that holds from its first render
@@ -316,14 +318,17 @@ committed by. What the key adds is the MOVE, which is a DOM gesture and belongs 
 *Focus on open*'s reason. The Agregar it presses is always the HOST's: a page that draws the add
 control out of its own chrome turns the bar's off, and the host keeps the same control undrawn
 beside its rows ([hosts.md](hosts.md)) — so the key never reaches for a control the page owns,
-and the last row writes the next line on every grid in the house. **Where the move cannot be
-made the cursor stays in the row the keystroke confirmed, on that row's own Editar** — never the
+and the last row writes the next line on every grid whose rows do not end at their own confirm.
+In one whose rows do, Enter makes no move at all: each row says so (`ns-row-ends`), a new one
+never does, and the press tells the screen. **Where no move is made, and the screen placed no
+cursor, it stays in the row the keystroke confirmed, on that row's own Editar** — never the
 document body, which is where a confirmed row's boxes leave it on their way off the screen (WCAG
 2.4.3, and the answer a refused row already gets).
 
 The policy cannot be proved at the bUnit layer — AngleSharp performs no implicit form submission
-— so what the tests there hold is the marks it reads (`NsEnterPolicyMarkTests`), and the
-keystrokes themselves are walked in a browser.
+— so what the tests there hold is the marks it reads (`NsEnterPolicyMarkTests`). Over a table both
+answers are pressed with real keys in the Stack's own browser suite (`NsTableEnterBrowserTests`);
+the other keystrokes are walked in each product's.
 
 ---
 

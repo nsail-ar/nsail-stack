@@ -322,6 +322,16 @@ are asked in that same breath, for the reason and through the walk the list's ar
   of a grid a page adds to from its own chrome writes the next line like every other grid's. It
   never submits the document the grid stands in: the whole policy is one place
   ([forms.md](forms.md), *Enter*).
+- **A screen with a scan box over its table declares that written rows end at their own confirm:
+  `NsTable.OnRowConfirmed`.** There the next keys after Enter are the reader's, and a row opened
+  below would take the barcode as its quantity. Enter then confirms the row, opens no other and
+  adds none, on the last row too, and the handler is told which row it was and places the cursor;
+  the row's own tick tells it the same, and so does Enter in a box the row draws without being
+  open. A row refused stays open with the cursor in it, and the screen is not told; nor is it told
+  of a new row, of one the arrows leave or of one the document's submit confirms. A NEW row keeps
+  the answer above: whoever pressed Agregar is typing lines, so Enter adds the next. The listener
+  is the declaration, so a table that says its rows end cannot leave the cursor to nobody, and
+  one that says nothing goes down the column.
 - **A row opened by Agregar has the cursor in its first box that takes typing**, whoever pressed
   it — the pointer on the bar, a page's own `Add()` from its chrome, or Enter on the last row —
   and whatever held the cursor before: the row a person just asked for is where the next scan or
@@ -331,9 +341,9 @@ are asked in that same breath, for the reason and through the walk the list's ar
   A grid that also selects draws its tick on that row too, and the tick is passed over: nobody
   types into it, and a scan sent there lands nowhere. An `Add()` the host refuses (a row open, the Runner busy) moves nothing, and a grid nobody
   added to takes no cursor when its screen loads.
-- **Where the move cannot be made the cursor stays in the row the keystroke confirmed**, on that
+- **Where no move is made the cursor stays in the row the keystroke confirmed**, on that
   row's own Editar — the arrows at either end of the grid, a last row with nothing left to add
-  to. Confirming a row takes its boxes off the screen with the cursor inside them, and a
+  to, a row that ends at its own confirm on a screen that placed no cursor. Confirming a row takes its boxes off the screen with the cursor inside them, and a
   keystroke that drops the focus on the document body leaves the reader nowhere (WCAG 2.4.3):
   it is the same answer a refused row already gets, which is the row itself.
 - **Up and Down make that same move either way, Left and Right stay the caret's, F2 opens the

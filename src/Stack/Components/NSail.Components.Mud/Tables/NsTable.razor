@@ -126,13 +126,19 @@
                             @RowEditor!(item)
                         </CascadingValue>
                         @* ns-row-commit and ns-row-edit below are what Enter inside a cell presses: the
-                           key confirms the row and opens the one under it by running these very
-                           controls, so there is no second path a row is committed by (ns.js, the Enter
-                           policy). *@
+                           key confirms the row and, unless its written rows end there (OnRowConfirmed), opens the
+                           one under it by running these very controls, so there is no second path a row
+                           is committed by (ns.js, the Enter policy). *@
                         <NsTd>
-                            <NsStack Horizontal Gap="NsSize.Sm" Align="NsAlign.Center" Justify="NsAlign.End">
-                                <NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Class="ns-row-commit" Icon="@NsIcons.Check" Label="@Strings.Translate("Actions.Confirm")" Disabled="IsRunning" OnClick="@(() => Commit(item))" />
+                            <NsStack Horizontal Gap="NsSize.Sm" Align="NsAlign.Center" Justify="NsAlign.End" Class="@UndrawnSeat">
+                                <NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Class="ns-row-commit" Icon="@NsIcons.Check" Label="@Strings.Translate("Actions.Confirm")" Disabled="IsRunning" OnClick="@(() => Confirm(item))" />
                                 <NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Icon="@NsIcons.Close" Label="@Strings.Translate("Actions.Cancel")" Disabled="IsRunning" OnClick="@(() => Cancel(item))" />
+                                @if (RowsEnd)
+                                {
+                                    @* What the arrows press: the same commit, on the way to another row, so
+                                       the screen is not told and takes no cursor from the move. *@
+                                    <button type="button" class="ns-row-leave ns-row-undrawn" tabindex="-1" aria-hidden="true" disabled="@IsRunning" @onclick="@(() => Commit(item))" @onclick:stopPropagation="true"></button>
+                                }
                             </NsStack>
                         </NsTd>
                     </CascadingValue>
@@ -144,7 +150,7 @@
                 @if (Editable)
                 {
                     <NsTd>
-                        <NsStack Horizontal Gap="NsSize.Sm" Align="NsAlign.Center" Justify="NsAlign.End">
+                        <NsStack Horizontal Gap="NsSize.Sm" Align="NsAlign.Center" Justify="NsAlign.End" Class="@UndrawnSeat">
                             @* The row's two controls carry the hooks the grid's keys press (ns.js): F2 opens
                                the row the cursor is on, Delete removes it through whatever confirmation
                                that button already asks for. The chord is declared on every row, and
@@ -153,6 +159,12 @@
                             @if (OnRowRemove.HasDelegate)
                             {
                                 <NsButton As="NsAs.Inline" Breakpoint="NsBreakpoint.Never" Class="ns-row-delete" Icon="@NsIcons.Delete" Label="@Strings.Translate("Actions.Delete")" Disabled="IsBusy || IsRunning" OnClick="@(() => Remove(item))" />
+                            }
+                            @if (RowsEnd)
+                            {
+                                @* What Enter presses from a box this row draws without being open: there is
+                                   nothing to confirm, and the screen is told all the same. *@
+                                <button type="button" class="ns-row-end ns-row-undrawn" tabindex="-1" aria-hidden="true" @onclick="@(() => OnRowConfirmed.InvokeAsync(item))" @onclick:stopPropagation="true"></button>
                             }
                         </NsStack>
                     </NsTd>
@@ -594,9 +606,10 @@ else
     // whether or not a row is open (ns-mud.css), and there is no header and no count to match.
     //
     // ns-cells says the rows of this grid are TYPED INTO, which is what gives Enter its meaning
-    // inside one: confirm the row and keep going down the column, never submit the document the
-    // grid is a field of (ns.js, the Enter policy). A grid offering no way into a row is read,
-    // not filled in, so its Enter is the document's.
+    // inside one: confirm the row and keep going down the column — or end there, on a row marked
+    // ns-row-ends — and never submit the document the grid is a field of (ns.js, the Enter
+    // policy). A grid offering no way into a row is read, not filled in, so its Enter is the
+    // document's.
     //
     // ns-table-pages says this grid drew a PAGER — a query's Page mode, or a held list long enough
     // to page — which is the kind whose rows are safe to hand to the surface's own scroll once
@@ -647,6 +660,7 @@ else
     string GetRowClasses(TRow row)
     {
         return new NsClassBuilder(OnRowClick.HasDelegate ? "cursor-pointer" : null)
+            .Add("ns-row-ends", RowsEnd && !(_editingIsNew && IsEditing(row)))
             .Add(RowClass?.Invoke(row))
             .ToString();
     }
@@ -702,6 +716,16 @@ else
     /// Problem — either keeps the row open; anything else closes the editor.</summary>
     [Parameter]
     public EventCallback<RowEditEventArgs<TRow>> OnRowCommit { get; set; }
+
+    /// <summary>Supplying it makes the table's written rows end at their own confirm, and says
+    /// which one did — for a screen whose next keystroke belongs elsewhere, a scan box over the
+    /// table: Enter confirms the row, opens no other and adds none, and the handler places the
+    /// cursor. A row still new keeps Enter's usual answer, adding the next one.
+    /// <para>Raised once the row closed by Enter or by its confirm control, and on Enter in a box
+    /// a row draws without being open. Never for a refused row, a new one, a move by the arrows
+    /// or the document's submit. It needs a <see cref="RowEditor"/>.</para></summary>
+    [Parameter]
+    public EventCallback<TRow> OnRowConfirmed { get; set; }
 
     /// <summary>The row leaves the collection: the delete control, cancelling a row that was
     /// never confirmed, or the document's submit taking back a new row nobody typed into
@@ -937,6 +961,14 @@ else
     // add, the pencil, the delete, the open editor itself — goes with it (NsCollectionBase).
     bool Editable => RowEditor is not null && ParentWritable;
 
+    // Whether a written row ends at its own confirm, which is what the presence of a listener
+    // declares.
+    bool RowsEnd => Editable && OnRowConfirmed.HasDelegate;
+
+    // The undrawn controls are out of flow, and without a positioned ancestor inside the grid's
+    // own scroller each would add its row's height to the page's.
+    string? UndrawnSeat => RowsEnd ? "relative" : null;
+
     // One row at a time: while an editor is open every other row's controls are inert, so
     // there is no half-typed row to lose track of and no order to resolve between two.
     bool IsBusy => _editing is not null;
@@ -1020,6 +1052,22 @@ else
         }
 
         return await Commit(row);
+    }
+
+    // The row's own tick, which Enter presses too: the one close the screen is told about.
+    async Task Confirm(TRow item)
+    {
+        var written = IsEditing(item) && !_editingIsNew;
+
+        if (!await Commit(item) || !written || !OnRowConfirmed.HasDelegate)
+        {
+            return;
+        }
+
+        // Without it a handler that takes its time would hold the row open on screen.
+        StateHasChanged();
+
+        await OnRowConfirmed.InvokeAsync(item);
     }
 
     /// <summary>Confirms the row and answers whether it took, which is what the document's

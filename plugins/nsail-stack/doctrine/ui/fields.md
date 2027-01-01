@@ -1034,7 +1034,8 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   (the box stops the key while its list is open, rows or entries alone, and holds the dialog's
   Escape: [menus.md](menus.md)). One answer is taken by
   the first Enter, and inside a `.ns-cells` row that same Enter then confirms the row and opens the
-  next (`nsapp.confirmRow`, ns.js), so the row is confirmed once, after the take and never before
+  next, or none where the table's written rows end at their own confirm ([hosts.md](hosts.md))
+  (`nsapp.confirmRow`, ns.js), so the row is confirmed once, after the take and never before
   the product is resolved. The grid's policy leaves EVERY Enter in a searching box to the box,
   on a posture the box stamps from its first render (`data-ns-row-enter`) and never on its state:
   a reader's burst can land its Enter before the render that writes `data-ns-commits`, and the
