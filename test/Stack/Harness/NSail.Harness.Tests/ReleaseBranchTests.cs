@@ -58,6 +58,13 @@ public partial class ReleaseBranchTests
     }
 
     [Fact]
+    public void ACaseIsEscapedForTheRunnerAndForTheBuildThatHandsItOver()
+    {
+        Assert.Equal(@"FullyQualifiedName~A.B|DisplayName=C.D\(typed: %2220-3%22%2C rate: %225%25%3B%22\)", ReleaseJob.Filter(["A.B"], ["C.D(typed: \"20-3\", rate: \"5%;\")"]));
+        Assert.Equal(@"DisplayName=C.D\(width: 390\)", ReleaseJob.Filter([], ["C.D(width: 390)"]));
+    }
+
+    [Fact]
     public void TheFixesAreTheSquashesOfTheStorysPrs()
     {
         var log = "aaa test(shop): a dwell read is taken again (#2917)\nbbb fix(sales): something else (#2915)\nccc docs: (#2917) named mid-subject\n";

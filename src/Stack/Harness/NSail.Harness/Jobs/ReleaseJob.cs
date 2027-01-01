@@ -1197,13 +1197,16 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
             && prs.Contains(n);
     }
 
-    // The runner's filter for these tests, and for these theory cases by display name, its operators escaped.
+    // The runner's filter for these tests, and for these theory cases by display name. A case is escaped
+    // for its two readers: the runner's operators, then the characters MSBuild, which `dotnet test` hands
+    // the filter to as a property, would split or unescape it at.
     internal static string Filter(IReadOnlyList<string> names, IReadOnlyList<string>? cases = null)
     {
-        return string.Join('|', [.. names.Select(n => $"FullyQualifiedName~{n}"), .. (cases ?? []).Select(c => $"DisplayName={Operator().Replace(c, @"\$0")}")]);
+        return string.Join('|', [.. names.Select(n => $"FullyQualifiedName~{n}"), .. (cases ?? []).Select(c => $"DisplayName={Split().Replace(Operator().Replace(c, @"\$0"), m => $"%{(int)m.Value[0]:X2}")}")]);
     }
 
     [GeneratedRegex(@"[\\()&|=!~]")] private static partial Regex Operator();
+    [GeneratedRegex("[%\",;]")] private static partial Regex Split();
     [GeneratedRegex(@"\b([0-9a-f]{40})\b")] private static partial Regex RedSha();
 
     [GeneratedRegex(@"^[\s>]*Failed ([\w.]+)", RegexOptions.Multiline)] private static partial Regex FailedLine();

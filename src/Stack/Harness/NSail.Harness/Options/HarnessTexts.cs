@@ -248,6 +248,7 @@ public sealed class HarnessTexts
     public string RedAstray { get; set; } = "This red's fix, PR #{pr}, merged into `{base}` and not into `{default}`: a release job reads a red's fix on `{default}` and carries it from there, so no merge it waits for is coming.\n\n`hand`: no release job takes it again until a hand lifts it. Lifted with a merged PR into `{default}` that names this story (a title that opens with `{key}#{story}:`), that merge is proved, carried and cut; lifted with none, the red goes on as one with no fix.";
     public string RedIdle { get; set; } = "The release job still ends with nothing done on this red, {minutes} min after its fix merged: {why}.\n\n`hand`: no release job takes it again until a hand lifts it.";
     public string NamedRan { get; set; } = "The red's tests ran on it: {tests}.";
+    public string NamedNone { get; set; } = "None of the red's tests ran on it, for the run ended before any did: {tests}.";
     public string NamedGone { get; set; } = "No test runs by the name of {tests} (renamed or removed), so the fix is read.";
     public string DoneOwesMain { get; set; } = "This story's fix merged into `{branch}` ({prs}) and `{default}` does not hold it yet: `{verdict}` would end the story short of its carry. The analysis ends `ready`, for the builder to carry it; a fix `{default}` must not get wears `no-carry`, a hand's label.";
     // A story now built on a line's branch (`{line}`) whose branch on the remote was born on the default one.

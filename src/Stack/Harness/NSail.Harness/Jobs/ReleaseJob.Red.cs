@@ -321,6 +321,7 @@ public sealed partial class ReleaseJob
         {
             if (r.Failed is not { } failed) return (await Suite(product, null, dir, step, log, stop, keep: false), "", false);
             var (result, gone) = await RunFailed(product, r, dir, step, log, stop);
+            if (result.ExitCode != 0 && !RanAny(result.Output)) return (result, HarnessTexts.Fill(ctx.Texts.NamedNone, ("tests", Tests(failed))), false);
             var there = failed.Except(gone).ToList();
             var said = new List<string>();
             if (there.Count > 0) said.Add(HarnessTexts.Fill(ctx.Texts.NamedRan, ("tests", Tests(there))));
