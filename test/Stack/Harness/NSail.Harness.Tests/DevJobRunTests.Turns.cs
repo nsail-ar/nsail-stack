@@ -77,7 +77,8 @@ public partial class DevJobRunTests
         {
             Assert.DoesNotContain(Markers.Voyage, c.Body, StringComparison.Ordinal);
             Assert.Contains($"{new HarnessOptions().Machine} gave this voyage no build turn: it waited 50 min", c.Body, StringComparison.Ordinal);
-            Assert.Contains(Markers.Sailed, c.Body, StringComparison.Ordinal);
+            Assert.DoesNotContain(Markers.Sailed, c.Body, StringComparison.Ordinal);
+            Assert.Contains(Markers.Uncounted, c.Body, StringComparison.Ordinal);
             Assert.Equal(file is not null, c.Body.Contains("The words.", StringComparison.Ordinal));
         });
     }

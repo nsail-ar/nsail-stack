@@ -120,7 +120,7 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
                     LogPath: logPath,
                     Marketplace: dir,
                     Mcp: mcp,
-                    Tools: [$"mcp__{ReadServer}__*"]), ct);
+                    Tools: [$"mcp__{ReadServer}__*"]), ct, n);
             }
             finally
             {
@@ -369,8 +369,12 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         if (refusal is null && result.ApiFailure is { } failure)
         {
             var kind = failure.Exit is null ? Markers.FailedApi : Markers.SilentSeat;
-            if (await ctx.ProviderEnded(n, kind, HarnessTexts.Fill(ctx.Texts.AnalysisProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said)), failure.Said, ct)) throw new AgentApiException(failure, result.Result);
+            if (await ctx.ProviderEnded(n, kind, HarnessTexts.Fill(ctx.Texts.AnalysisProviderEnded, ("machine", ctx.Options.Machine), ("why", failure.Said)), ct)) throw new AgentApiException(failure, result.Result);
             (silent, twice) = ($"\n{Markers.ProviderEnded(kind)}", $"{ctx.Texts.SeatSilentTwice} ");
+        }
+        else if (result.TurnsSpent)
+        {
+            twice = $"{ctx.Texts.TurnsSpentFirst} ";
         }
 
         // The second death in a row since a hand last lifted a hold is not sent a third time;

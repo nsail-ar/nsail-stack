@@ -10,7 +10,7 @@ using NSail.Harness.Repositories;
 namespace NSail.Harness;
 
 // The harness's own protocol on a PR's thread, in HTML comments people do not see: the gate's verdict
-// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>`, `harness:gate:by:<sha>:<machine>:<version>` and the stack beside a verdict are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head), and `harness:unlinked-pr` on a PR that names no story.
+// at a head (`harness:gate:<green|red>:<sha>`, or `harness:gate:waits:<sha>:<main>`; `harness:gate:saturated:<sha>`, `harness:gate:late:<sha>`, `harness:gate:failed:<sha>:<main>:<set>`, `harness:gate:lapsed:<sha>`, `harness:gate:whole:<sha>`, `harness:gate:by:<sha>:<machine>:<version>` and the stack beside a verdict are no verdict) and the reviewer's (`<review marker>:<clean|findings>:<sha>`; `<review marker>:answered:<sha>` is a builder's words answering findings at an unchanged head), and `harness:unlinked-pr` on a PR that names no story.
 // A marker counts only as a whole HTML comment on its own line, written by the harness's own login or
 // by one of the fleet's (`authors`).
 public sealed class Markers(string review, IReadOnlyCollection<string>? authors = null)
@@ -129,6 +129,14 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     {
         return $"<!-- harness:provider-ended:{kind} -->";
     }
+
+    // Added to the comment that said the agent's API failed the story's seat, once a seat of the story got past it:
+    // until then that comment speaks for every try (JobContext.ProviderEnded).
+    public const string ProviderBack = "<!-- harness:provider-back -->";
+
+    // On the comment of an ending that is not the story's (the machine's, the provider's, a stop, nothing to do):
+    // it is no word between two others (InARow), so what the story counts neither grows nor starts over by it.
+    public const string Uncounted = "<!-- harness:uncounted -->";
 
     // On the comment that names the parts a story sent to other repositories: one story sends them once.
     public const string Elsewhere = "<!-- harness:elsewhere -->";
@@ -919,26 +927,38 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
     }
 
     // How many comments carrying the marker close the thread in a row since a hand lifted a hold:
-    // any other word between them (a seat's, a person's) breaks the run, but not the harness's own lift
-    // nor a voyage's bare end.
+    // any other word between them (a seat's, a person's) breaks the run, but not the harness's own lift,
+    // a voyage's bare end nor an ending that is not the story's.
     public int InARow(IEnumerable<Board.StoryComment> comments, string marker, string login, DateTimeOffset? since = null)
     {
         var run = 0;
         foreach (var c in comments.Where(c => since is null || c.At > since).OrderBy(c => c.At))
         {
-            if (Says(c, LiftOnly, login) || Says(c, SailedOnly, login)) continue;
+            if (Says(c, LiftOnly, login) || Says(c, SailedOnly, login) || Says(c, Uncounted, login)) continue;
             run = Says(c, marker, login) ? run + 1 : 0;
         }
         return run;
     }
 
-    // What the harness's newest comment on the story, its own lifts aside, says ended a job on the provider, with
-    // that comment: null when it says none, as after a seat's words, a voyage's end or any other word of the harness.
+    // The push that did not arrive or the seat that left no result the harness's newest comment on the story tells of,
+    // its own lifts and every other ending that is not the story's aside: null when it tells of neither, as after a
+    // seat's words, a voyage's end or any other word of the harness.
     public (string Kind, Board.StoryComment Said)? ProviderEndedLast(IEnumerable<Board.StoryComment> comments, string login)
     {
-        var last = comments.Where(c => Mine(c.Author, login) && !Says(c, LiftOnly, login)).OrderBy(c => c.At).LastOrDefault();
-        var found = last is null ? null : Regex.Matches(last.Body, @"^<!-- harness:provider-ended:([a-z]+) -->[ \t]*\r?$", RegexOptions.Multiline).LastOrDefault();
-        return found is null ? null : (found.Groups[1].Value, last!);
+        string[] kinds = [UndeliveredPush, SilentSeat];
+        foreach (var c in comments.Where(c => Mine(c.Author, login) && !Says(c, LiftOnly, login)).OrderByDescending(c => c.At))
+        {
+            if (kinds.FirstOrDefault(k => Says(c, ProviderEnded(k), login)) is { } kind) return (kind, c);
+            if (!Says(c, Uncounted, login) && !Says(c, ProviderEnded(FailedApi), login)) return null;
+        }
+        return null;
+    }
+
+    // The comment that tells of the agent's API failing the story's seats, while no seat of the story got past it since.
+    public Board.StoryComment? OutageOf(IEnumerable<Board.StoryComment> comments, string login)
+    {
+        var said = comments.Where(c => Says(c, ProviderEnded(FailedApi), login)).MaxBy(c => c.At);
+        return said is null || Says(said, ProviderBack, login) ? null : said;
     }
 
     // A green names the main it merged: it is that main's green (GateLapsed).
@@ -1157,8 +1177,29 @@ public sealed class Markers(string review, IReadOnlyCollection<string>? authors 
         return Regex.IsMatch(body, $@"^{Regex.Escape(GateRerun(sha))}[ \t]*\r?$", RegexOptions.Multiline);
     }
 
+    // On the gate's comment when a head ran out its clock with no test failed: no verdict (GateAt does not read it),
+    // only the count of such runs in a row at the head (LateAt).
+    public static string GateLate(string sha)
+    {
+        return $"<!-- harness:gate:late:{sha} -->";
+    }
+
+    // Whether the head's last gate since `since` ran out of its time with nothing red: a red, a wait, or a green
+    // that owes no selected run breaks the run, and a saturated machine's says nothing of it.
+    public bool LateAt(IEnumerable<PrNote> thread, string sha, string login, DateTimeOffset? since)
+    {
+        var late = false;
+        foreach (var note in thread.Where(n => Mine(n.Author, login) && (since is null || n.At > since)).OrderBy(n => n.At))
+        {
+            if (Says(note.Author, note.Body, GateLate(sha), login)) late = true;
+            else if (GateAt([note.Body], sha) is { } word && !(word is CiState.Green && SelectedAt([note.Body], sha) is { State: CiState.Pending })
+                || SelectedAt([note.Body], sha) is { State: CiState.Green }) late = false;
+        }
+        return late;
+    }
+
     // On the gate's broke comment when a head ran out its clock on a saturated machine: no verdict
-    // (GateAt does not read it), only the count that lets one such timeout per head be the machine's.
+    // (GateAt does not read it), only the count that lets one such timeout with a test red per head be the machine's.
     public static string GateSaturated(string sha)
     {
         return $"<!-- harness:gate:saturated:{sha} -->";

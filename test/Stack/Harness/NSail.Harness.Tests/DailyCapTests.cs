@@ -82,6 +82,17 @@ public sealed class DailyCapTests : IDisposable
         Assert.Empty(_board.Cards[Story].Comments);
     }
 
+    // Every ending that counts nothing, by the word its record keeps.
+    [Fact]
+    public async Task JobsWhoseEndingIsNotTheStorysAreNoneOfItsTries()
+    {
+        var words = JobEnding.All.Where(e => e.By is not (EndedBy.Story or EndedBy.OutOfTime)).Select(e => e.Result!).Distinct().ToList();
+        Assert.Contains("machine", words);
+        foreach (var word in words) Ran("dev-5", 3, TimeSpan.FromHours(3), result: word);
+
+        Assert.False(await _loop.Capped(Dev(), Story));
+    }
+
     [Fact]
     public async Task AStoryAtItsWorkersCapTakesRulingAndOneSignedComment()
     {
@@ -247,9 +258,9 @@ public sealed class DailyCapTests : IDisposable
         Assert.Equal(0, _history.Seated("dev-5", DateTimeOffset.UtcNow.AddHours(-1)));
     }
 
-    // What bounds a story no machine gives a turn: each such voyage is one of the day's.
+    // The machine's failure is no try of the story's: what bounds it is the hold each such voyage leaves on the machine.
     [Fact]
-    public async Task AVoyageThatGotNoBuildTurnCountsTowardTheCap()
+    public async Task AVoyageThatGotNoBuildTurnDoesNotCountTowardTheCapAndWaitsItsHold()
     {
         _board.Cards[Story].Stage = Stages.InProgress;
         Ran("dev-5", 2, TimeSpan.FromHours(3));
@@ -257,7 +268,8 @@ public sealed class DailyCapTests : IDisposable
 
         await End(new Sits(Dev(), _jobs, seat: true, held: DateTimeOffset.UtcNow + DevJob.TurnlessHold));
 
-        Assert.True(await _loop.Capped(Dev(), Story));
+        Assert.False(await _loop.Capped(Dev(), Story));
+        Assert.True(_loop.BackedOff(Dev()));
     }
 
     [Fact]

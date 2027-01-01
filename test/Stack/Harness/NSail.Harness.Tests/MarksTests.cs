@@ -77,6 +77,21 @@ public class MarksTests
     }
 
     [Fact]
+    public void AnEndingThatIsNotTheStorysIsNoWordBetweenTwoBreaks()
+    {
+        var comments = new[]
+        {
+            Said(1, $"broke\n{Markers.Broke}"),
+            Said(2, $"The voyage ended on the provider.\n{Markers.ProviderEnded(Markers.FailedApi)}\n{Markers.Uncounted}"),
+            Said(3, $"ana stopped it.\n{Markers.Uncounted}"),
+            Said(4, $"broke\n{Markers.Broke}"),
+        };
+
+        Assert.Equal(2, Own.InARow(comments, Markers.Broke, "harness"));
+        Assert.Equal(1, Own.InARow([comments[0], Said(2, $"x\n{Markers.Uncounted}", author: "stranger"), comments[3]], Markers.Broke, "harness"));
+    }
+
+    [Fact]
     public void AHandsLiftStartsTheCountAgain()
     {
         var comments = new[] { Said(1, $"broke\n{Markers.Broke}"), Said(3, $"broke\n{Markers.Broke}") };

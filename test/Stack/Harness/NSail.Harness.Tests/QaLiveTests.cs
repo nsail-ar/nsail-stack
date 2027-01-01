@@ -62,12 +62,16 @@ public class QaLiveTests : IDisposable
         // How a walk its clock ended comes back: with no report.
         public bool Late { get; init; }
 
+        // How one that wrote no report ended, when it is not by its clock.
+        public AgentResult? Ends { get; init; }
+
         public string Driver => "test";
 
         public async Task<AgentResult> Run(AgentRun run, CancellationToken ct)
         {
             Prompt = run.Prompt;
             if (Late) return new AgentResult(-1, true, null, false, null);
+            if (Ends is not null) return Ends;
             await File.WriteAllTextAsync(Path.Combine(run.WorkDir, ".qa", "report.md"), "VERDICT: ok\nIt does what the story says.", ct);
             return new AgentResult(0, false, null, false, null);
         }
@@ -145,7 +149,7 @@ public class QaLiveTests : IDisposable
 
     string? _onLine;
 
-    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false, bool onLine = false, Action<HarnessOptions, MemoryBoard>? arrange = null, bool late = false)
+    async Task<(JobOutcome Outcome, MemoryBoard Board, Walker Walker, string Log)> Walk(Tenant tenant, ProductOptions? shop = null, bool carried = false, bool onLine = false, Action<HarnessOptions, MemoryBoard>? arrange = null, bool late = false, AgentResult? ends = null)
     {
         var merge = await Released(carried, onLine);
         var board = new MemoryBoard();
@@ -163,7 +167,7 @@ public class QaLiveTests : IDisposable
         var repo = new DevJobRunTests.FileRepository(Remote) { Landed = new Merge(merge, DateTimeOffset.UtcNow.AddHours(-1)) };
         if (_onLine is { } fixedThere) repo.Merged.Add(new PrRef(4, "nsail#1: the story", "story/nsail-1", DateTimeOffset.UtcNow.AddHours(-2), "acme/app", fixedThere, "release/shop/1.0"));
         var workspace = new Workspace(Path.Combine(_root, "ws"), Remote, null, 1, "QA", "qa@example.com");
-        var walker = new Walker { Late = late };
+        var walker = new Walker { Late = late, Ends = ends };
         var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
             walker, options, [], new DevJobRunTests.Lines(), new BuildLeases(1));
         var job = new QaJob(new WorkItem(WorkKind.Qa, 1, null, "rest", "rest", Worker: "test"), ctx, new JobHistory(Path.Combine(_root, "history")), tenant);
@@ -212,6 +216,40 @@ public class QaLiveTests : IDisposable
         Assert.True(QaJob.WaitsForTheCut(outcome));
         Assert.DoesNotContain(WorkerTypes.All["Test"].Defaults["NoVerdict"], a => a.AddLabel is not null);
         Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AWalkThatUsedAllItsTurnsSaysSo()
+    {
+        var (outcome, _, _, _) = await Walk(new Tenant("1.1.0"), ends: new AgentResult(1, false, null, false, null) { TurnsSpent = true });
+
+        Assert.Equal("NoVerdict", outcome.Event);
+        Assert.Contains("El walker gastó todos sus turnos.", outcome.Report);
+        Assert.DoesNotContain("exit 1", outcome.Report);
+    }
+
+    // The walker's API failed the walk: it ends on the provider, says so as any seat does, once, and the story waits
+    // where it was. One whose process left no result is a walk with no verdict.
+    [Fact]
+    public async Task AWalkTheAgentsApiEndedEndsOnTheProviderAndIsSaidOnceUntilASeatGetsPastIt()
+    {
+        MemoryBoard? board = null;
+        var standing = $"The review of PR #5 ended on the provider on another: the agent's API did not answer. — harness\n{Markers.ProviderEnded(Markers.FailedApi)}\n{Markers.Uncounted}";
+        var down = new AgentResult(1, false, null, false, "API Error", new AgentApiFailure(529));
+
+        var e = await Assert.ThrowsAsync<AgentApiException>(() => Walk(new Tenant("1.1.0"), ends: down, arrange: (_, b) => board = b));
+
+        Assert.NotNull(HarnessLoop.ProviderWait(e));
+        Assert.Equal(Stages.Released, board!.Cards[1].Stage);
+        Assert.Contains("The QA walk ended on the provider", Assert.Single(board.Cards[1].Comments).Body);
+
+        Dispose();
+        await Assert.ThrowsAsync<AgentApiException>(() => Walk(new Tenant("1.1.0"), ends: down, arrange: (_, b) => (board = b).Cards[1].Comments.Add(new StoryComment(DateTimeOffset.UtcNow.AddHours(-1), standing, "harness", 1))));
+        Assert.Equal(standing, Assert.Single(board.Cards[1].Comments).Body);
+
+        Dispose();
+        var (silent, _, _, _) = await Walk(new Tenant("1.1.0"), ends: new AgentResult(137, false, null, false, null, new AgentApiFailure(null, 137)));
+        Assert.Equal("NoVerdict", silent.Event);
     }
 
     // A story of a release that has a ring is walked at the ring, by the job as by the pass: the walker is given

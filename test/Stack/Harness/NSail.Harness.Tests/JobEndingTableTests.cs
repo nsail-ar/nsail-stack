@@ -41,6 +41,7 @@ public class JobEndingTableTests
         [EndingWait.Limit] = $"what it asked, from `HarnessLoop.{nameof(HarnessLoop.MinLimitBackoff)}` to `HarnessLoop.{nameof(HarnessLoop.MaxLimitBackoff)}`, its item and every pass",
         [EndingWait.Quota] = "the wall's reset, every agent on the machine",
         [EndingWait.Pause] = "the harness pauses until a pass runs the step again and it succeeds",
+        [EndingWait.PassOrHand] = "none: the next pass gates it again; a person lifts the hold, at the second in a row",
         [EndingWait.Analyst] = "the analyst's word",
         [EndingWait.Lapse] = $"the head's pending mark lapses, `HarnessLoop.{nameof(HarnessLoop.PendingGate)}`",
         [EndingWait.Cut] = "the next cut",
@@ -56,6 +57,7 @@ public class JobEndingTableTests
         [EndingHold.Stalled] = "`stalled`",
         [EndingHold.StalledAtSecond] = "`stalled` at the second in a row",
         [EndingHold.StalledAndRulingAtSecond] = "`stalled` and `ruling` at the second in a row, or the first on a story already stalled",
+        [EndingHold.HeldAtSecond] = "`stalled` held for a person, at the second in a row at the PR's head; none with no story, whose head is red",
         [EndingHold.Hand] = "`hand`",
     };
 

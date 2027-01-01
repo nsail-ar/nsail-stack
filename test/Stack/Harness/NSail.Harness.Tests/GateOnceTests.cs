@@ -223,6 +223,16 @@ public class GateOnceTests
     {
         public List<(string Sha, string State)> Statuses { get; } = [];
 
+        // What breaks the gate, once, when its command has written this file.
+        public (string Built, Exception With)? Breaks { get; set; }
+
+        public override Task<string> Login(CancellationToken ct = default)
+        {
+            if (Breaks is not { } breaks || !File.Exists(breaks.Built)) return base.Login(ct);
+            Breaks = null;
+            return Task.FromException<string>(breaks.With);
+        }
+
         public override Task<PullRequest> Pr(int number, CancellationToken ct = default)
         {
             return Task.FromResult(new PullRequest(number, "story", true, "story/nsail-4237", head, false, Base: onto));
@@ -286,6 +296,64 @@ public class GateOnceTests
             Assert.Equal(!waits, outcome.Failed);
             Assert.Contains(waits ? Markers.GateWaits(head, tip) : Markers.Gate(false, head), Assert.Single(repo.Said).Body);
             Assert.Equal((head, waits ? "pending" : "failure"), Assert.Single(repo.Statuses));
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // A gate the machine's disk or git failed says nothing on the PR: no verdict, no status, no comment. A project the
+    // PR lost is raised as a failure to read too, and is the PR's red; a break with no known cause is said there.
+    [TheoryOn("linux")]
+    [InlineData("disk", 0, false)]
+    [InlineData("git", 0, false)]
+    [InlineData("project", 1, true)]
+    [InlineData("unknown", 1, false)]
+    public async Task AGateTheMachineFailedSaysNothingOnThePrAndOneItsFilesFailedIsItsRed(string what, int said, bool red)
+    {
+        var root = Directory.CreateTempSubdirectory("gate-fault").FullName;
+        try
+        {
+            var origin = Directory.CreateDirectory(Path.Combine(root, "origin")).FullName;
+            await Shell.Git(origin, "init", "-q", "-b", "main");
+            await Shell.Git(origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
+            var head = (await Shell.Git(origin, "rev-parse", "HEAD")).Trim();
+            var (gate, built) = (Path.Combine(root, "gate.sh"), Path.Combine(root, "built"));
+            Executable.Write(gate, $"#!/bin/sh\ntouch {built}\n");
+            var options = new HarnessOptions
+            {
+                Machine = "box-b",
+                WorkRoot = Path.Combine(root, "work"),
+                Repositories = [new RepositoryOptions { Name = "acme/app" }],
+                Workers = { ["verify-pr"] = new WorkerOptions { Type = "Verify", Minutes = 45, Command = gate } },
+            };
+            Exception fault = what switch
+            {
+                "disk" => new IOException("No space left on device"),
+                "git" => new GitFault("git rev-parse HEAD: fatal: unable to read tree"),
+                "project" => new FileNotFoundException("src/Shop/Shop.csproj"),
+                _ => new InvalidOperationException("boom"),
+            };
+            var repo = new Based(origin, head, "main") { Breaks = (built, fault) };
+            var board = new MemoryBoard();
+            board.Add(4237, "a story", stage: "In Progress");
+            var workspace = new Workspace(Path.Combine(root, "ws"), origin, null, 1, "Gru", "gru@example.com");
+            var ctx = new JobContext(board, new RepositorySet([(repo, options.Repositories[0])]), new Dictionary<string, Workspace> { [repo.Name] = workspace },
+                new NoAgent(), options, [], new DevJobRunTests.Lines(), new BuildLeases(1))
+            {
+                Pressure = new FixedPressure(null),
+            };
+            var job = new GateJob(new WorkItem(WorkKind.Gate, 4237, Pr, "gate", "no gate at this head", Worker: "verify-pr"), ctx);
+
+            if (red) Assert.True((await job.Run(1, Path.Combine(root, "gate.log"), CancellationToken.None)).Failed);
+            else Assert.Same(fault, await Assert.ThrowsAnyAsync<Exception>(() => job.Run(1, Path.Combine(root, "gate.log"), CancellationToken.None)));
+
+            Assert.Equal(said, repo.Said.Count);
+            Assert.Equal(red ? CiState.Red : null, Markers.GateAt(repo.Said.Select(s => s.Body), head));
+            Assert.Equal(red ? ["failure"] : [], repo.Statuses.Select(s => s.State));
+            Assert.Empty(board.Cards[4237].Comments);
         }
         finally
         {

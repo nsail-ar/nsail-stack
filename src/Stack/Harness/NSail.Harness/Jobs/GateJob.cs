@@ -13,8 +13,8 @@ namespace NSail.Harness.Jobs;
 // merged with today's main, restored, built and tested (the affected set) by the project's gate
 // command, or the repository's builder when the worker names none, in a slot the last build left warm. The verdict is a PR comment carrying the gate's marker
 // (Markers) — the PR itself, readable by any harness — and, when the token may, a commit status too.
-// A red one names what failed, and the planner sends the story to a round; one red by time alone, with
-// nothing failed, stalls the story for the analyst instead (OutOfTime).
+// A red one names what failed, and the planner sends the story to a round; a run out of time with
+// nothing failed is none, and asks for its turn again (OutOfTime).
 public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 {
     public WorkItem Item { get; } = item;
@@ -34,7 +34,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         return TimeSpan.FromMinutes(step.Minutes);
     }
 
-    // The clock this run took, its step's minutes and a pin's browser suites' time: what a red by time says.
+    // The clock this run took, its step's minutes and a pin's browser suites' time: what a run out of it says.
     TimeSpan? _clock;
 
     int Minutes => (int)Math.Ceiling((_clock ?? Timeout(Step)).TotalMinutes);
@@ -137,9 +137,9 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             return await Verdict(prNumber, sha, green: false, HarnessTexts.Fill(ctx.Texts.GateRed, ("why", ctx.Texts.GateUnreadable)), unreadable,
                 "red", new JobOutcome($"red — {unreadable}", Failed: true), log, ct);
         }
-        // A workspace the machine cannot prepare is said in the machine's log alone, and a saturated run
-        // already wrote its own comment (HarnessLoop.Sail).
-        catch (Exception e) when (!ct.IsCancellationRequested && e is not (WorkspaceFault or SharedStepException or MachineSaturated))
+        // A fault of the machine is said in its log alone, and a saturated run already wrote its own comment
+        // (HarnessLoop.Sail).
+        catch (Exception e) when (!ct.IsCancellationRequested && e is not (WorkspaceFault or SharedStepException or MachineSaturated) && !JobEnding.IsMachines(e))
         {
             // Infrastructure is not the PR's red: the comment carries no gate marker and no status is set,
             // so the head stays ungated and the next pass gates it again.
@@ -165,7 +165,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // The builder reads the PR's own files (solution, projects) before it builds: a malformed project or
-    // a missing solution is the PR's red; any other exception (git, provider, disk) is infrastructure.
+    // a missing solution is the PR's red, before anything reads it as the machine's; any other exception (git, provider, disk) is infrastructure.
     internal static bool IsOwnRed(Exception e)
     {
         return e is System.Xml.XmlException or FileNotFoundException or DirectoryNotFoundException;
@@ -523,20 +523,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     }
 
     // What a run says of the head. A clock run out on a machine the kernel reports saturated is the
-    // machine's, once per head: said as infrastructure (no verdict, no status) and gated again after
-    // the backoff — but a whole run's over a green that ran less, which would let that green land. Any
-    // other run out of time with nothing red is red by time alone (OutOfTime). A pin's whole run (whole)
+    // machine's, however many at the head (Saturated). Any other run out of time with nothing red is no verdict
+    // either (OutOfTime). A pin's whole run (whole)
     // that failed only tests main has red without it is green once every suite ran to its end.
     internal async Task<JobOutcome> Judge(int prNumber, string sha, string main, string dir, ShellResult result, ILogger log, CancellationToken ct, string? stack = null, WholeRun? whole = null, string? covered = null)
     {
-        if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading
-            && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha) && !(whole is not null && Thin(bodies, sha)))
-        {
-            if (Dropped(bodies, prNumber, sha, "a run out of time", log) is { } dropped) return dropped;
-            var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
-            await Broke(prNumber, sha, error, log, Markers.GateSaturated(sha));
-            throw new MachineSaturated(error, reading);
-        }
+        var failures = FailureSet(result.Output, dir);
+        var timed = whole is null ? null : whole with { Output = result.Output, Dir = dir };
+        if (await Saturated(prNumber, sha, result, failures.Count > 0, log, ct, timed) is { } dropped) return dropped;
         if (result.ExitCode == 0)
         {
             if (whole is { Short.Count: 0 }) return await WholeGreen(whole, ctx.Texts.GateGreen);
@@ -545,15 +539,14 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             if (whole is not null) text = $"{text} {HarnessTexts.Fill(ctx.Texts.GatePinShort, ("suites", string.Join("; ", whole.Short)))}";
             return await Verdict(prNumber, sha, green: true, text, null, "green", new JobOutcome("green"), log, ct, main, marker: stack);
         }
-        var failures = FailureSet(result.Output, dir);
-        if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct, whole is null ? null : whole with { Output = result.Output, Dir = dir });
+        if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct, timed);
         // A red that is all main's own is not the PR's round: it waits for main to move. The red-main
         // story's own PR is the one that moves it: main's red is its work, whatever part of it the PR
         // already carries, so its red is its round.
-        if (await AllMains(failures, main, ct)) return await Waits(prNumber, sha, main, log, ct, whole: whole is null ? null : whole with { Output = result.Output, Dir = dir });
+        if (await AllMains(failures, main, ct)) return await Waits(prNumber, sha, main, log, ct, whole: timed);
         var why = ctx.Texts.GateRedTests;
         var outcome = new JobOutcome($"red — {why}", Failed: true);
-        if (whole is not null) return await WholeRed(whole with { Output = result.Output, Dir = dir });
+        if (timed is not null) return await WholeRed(timed);
         var red = HarnessTexts.Fill(ctx.Texts.GateRed, ("why", why));
         return await Verdict(prNumber, sha, green: false, covered is null ? red : $"{covered} {red}", Failures(result.Output),
             "red", outcome, log, ct, marker: Markers.GateFailed(sha, main, failures), failed: failures, said: DetailOf(ctx.Texts, result.Output, dir));
@@ -603,6 +596,23 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
+    // A run out of time on a machine the kernel reports saturated ends the job on the machine: no verdict, no status,
+    // and the head is gated again after the backoff. Said on the PR once per head, and again with a green it takes
+    // back. With a test red it is the machine's once per head, and never over a pin's green that ran less. Null for
+    // a run that is not its; the drop where the head holds another verdict.
+    async Task<JobOutcome?> Saturated(int prNumber, string sha, ShellResult result, bool red, ILogger log, CancellationToken ct, WholeRun? whole = null, string? over = null)
+    {
+        if (!result.TimedOut || ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is not { } reading) return null;
+        var bodies = await Bodies(prNumber, ct);
+        var said = Markers.SaturatedAt(bodies, sha);
+        if (red && (said || whole is not null && Thin(bodies, sha))) return null;
+        var (lapse, ended) = await TakenBack(prNumber, sha, bodies, "a run out of time", log, ct, whole, over);
+        if (ended is not null) return ended;
+        var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
+        if (!said || lapse is not null) await Broke(prNumber, sha, error, log, lapse is null ? Markers.GateSaturated(sha) : $"{lapse}\n{Markers.GateSaturated(sha)}");
+        throw new MachineSaturated(error, reading);
+    }
+
     // How many tests or classes a verdict names one by one in one list.
     const int NamedMost = 200;
 
@@ -623,18 +633,12 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
 
     // The selected run's own word, after the green it was owed by: green says what it covered; red takes
     // the green back and is the head's red, its round's work order, unless it is all main's own, which
-    // waits for main to move as a gate's red does; one out of its clock with nothing red is red by time,
-    // but on a saturated machine it is the machine's once per head, as Judge's is: the green it was owed
-    // by is taken back with the broke comment, so the head is gated again after the backoff.
+    // waits for main to move as a gate's red does; one out of its clock ends as Judge's does, and takes the
+    // green it was owed by back with what it says, so the head is gated again.
     internal async Task<JobOutcome> SelectedVerdict(int prNumber, string sha, string main, string dir, ShellResult result, string covered, ILogger log, CancellationToken ct)
     {
-        if (result.TimedOut && ctx.Options.Pressure.Saturated(ctx.Pressure.Read()) is { } reading
-            && await Bodies(prNumber, ct) is var bodies && !Markers.SaturatedAt(bodies, sha) && Markers.SelectedAt(bodies, sha) is { State: CiState.Pending })
-        {
-            var error = HarnessTexts.Fill(ctx.Texts.GateSaturated, ("minutes", Minutes), ("reading", reading));
-            await Broke(prNumber, sha, error, log, $"{Markers.GateLapsed(sha, main)}\n{Markers.GateSaturated(sha)}");
-            throw new MachineSaturated(error, reading);
-        }
+        var failures = FailureSet(result.Output, dir);
+        if (await Saturated(prNumber, sha, result, failures.Count > 0, log, ct, over: main) is { } dropped) return dropped;
         if (result.ExitCode == 0)
         {
             var body = HarnessTexts.Fill(ctx.Texts.GateSelectedVerdict, ("word", "green"), ("sha", sha[..8]), ("text", covered))
@@ -642,7 +646,6 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
             await Repo.Comment(prNumber, body);
             return new JobOutcome("green, its selected run green");
         }
-        var failures = FailureSet(result.Output, dir);
         if (result.TimedOut && failures.Count == 0) return await OutOfTime(prNumber, sha, result.Output, log, ct, over: main);
         if (await AllMains(failures, main, ct)) return await Waits(prNumber, sha, main, log, ct, over: true);
         var why = ctx.Texts.GateSelectedRed;
@@ -706,25 +709,58 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
         }
     }
 
-    // Red by time alone: the clock ran out with nothing red. The verdict says what was green and fires
-    // OutOfTime (the type's default stalls the story for the analyst) instead of a round: no builder can
-    // fix a clock. The story is told with the wake its analyst's verbs are counted by (Verbs).
+    // The clock ran out with nothing red: no verdict. The comment says what was green, the head stays ungated and the
+    // next pass gates it again; a green this run owed its word to, or a pin's that ran less, is taken back with it.
+    // The second in a row at the head holds the story for a hand: no builder can fix a clock, and an analysis has
+    // nothing to read in it. With no story to hold, a pin's, it is red by time alone.
     async Task<JobOutcome> OutOfTime(int prNumber, string sha, string output, ILogger log, CancellationToken ct, WholeRun? whole = null, string? over = null)
     {
         var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Minutes));
-        var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
-        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true, OutOfTime: true), log, ct, whole: whole, over: over, own: false);
-        if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)
+        var green = GreenOf(output, ctx.Texts);
+        var thread = await Repo.Thread(prNumber, ct);
+        var login = await Repo.Login(ct);
+        var lift = Item.Story is { } held ? await ctx.LastLift(held, ct) : null;
+        var second = ctx.Markers.LateAt(thread, sha, login, lift);
+        if (second && Item.Story is null)
         {
-            await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.GateOutOfTimeWakes, ("pr", prNumber), ("head", sha[..8]))} {ctx.Texts.Signature}\n{Markers.Wake(OutOfTimeCause)}");
+            var red = HarnessTexts.Fill(ctx.Texts.GateOutOfTimeRed, ("late", late), ("green", green));
+            return await Verdict(prNumber, sha, green: false, red, null, "a run out of time", new JobOutcome($"red — {late} twice in a row", Failed: true, OutOfTime: true), log, ct, whole: whole, over: over, own: false);
         }
-        return outcome;
+        var (lapse, ended) = await TakenBack(prNumber, sha, [.. ctx.Markers.Bodies(thread, login)], "a run out of time", log, ct, whole, over);
+        if (ended is not null) return ended;
+        var text = HarnessTexts.Fill(second ? ctx.Texts.GateOutOfTimeAgain : ctx.Texts.GateOutOfTime, ("late", late), ("green", green));
+        var body = HarnessTexts.Fill(ctx.Texts.GateVerdict, ("word", ctx.Texts.GateOutOfTimeWord), ("sha", sha[..8]), ("text", text))
+            + $"{By}\n\n{ctx.Texts.Signature}{(lapse is null ? "" : $"\n{lapse}")}\n{Markers.GateLate(sha)}\n{ByMarker(sha)}";
+        await Repo.Comment(prNumber, body);
+        try
+        {
+            await Repo.SetStatus(sha, Markers.GateContext, "pending", second ? "out of time twice: held for a person" : "out of time: gated again");
+        }
+        catch (ProviderException e)
+        {
+            log.LogDebug("no gate status on {Sha}: {Error}", sha[..8], e.Message);
+        }
+        if (!second || Item.Story is not { } story) return new JobOutcome($"out of time — {late}, gated again", Event: OutOfTimeEvent, OutOfTime: true);
+        await ctx.Board.HoldForHand(story, $"{HarnessTexts.Fill(ctx.Texts.GateOutOfTimeTwice, ("pr", prNumber), ("head", sha[..8]), ("minutes", Minutes), ("green", green))} {ctx.Texts.Signature}", ct);
+        log.LogWarning("PR #{Pr}: out of time twice in a row at {Sha} — #{Story} held for a hand", prNumber, sha[..8], story);
+        return new JobOutcome($"out of time twice in a row — {late}, held for a hand", Event: HeldEvent, Failed: true, OutOfTime: true);
     }
 
-    // The cause a head red by time alone wakes the analyst with.
-    public const string OutOfTimeCause = "gate-out-of-time";
+    // What a run that says no verdict does to the one at the head: a green it was owed by (over: the main that
+    // green merged), or a pin's that ran less than it, is taken back; any other verdict stands, and drops this run.
+    // A pin no longer open is asked nothing more: what follows is PinBumps.RedAfter's.
+    async Task<(string? Lapse, JobOutcome? Ended)> TakenBack(int pr, string sha, IReadOnlyList<string> bodies, string word, ILogger log, CancellationToken ct, WholeRun? whole, string? over)
+    {
+        if (over is not null && Markers.SelectedAt(bodies, sha) is { State: CiState.Pending }) return (Markers.GateLapsed(sha, over), null);
+        if (whole is not null && Thin(bodies, sha))
+        {
+            if (await Repo.Pr(pr, ct) is { Open: false } gone) return (null, await new PinBumps(ctx).RedAfter(gone, sha, new HashSet<string>(), whole, log, ct));
+            return (Markers.GateLapsed(sha, whole.Main), null);
+        }
+        return (null, Dropped(bodies, pr, sha, word, log));
+    }
 
-    // The Verify event a head red by time alone fires.
+    // The Verify event a gate out of time with nothing red fires, when it asks for its turn again.
     public const string OutOfTimeEvent = "OutOfTime";
 
     // What a run cut by its clock had finished green: the build, and each test project that passed.

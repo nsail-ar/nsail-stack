@@ -175,6 +175,51 @@ public class ReviewDecideTests : IDisposable
         Assert.DoesNotContain("died without a verdict", thread);
     }
 
+    // Three tries into one outage, however each reads: the story hears it once.
+    [Fact]
+    public async Task ThreeReviewsIntoOneOutageLeaveOneComment()
+    {
+        var (job, _, board) = Arrange();
+        board.Actor = "bot";
+
+        foreach (int? status in new int?[] { 529, null, 529 })
+        {
+            await Assert.ThrowsAsync<AgentApiException>(() => Decide(job, null, new AgentResult(1, false, null, false, "API Error", new AgentApiFailure(status))));
+        }
+
+        Assert.Contains("the agent's API answered 529", Assert.Single(board.Cards[1].Comments).Body);
+        Assert.DoesNotContain(Labels.Stalled, board.Cards[1].Labels);
+    }
+
+    [Fact]
+    public async Task AReadThatUsedAllItsTurnsSaysSo()
+    {
+        var (job, _, board) = Arrange();
+
+        var ending = await Decide(job, null, new AgentResult(1, false, null, false, null) { TurnsSpent = true });
+
+        Assert.Equal("no verdict — stalled", ending.Summary);
+        Assert.StartsWith("The seat used all its turns. The review of PR #7 died without a verdict", Assert.Single(board.Cards[1].Comments).Body);
+    }
+
+    // The gate's second run out of time in a row holds the story while it is read, and leaves no red: the read's
+    // approval lifts no such hold either.
+    [Fact]
+    public async Task ACleanReadWhoseGateRanOutOfTimeTwiceLiftsNoHold()
+    {
+        var (job, repo, board) = Arrange(gate: true);
+        board.Actor = "bot";
+        await repo.Comment(7, $"{Markers.Gate(true, Sha, "c1c1c1c1")}\n{Markers.SelectedOwed(Sha, DateTimeOffset.UtcNow.AddMinutes(30))}");
+        await repo.Comment(7, $"{Markers.GateLapsed(Sha, "c1c1c1c1")}\n{Markers.GateLate(Sha)}");
+        await board.HoldForHand(1, "For a hand.", CancellationToken.None);
+
+        var ending = await Decide(job, "VERDICT: clean\nAll good.");
+
+        Assert.NotEqual("Approved", ending.Event);
+        Assert.Empty(repo.Merges);
+        Assert.True(await board.HeldForHand(1, new Markers("harness:review"), "bot"));
+    }
+
     // The reviewer's process ended with no result line (killed, crashed): a read with no verdict, stalled as any other.
     [Fact]
     public async Task NoVerdictBecauseTheReviewersProcessLeftNoResultStallsTheStory()

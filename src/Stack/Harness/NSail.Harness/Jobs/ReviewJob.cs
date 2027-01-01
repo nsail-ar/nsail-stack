@@ -83,7 +83,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
                 if (running.Story is { } lost)
                 {
                     await Repo.SetStatus(sha, Markers.ReviewContext, "success", HarnessTexts.Fill(running.Status, ("pr", prNumber)), ct);
-                    await board.Comment(approved, JobContext.Signed(HarnessTexts.Fill(lost, ("pr", prNumber)), Seat));
+                    await board.Comment(approved, JobContext.Signed(HarnessTexts.Fill(lost, ("pr", prNumber)), Seat) + $"\n{Markers.Uncounted}");
                 }
                 return new JobOutcome($"approved — {running.Why}", Idle: true);
             }
@@ -120,7 +120,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             if (n is { } s1)
             {
                 await board.RemoveLabel(s1, Labels.Review);
-                await board.Comment(s1, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ReviewNotGreen, ("pr", prNumber), ("ci", ci)), Seat));
+                await board.Comment(s1, JobContext.Signed(HarnessTexts.Fill(ctx.Texts.ReviewNotGreen, ("pr", prNumber), ("ci", ci)), Seat) + $"\n{Markers.Uncounted}");
             }
             return new JobOutcome($"CI {ci} — not reviewed", Idle: true);
         }
@@ -153,7 +153,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             Timeout: TimeSpan.FromMinutes(Step.Minutes),
             Env: ctx.SeatEnv(env),
             LogPath: logPath,
-            Marketplace: doctrine), ct);
+            Marketplace: doctrine), ct, n);
 
         var ending = await Decide(prNumber, n, sha, head, Path.Combine(dir, FindingsFile), result, log, ct);
         return ending.Outcome(result.QuotaRefused ? result.QuotaUntil ?? DateTimeOffset.UtcNow.AddHours(1) : null);
@@ -223,10 +223,10 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
             // left no result is no such end here: nothing bounds a review sent again for it, so it is a read with no verdict.
             if (result.ApiFailure is { Exit: null } failure)
             {
-                if (n is { } p) await board.Comment(p, $"{HarnessTexts.Fill(ctx.Texts.ReviewProviderEnded, ("pr", prNumber), ("machine", ctx.Options.Machine), ("why", failure.Said))} {ctx.Texts.Signature}");
+                if (n is { } p) await ctx.ProviderEnded(p, Markers.FailedApi, HarnessTexts.Fill(ctx.Texts.ReviewProviderEnded, ("pr", prNumber), ("machine", ctx.Options.Machine), ("why", failure.Said)), ct);
                 throw new AgentApiException(failure, result.Result);
             }
-            if (n is { } s) await Stall(s, HarnessTexts.Fill(ctx.Texts.ReviewNoVerdict, ("pr", prNumber)), log, ct);
+            if (n is { } s) await Stall(s, (result.TurnsSpent ? $"{ctx.Texts.TurnsSpentFirst} " : "") + HarnessTexts.Fill(ctx.Texts.ReviewNoVerdict, ("pr", prNumber)), log, ct);
             return new Ending("no verdict — stalled", Failed: true, OutOfTime: result.TimedOut);
         }
 
@@ -299,13 +299,18 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
         }
         return await Land(prNumber, sha, story, HarnessTexts.Fill(ctx.Texts.Merged, ("pr", prNumber), ("title", now.Title)), log, ct, now);
 
-        // The gate's red may have stalled the story while it was read: the Approved event would lift that stall.
+        // The gate's red, or its second run out of time in a row, may have stalled the story while it was read: the
+        // Approved event would lift that stall.
         async Task<Ending> Approve(string said)
         {
             if (Gated && (await board.Labels(story, ct)).Contains(Labels.Stalled)
                 && Markers.GateAt(ctx.Markers.Bodies(await Repo.Thread(prNumber, ct), await Repo.Login(ct)), sha) == CiState.Red)
             {
                 return $"{said} — its gate's red stalled the story";
+            }
+            if (Gated && (await board.Labels(story, ct)).Contains(Labels.Stalled) && await board.HeldForHand(story, ctx.Markers, await ctx.Repo.Login(ct), ct))
+            {
+                return $"{said} — its story is held for a hand";
             }
             return new Ending(said, "Approved");
         }

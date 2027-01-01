@@ -154,7 +154,7 @@ public class WorkspaceTests : IDisposable
         var fault = await Assert.ThrowsAsync<SharedStepException>(() => ws.Prepare(1));
 
         Assert.StartsWith("the mirror fetch failed", fault.Message, StringComparison.Ordinal);
-        Assert.IsType<InvalidOperationException>(fault.InnerException);
+        Assert.IsType<GitFault>(fault.InnerException);
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public class WorkspaceTests : IDisposable
         DeleteTree(Remote);
 
         var e = await Assert.ThrowsAsync<SharedStepException>(() => ws.Prepare(1));
-        await Assert.ThrowsAsync<InvalidOperationException>(e.Probe);
+        await Assert.ThrowsAsync<GitFault>(e.Probe);
 
         await Shell.Git(_root, "init", "-q", "--bare", "-b", "main", Remote);
         await e.Probe();

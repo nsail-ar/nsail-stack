@@ -2590,6 +2590,7 @@ public sealed class HarnessLoop(
             SharedStepException => $"paused — {e.Message}",
             WorkspaceFault w => $"machine fault — {w.Step}",
             GateJob.MachineSaturated m => $"machine saturated — {m.Reading}",
+            _ when ending == JobEnding.MachineFailed => $"machine fault — {e.Message.Split('\n')[0]}",
             _ => $"failed: {e.Message}",
         };
     }
@@ -2612,6 +2613,10 @@ public sealed class HarnessLoop(
         else if (e is GateJob.MachineSaturated saturated)
         {
             log.LogError("machine saturated on {Machine}: the gate of PR #{Pr} ran out its clock ({Reading}) — gated again in {Minutes} minutes", options.Value.Machine, item.Pr, saturated.Reading, Backoff.TotalMinutes);
+        }
+        else if (ending == JobEnding.MachineFailed)
+        {
+            log.LogError(e, "machine fault on {Machine}: {Item} ended on it ({Fault}) — tried again in {Minutes} minutes", options.Value.Machine, item, e.Message, Backoff.TotalMinutes);
         }
         else if (ending.Counts is EndingCount.Break)
         {
@@ -2678,7 +2683,7 @@ public sealed class HarnessLoop(
         var o = options.Value;
         await Quietly(() => board.AddLabels(n, Labels.Hand), $"#{n} {Labels.Hand} on");
         var said = HarnessTexts.Fill(o.Texts.HandStopped, ("by", hand.By), ("kind", item.Kind.ToString().ToLowerInvariant()), ("machine", o.Machine), ("at", $"{hand.At:HH:mm}"), ("why", hand.Why is null ? "" : $": {hand.Why}"));
-        await Quietly(() => board.Comment(n, $"{said} {o.Texts.Signature}"), $"#{n} hand stop said");
+        await Quietly(() => board.Comment(n, $"{said} {o.Texts.Signature}\n{Markers.Uncounted}"), $"#{n} hand stop said");
     }
 
     sealed record HandStop(string By, DateTimeOffset At, string? Why)

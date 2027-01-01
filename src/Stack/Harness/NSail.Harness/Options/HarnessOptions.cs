@@ -88,7 +88,7 @@ public sealed class HarnessOptions
 
     // The kernel's pressure (/proc/pressure) and the memory available (/proc/meminfo) at which the
     // machine is saturated: no new job starts, and a gate that runs out its clock then is the
-    // machine's fault once per head. Its memory also bounds the build turns.
+    // machine's fault, and with a test red only the first at a head. Its memory also bounds the build turns.
     public Lanes.PressureOptions Pressure { get; set; } = new();
 
     // With every lane idle and nothing to take, the board is read again this often;
