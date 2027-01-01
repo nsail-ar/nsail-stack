@@ -9,6 +9,7 @@
 @inject SurfaceHistory History
 @inject DialogManager DialogManager
 @inject StringManager Strings
+@inject IServiceProvider Services
 @implements IDisposable
 
 <CascadingValue Value="_surfaceContext" IsFixed="true">
@@ -60,7 +61,7 @@
 
     protected override void OnInitialized()
     {
-        _surfaceContext = new SurfaceContext(Name, Navigation, RouteTable, JS, History, Close, PageType, Leaves);
+        _surfaceContext = new SurfaceContext(Name, Navigation, RouteTable, JS, History, Close, PageType, Leaves, Services);
         _surfaceContext.StateChanged += OnStateChanged;
 
         if (Name is null)

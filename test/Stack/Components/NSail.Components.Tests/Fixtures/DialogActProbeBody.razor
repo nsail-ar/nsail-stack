@@ -1,0 +1,19 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@inherits NsPartial
+
+@* A component opened with DialogManager.Open that is neither a page nor a form: one button and the
+   act behind it, run on the component's own Runner. *@
+
+<div class="dialog-act-body">
+    <NsButton Class="probe-act" Label="Act" OnClick="@(() => Run(Act))" />
+</div>
+
+@code {
+
+    [Parameter, EditorRequired]
+    public Func<CancellationToken, Task> Act { get; set; } = default!;
+}

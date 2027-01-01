@@ -698,6 +698,18 @@ else if (HasDocument)
         await base.Report(args);
     }
 
+    bool _ended;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _ended = true;
+        }
+
+        base.Dispose(disposing);
+    }
+
     void EnsureEditContext()
     {
         var source = Source;
@@ -759,6 +771,9 @@ else if (HasDocument)
     {
         if (!Draw(problem, hosted: false))
         {
+            // Refused all the same: read as a save that took, it would close the surface.
+            _refused |= _ended;
+
             return false;
         }
 
@@ -780,7 +795,9 @@ else if (HasDocument)
     /// is on screen, and a submit taking the seat ends the hosted act's claim to it.</summary>
     bool Draw(Problem? problem, bool hosted)
     {
-        if (_editContext is null || _model is null)
+        // A form that left the screen draws for nobody, and answering that it drew would leave the
+        // refusal of an act still in flight unsaid.
+        if (_ended || _editContext is null || _model is null)
         {
             return false;
         }

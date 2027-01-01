@@ -1,0 +1,18 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@inherits NsPage
+
+@* A page opened with DialogManager.Open: the one hosted component that listens to its surface. *@
+
+<div class="dialog-act-body">
+    <NsButton Class="probe-act" Label="Act" OnClick="@(() => Run(Act))" />
+</div>
+
+@code {
+
+    [Parameter, EditorRequired]
+    public Func<CancellationToken, Task> Act { get; set; } = default!;
+}

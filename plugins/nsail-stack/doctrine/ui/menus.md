@@ -229,11 +229,11 @@ it**, a kit's whole menu body included.
   call in a run of the offering component's own, and that component is already gone: a `Runner`
   whose component has ended runs nothing and says nothing ([surfaces.md](surfaces.md)), so the
   row does nothing, silently. **`NsMenuItem` supplies the run itself**, on
-  a host the render tree does not own, so the work outlives the menu — but that host falls back
-  to the root surface, which nothing subscribes to `OnProblem`, so **a refusal reaches no
-  screen**. A row whose handler can be refused catches its own `BusinessException` and answers
-  with an `Alert`, the same rule an offer's own write follows ([fields.md](fields.md)). The link
-  half has no such rule: `GetLink<TPage>` is exactly right.
+  a host the render tree does not own, so the work outlives the menu, and **its refusal shows as
+  the error toast**: that host stands on the root surface, which has no page to answer
+  ([surfaces.md](surfaces.md), *Who answers a problem*). A row catches its own
+  `BusinessException` only to answer somewhere better than the toast. The link half needs none of
+  this: `GetLink<TPage>` is exactly right.
 - **A read whose result the menu shows goes in an `NsLoad` inside the body**; what needs no
   read stays outside it. A sign-out is the example — it is the way out of a session gone
   wrong, so it must be offered on a backend that just refused to answer.

@@ -17,6 +17,10 @@ public abstract class NsAsyncFieldBase<TValue> : NsFieldBase<TValue>, IRunHost
     [Inject]
     protected ILogger<Runner> RunLog { get; init; } = default!;
 
+    // The provider and not a ProblemManager: a host that registers none still renders.
+    [Inject]
+    IServiceProvider FloorServices { get; init; } = default!;
+
     protected Runner Runner => field ??= new(this, RunLog);
 
     object IRunHost.Source => this;
@@ -43,7 +47,11 @@ public abstract class NsAsyncFieldBase<TValue> : NsFieldBase<TValue>, IRunHost
         if (Surface is not null)
         {
             await Surface.Report(args);
+
+            return;
         }
+
+        await ProblemFloor.Answer(args, form: null, FloorServices);
     }
 
     protected override void DisposeCore()

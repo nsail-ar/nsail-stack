@@ -21,7 +21,8 @@ has its story there.
 - `NsPartial`: application services (`Mediator`, `Dialogs`, `Strings`, `Metadata`, `Routes`) and
   helpers (`Translate`, `Subscribe`, `GetUrl`, `Confirm`, `ConfirmSend`) — the base for kit
   components that are a *piece* of a page.
-- `NsPage`: routed-page wiring (`[Authorize]`, `NavigationManager`, surface reset, `Navigate`).
+- `NsPage`: routed-page wiring (`[Authorize]`, `NavigationManager`, surface reset, `Navigate`), and
+  the one that listens to its surface's problems (*Who answers a problem*).
 - `NsPickerBase`: the other branch off `NsPartial` — a kit control that stands where a field
   stands (`*Lookup`, a hand-rolled `*Select`) and answers to the form's writability the way a
   field does ([fields.md](fields.md)).
@@ -52,6 +53,28 @@ is no screen left to put either on. So does a run whose component ends while it 
 running and entering the surface call back into the component synchronously, and either can end
 it before the act is called. Thrown instead, it escapes the continuation into
 `NsErrorBoundary` and the person reads an error page about a screen that is already gone.
+
+What was already in flight is another matter: an act its component's end cancelled says nothing,
+and one that ran on and came back refused is reported like any other, because the person asked for
+it and has to know it did not happen.
+
+**Who answers a problem.** A problem a `Runner` reports is offered in this order, and whoever
+answers sets `Handled`, which ends it:
+
+1. The component that raised it: its own drawing (a form, an open row, an `NsLoad`), then its
+   `OnProblem`.
+2. Whoever listens to its surface (`SurfaceContext.OnProblem`). `NsPage` does, and its
+   `OnProblemReported` is the page's own word.
+3. The form holding the act that raised it ([forms.md](forms.md), *Placing a refusal*).
+4. The error toast (`ProblemManager`), with the refusal's reason or, for a failure nobody foresaw,
+   the generic "Something went wrong".
+
+**The last two need no page.** The surface answers with them itself when nobody listens to it — a
+component opened with `DialogManager.Open`, a menu row on the root surface, a dialog already closed
+— and a component that stands on no surface goes straight to the toast. So no host has to catch a
+refusal to keep it from being lost; one that catches does it to answer where the person is looking.
+**A listener takes the surface's whole answer on itself**: the surface adds nothing after it, so one
+that is not a page says every problem it hears.
 
 **A run that throws anything but a refusal is logged at Error with its exception**, under the
 category `NSail.Components.Runner` and naming the component it ran for — the server log on an
