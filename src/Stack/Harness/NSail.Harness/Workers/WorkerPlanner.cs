@@ -220,6 +220,7 @@ public static class WorkerPlanner
                     if (w.TakesNew) sea.UnionWith(Areas(i));
                     chores.AddRange(ChoresOf(w, "Starting", i));
                     var item = ItemOf(w, i, w.Filter.Pr == "open" ? pr : null, state, board, options, released.OfARelease(i));
+                    if (item is { Kind: WorkKind.Dev, Pr: null } && (carries || Red(i, options))) item = item with { PastLimit = true };
                     items.Add(owned ? item with { Tier = ReleaseAndon.Tier } : item);
                 }
             }

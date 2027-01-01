@@ -1483,4 +1483,42 @@ public sealed class JobLimitTests : IDisposable
             _listener.Dispose();
         }
     }
+
+    // A builder this machine gave no build turn: its story goes back to the queue and is held here alone for the two
+    // hours its ending asks, not the ten minutes of a break.
+    [Theory]
+    [InlineData("HandedOff")]
+    [InlineData("Unfinished")]
+    public async Task AStoryThatGotNoBuildTurnGoesBackToTheQueueAndIsHeldHereForTwoHours(string evt)
+    {
+        var hold = DateTimeOffset.UtcNow + DevJob.TurnlessHold;
+
+        var ended = await Sail(new Answers(Dev(), new JobOutcome("no build turn in 50 min", Event: evt, HeldUntil: hold)));
+
+        Assert.Equal(TimeSpan.FromHours(2), DevJob.TurnlessHold);
+        Assert.Equal(Stages.Ready, _board.Cards[Story].Stage);
+        Assert.Equal(hold, Backoffs(_loop)[$"#{Story}"]);
+        Assert.True(_loop.BackedOff(Dev()));
+        Assert.Equal("ok", ended.Result);
+        using var other = new JobLimitTests();
+        Assert.False(other._loop.BackedOff(Dev()));
+    }
+
+    static ConcurrentDictionary<string, DateTimeOffset> Backoffs(HarnessLoop loop)
+    {
+        return (ConcurrentDictionary<string, DateTimeOffset>)typeof(HarnessLoop).GetField("_backoff", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(loop)!;
+    }
+
+    // A release's red is built by a seat of the release's own job: it is a building story as the developer jobs are.
+    [Fact]
+    public void TheBuildersOfThisMachineAreItsDeveloperJobsAndTheOneAReleaseSeats()
+    {
+        var release = new WorkItem(WorkKind.Release, null, null, "release", "the day's cut", "release-shop.yml");
+        WorkItem[] items = [Dev(), new(WorkKind.Dev, 6, 60, "round", "round"), new(WorkKind.Review, 7, 70, "review", "green, unread"), release];
+        foreach (var item in items) Running()[$"{item}"] = new RunningJob($"{item}", item, 1, DateTimeOffset.UtcNow, "x.log");
+
+        Assert.Equal(2, _loop.Building());
+        using (_context.Within(new WorkItem(WorkKind.Dev, 8, null, "red", "red"), release)) Assert.Equal(3, _loop.Building());
+        Assert.Equal(2, _loop.Building());
+    }
 }

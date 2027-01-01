@@ -463,4 +463,52 @@ public class BuildLeasesTests
         Assert.False(HarnessLoop.CutHeld([], p, fired, now));
         Assert.True(HarnessLoop.CutHeld([Held(true, 100), Held(false, 195)], p, fired, now));
     }
+
+    // A voyage may give up asking long before it ends: what it never got is still known, from its first request, past
+    // the sweep that forgets its place in the line.
+    [Fact]
+    public async Task AnUnansweredRequestIsKnownPastTheSweepUntilAGrantOrTheJobsEnd()
+    {
+        var leases = new BuildLeases(1);
+        var t0 = DateTimeOffset.UtcNow;
+        var held = await leases.Acquire("gate", 1, BuildTurn.Gate, default, t0);
+        foreach (var minute in new[] { 1, 12 })
+        {
+            using var cut = new CancellationTokenSource();
+            var asked = leases.Acquire("rest", 9, BuildTurn.Lane, cut.Token, t0.AddMinutes(minute));
+            await cut.CancelAsync();
+            await Assert.ThrowsAsync<TaskCanceledException>(() => asked);
+        }
+
+        leases.Sweep(TimeSpan.FromHours(10), t0.AddHours(2));
+
+        Assert.Equal(t0.AddMinutes(1), leases.UnansweredSince("rest"));
+        Assert.Null(leases.UnansweredSince("gate"));
+
+        var again = leases.Acquire("rest", 9, BuildTurn.Lane, default, t0.AddHours(3));
+        leases.Release(held.Id, t0.AddHours(3));
+        await again.WaitAsync(Soon);
+        Assert.Null(leases.UnansweredSince("rest"));
+
+        _ = leases.Acquire("other", 9, BuildTurn.Lane, default, t0.AddHours(4));
+        leases.ReleaseHolder("other");
+        Assert.Null(leases.UnansweredSince("other"));
+    }
+
+    // Two requests of one holder at once: the grant of the first leaves the second unanswered, from its own ask.
+    [Fact]
+    public async Task AGrantLeavesTheHoldersOtherRequestUnanswered()
+    {
+        var leases = new BuildLeases(1);
+        var t0 = DateTimeOffset.UtcNow;
+        var held = await leases.Acquire("gate", 1, BuildTurn.Gate, default, t0);
+        var first = leases.Acquire("rest", 9, BuildTurn.Lane, default, t0.AddMinutes(1));
+        var second = leases.Acquire("rest", 9, BuildTurn.Lane, default, t0.AddMinutes(5));
+
+        leases.Release(held.Id, t0.AddMinutes(6));
+
+        await first.WaitAsync(Soon);
+        Assert.False(second.IsCompleted);
+        Assert.Equal(t0.AddMinutes(5), leases.UnansweredSince("rest"));
+    }
 }

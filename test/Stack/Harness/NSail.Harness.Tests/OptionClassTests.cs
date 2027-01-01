@@ -84,6 +84,7 @@ public sealed class OptionClassTests
     [InlineData("Builds", 1, 1000)]
     [InlineData("Browsers", 0, 1000)]
     [InlineData("BuildNodes", 1, 1000)]
+    [InlineData("StoriesPerTurn", 1, 1000)]
     [InlineData("WipLimit", 0, 1000)]
     [InlineData("IdlePollSeconds", 1, 31536000)]
     [InlineData("BusyFloorSeconds", 1, 31536000)]

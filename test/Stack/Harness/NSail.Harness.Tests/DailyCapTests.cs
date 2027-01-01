@@ -247,6 +247,19 @@ public sealed class DailyCapTests : IDisposable
         Assert.Equal(0, _history.Seated("dev-5", DateTimeOffset.UtcNow.AddHours(-1)));
     }
 
+    // What bounds a story no machine gives a turn: each such voyage is one of the day's.
+    [Fact]
+    public async Task AVoyageThatGotNoBuildTurnCountsTowardTheCap()
+    {
+        _board.Cards[Story].Stage = Stages.InProgress;
+        Ran("dev-5", 2, TimeSpan.FromHours(3));
+        Assert.False(await _loop.Capped(Dev(), Story));
+
+        await End(new Sits(Dev(), _jobs, seat: true, held: DateTimeOffset.UtcNow + DevJob.TurnlessHold));
+
+        Assert.True(await _loop.Capped(Dev(), Story));
+    }
+
     [Fact]
     public async Task AFailureWritingAJobsEndIsLoggedAndTheJobStillEndsInMemory()
     {
@@ -265,7 +278,7 @@ public sealed class DailyCapTests : IDisposable
         return _history.Jobs().Last(j => j.Id == id && j.Ended is not null);
     }
 
-    sealed class Sits(WorkItem item, JobContext jobs, bool seat, Exception? ends = null) : IJob
+    sealed class Sits(WorkItem item, JobContext jobs, bool seat, Exception? ends = null, DateTimeOffset? held = null) : IJob
     {
         public WorkItem Item => item;
 
@@ -273,7 +286,7 @@ public sealed class DailyCapTests : IDisposable
         {
             if (seat) await jobs.RunSeat(new AgentRun("go", ".", "model", AgentAccess.Builder, 1, TimeSpan.FromMinutes(1), new Dictionary<string, string>(), logPath), ct);
             if (ends is not null) throw ends;
-            return new JobOutcome("handed off");
+            return new JobOutcome("handed off", Event: held is null ? null : "HandedOff", HeldUntil: held);
         }
     }
 
