@@ -367,7 +367,7 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
         {
             return await Refused(release, $"{suite}'s suite is red again at `{head[..8]}`, the tip of `{_line}`: #{red}, filed for that red, is resolved and nothing moved the branch", await ctx.Board.Comments(release.Issue.Number, ct), await Repo.Login(ct));
         }
-        return new JobOutcome($"{suite}'s suite {why} at {head[..8]}, the tip of {_line}: #{red} fixes it there, and release #{release.Issue.Number} waits for it");
+        return new JobOutcome($"{suite}'s suite {why} at {head[..8]}, the tip of {_line}: #{red} fixes it there, and release #{release.Issue.Number} waits for it", OutOfTime: Late(result.TimedOut, result.Output));
     }
 
     // A rehearsal: the suite on main's head as the cut would run it, stopping at the verdict — no branch,
@@ -1108,14 +1108,21 @@ public sealed partial class ReleaseJob(WorkItem item, JobContext ctx, JobHistory
     // A run out of time with nothing red says so instead, naming the test projects it left unfinished.
     internal Task<int> ReportRed(string product, string sha, string where, string why, string output, string logPath, string dir = "", bool timedOut = false, string? found = null)
     {
+        _late = Late(timedOut, output);
         return ReportRed(ctx, product, sha, where, why, output, logPath, dir, timedOut, found);
+    }
+
+    // Whether a suite is red by time alone: its clock ran out with nothing red.
+    static bool Late(bool timedOut, string output)
+    {
+        return timedOut && !GateJob.AnyRed(output);
     }
 
     internal static async Task<int> ReportRed(JobContext ctx, string product, string sha, string where, string why, string output, string logPath, string dir = "", bool timedOut = false, string? found = null)
     {
         var failed = GateJob.Failures(output);
         var title = HarnessTexts.Fill(ctx.Texts.SuiteRedTitle, ("product", product));
-        var said = timedOut && !GateJob.AnyRed(output)
+        var said = Late(timedOut, output)
             ? HarnessTexts.Fill(ctx.Texts.SuiteOutOfTime, ("product", product), ("why", why), ("sha", sha), ("where", where), ("log", logPath), ("machine", ctx.Options.Machine),
                 ("unfinished", GateJob.UnfinishedOf(output) is { Count: > 0 } left ? string.Join(", ", left) : ctx.Texts.SuiteNoneUnfinished),
                 ("green", GateJob.GreenOf(output, ctx.Texts)), ("tail", failed))

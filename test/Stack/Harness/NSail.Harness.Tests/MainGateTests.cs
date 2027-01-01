@@ -257,6 +257,22 @@ public class MainGateTests
         Assert.Empty(repo.Written);
     }
 
+    [Fact]
+    public async Task ARunOutOfTimeEndsOutOfTimeAndOneWithAFailedTestAsTheStorys()
+    {
+        using var main = await MainHistory.Create();
+        var late = await RedAt(new MemoryBoard(), main, main.Fix, new Marked(main.Dir, Running(main.Fix)), timedOut: true);
+        var passed = await RedAt(new MemoryBoard(), main, main.Parent, new Marked(main.Dir, Mark(main.Fix, ok: true), Running(main.Parent)), timedOut: true);
+        var red = await Job(new MemoryBoard(), new Marked(main.Dir, Running(main.Fix)), main.Fix)
+            .Red(main.Fix, main.Dir, null, new ShellResult(1, "  Failed NSail.A.T.One [3 ms]\n", TimedOut: true), "gate.log", CancellationToken.None);
+
+        Assert.Same(JobEnding.MainOutOfTime, JobEnding.Of(late, WorkKind.Main));
+        Assert.Equal("failed", JobEnding.MainOutOfTime.ResultOf(late));
+        Assert.Same(JobEnding.MainOutOfTime, JobEnding.Of(passed, WorkKind.Main));
+        Assert.Equal("ok", JobEnding.MainOutOfTime.ResultOf(passed));
+        Assert.Same(JobEnding.Failed, JobEnding.Of(red, WorkKind.Main));
+    }
+
     // The red mark holds the head for every harness: a red no story tells is not marked, and its head's
     // pending lapses to another harness's gate.
     [Theory]

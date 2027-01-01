@@ -377,15 +377,16 @@ public sealed partial class AnalyzeJob(WorkItem item, JobContext ctx, JobHistory
         // a story already stalled had its first death before this one. A refused verdict is one, said with why.
         // Each death is said on the story with its marker, so any harness counts the same run.
         var since = await ctx.LastLift(n, ct);
+        var late = refusal is null && result.TimedOut;
         var deaths = ctx.Markers.InARow(await board.Comments(n, ct), Markers.AnalysisDied, await ctx.Repo.Login(ct), since) + 1;
         if (stalled || deaths >= 2)
         {
             await board.AddLabels(n, Labels.Stalled, Labels.Ruling);
             await board.Comment(n, JobContext.Signed(twice + HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDiedTwice : $"{refusal} {ctx.Texts.AnalysisRefusedTwice}", ("machine", ctx.Options.Machine)), Seat) + $"\n{Markers.AnalysisDied}{silent}");
-            return new Ending("died twice — stalled and ruling", Failed: true);
+            return new Ending("died twice — stalled and ruling", Failed: true, OutOfTime: late);
         }
         await board.Comment(n, $"{twice}{HarnessTexts.Fill(refusal is null ? ctx.Texts.AnalysisDied : $"{refusal} {ctx.Texts.AnalysisRefused}", ("machine", ctx.Options.Machine))} {ctx.Texts.Signature}\n{Markers.AnalysisDied}{silent}");
-        return new Ending("no verdict — sent again on the next pass", Failed: true);
+        return new Ending("no verdict — sent again on the next pass", Failed: true, OutOfTime: late);
     }
 
     // The cause of the stall: the newest wake said since anyone last lifted a hold, else the stall itself: a stall

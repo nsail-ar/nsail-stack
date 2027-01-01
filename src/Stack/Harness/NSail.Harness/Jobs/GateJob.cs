@@ -713,7 +713,7 @@ public sealed partial class GateJob(WorkItem item, JobContext ctx) : IJob
     {
         var late = HarnessTexts.Fill(ctx.Texts.GateTimedOut, ("minutes", Minutes));
         var text = HarnessTexts.Fill(ctx.Texts.GateOutOfTime, ("late", late), ("green", GreenOf(output, ctx.Texts)));
-        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true), log, ct, whole: whole, over: over, own: false);
+        var outcome = await Verdict(prNumber, sha, green: false, text, null, "a run out of time", new JobOutcome($"red — {late}", Event: OutOfTimeEvent, Failed: true, OutOfTime: true), log, ct, whole: whole, over: over, own: false);
         if (outcome.Event == OutOfTimeEvent && Item.Story is { } story)
         {
             await ctx.Board.Comment(story, $"{HarnessTexts.Fill(ctx.Texts.GateOutOfTimeWakes, ("pr", prNumber), ("head", sha[..8]))} {ctx.Texts.Signature}\n{Markers.Wake(OutOfTimeCause)}");

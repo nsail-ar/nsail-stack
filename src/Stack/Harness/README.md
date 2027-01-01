@@ -1849,6 +1849,39 @@ the files it leaves.
   refs and reflogs, and root-owned files there make every fetch fail.
 - **Modes**: `Debug` reads and plans and starts nothing (the start's `Setup` and browser check still run); `Live` acts. A forced job (`POST runs`) refuses in Debug, while paused, for one that needs an agent inside the quota wall and, for a Develop round, when every free slot fails its browser check, each checked again first.
 
+## How a job ends
+
+Every job ends in one of the endings below (`Jobs/JobEnding.cs`), and `HarnessLoop.Sail` applies what follows from that list alone. *A try* is one of the story's
+tries of the day, when the job ran an agent (a worker's `DailyCap`), and one of the crew's jobs in the stats. A hold is the
+story's: a job with no story leaves none. *Result* is the word the job history, `/jobs`, the metric and Ops read; the metric says
+`ok` for `failed` and `quiet`. A job out of time is one its own clock ended with no failed test; one with a failed test is the story's.
+
+| Ending | Case | Result | What it counts | Until the next try | The hold it leaves |
+|---|---|---|---|---|---|
+| the story's | done | `ok` | a try, and what its job says on the story: a dead voyage, a death of the analysis, a red of the PR's own | none: the next pass that plans it; a QA walk, the next cut, `QaJob.DoubtRecheck` or its doubt's own hold | what its job put on, and its event's actions (`Worker.On`, else its type's in `WorkerTypes`) |
+| the story's | failed | `failed` | a try, and what its job says on the story: a dead voyage, a death of the analysis, a red of the PR's own | none: the next pass that plans it; a QA walk, the next cut, `QaJob.DoubtRecheck` or its doubt's own hold | what its job put on, and its event's actions (`Worker.On`, else its type's in `WorkerTypes`) |
+| the story's | broke | `broke` | a try, and a break | `HarnessLoop.Backoff`, its item | `stalled` at the second in a row |
+| the machine's | workspace not prepared | `machine` | nothing | `HarnessLoop.Backoff`, every job of its worker on the machine | none |
+| the machine's | shared step failed | `shared` | nothing | the harness pauses until a pass runs the step again and it succeeds | none |
+| the machine's | gate out of time, machine saturated | `machine` | nothing | `HarnessLoop.Backoff`, its item | none |
+| the provider's | limit | `provider` | nothing | what it asked, from `HarnessLoop.MinLimitBackoff` to `HarnessLoop.MaxLimitBackoff`, its item and every pass | none |
+| the provider's | failure, or a call nobody answered | `provider` | nothing | `HarnessLoop.Backoff`, its item | none |
+| the provider's | the agent's quota wall | `quiet` | nothing | the wall's reset, every agent on the machine | none |
+| out of time | a PR's gate | `failed`, or `ok` where its outcome is no red | a try | the analyst's word | `stalled` |
+| out of time | main's gate | `failed`, or `ok` where its outcome is no red | a try | the head's pending mark lapses, `HarnessLoop.PendingGate` | none |
+| out of time | a voyage | `failed`, or `ok` where its outcome is no red | a try, and a dead voyage, unless its PR moved under the round or waits for main | none: the next pass that plans it | `stalled` at the second in a row |
+| out of time | an analysis | `failed`, or `ok` where its outcome is no red | a try, and a death of the analysis | none: the next pass that plans it | `stalled` and `ruling` at the second in a row, or the first on a story already stalled |
+| out of time | a review | `failed`, or `ok` where its outcome is no red | a try | the analyst's word | `stalled` |
+| out of time | a QA walk | `failed`, or `ok` where its outcome is no red | a try | the next cut | none |
+| out of time | a release's suite | `failed`, or `ok` where its outcome is no red | a try | a new head, or the red's fix | none |
+| nothing to do | nothing to do | `quiet` | nothing | `HarnessLoop.Backoff`, its item | none |
+| stopped by a person | stopped by a person | `stopped` | nothing | a person lifts the hold | `hand` |
+| stopped with the host | the host's stop | `stopped` | nothing | none: the next pass that plans it | none |
+| stopped with the host | its lock went to another harness | `stopped` | nothing | none here: the story is the other harness's | none |
+
+A job that met the quota wall with nothing to do ends as *nothing to do*, and the wall stands. One whose ending breaks as it is applied is
+followed as a break and stays recorded as it ended. A shared step that fails while the job is being stopped ends as that stop.
+
 ## The live tests
 
 `GitHubLiveTests` (`test/Stack/Harness/NSail.Harness.Tests`) proves on the real GitHub, through the Harness's own classes, the

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack
 
+using NSail.Harness.Jobs;
+
 namespace NSail.Harness.Lanes;
 
 // The jobs this machine ran, in one small file of its own: what a status page and a dossier read
@@ -14,8 +16,6 @@ public sealed class JobHistory
     // story; the logs keep the rest. It also bounds what is owed to Ops (OpsLedger): a job trimmed
     // before Ops accepts it is lost to the fleet's record.
     public static readonly TimeSpan Keep = TimeSpan.FromDays(7);
-
-    static readonly string?[] NotTheStorys = [HarnessLoop.ProviderResult, HarnessLoop.StoppedResult, HarnessLoop.SharedResult, HarnessLoop.MachineResult, "quiet"];
 
     readonly string _path;
     readonly Lock _gate = new();
@@ -66,7 +66,7 @@ public sealed class JobHistory
     {
         lock (_gate)
         {
-            return _jobs.Count(j => j.Seated && !NotTheStorys.Contains(j.Result) && j.Started > since && j.Id.EndsWith($"-{holder}", StringComparison.Ordinal));
+            return _jobs.Count(j => j.Seated && (j.Result is null || !JobEnding.Uncounted.Contains(j.Result)) && j.Started > since && j.Id.EndsWith($"-{holder}", StringComparison.Ordinal));
         }
     }
 

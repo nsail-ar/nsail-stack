@@ -75,14 +75,15 @@ public sealed class MainGateJob(WorkItem item, JobContext ctx) : IJob
     {
         var why = result.TimedOut ? "timed out" : "red";
         var found = result.TimedOut ? new HashSet<string>() : GateJob.FailureSet(result.Output, dir);
+        var late = result.TimedOut && !GateJob.AnyRed(result.Output);
         FoundRed(head, found);
         var left = GreenSince(await ctx.Repo.Statuses(ct: ct), head);
         if (!left) await ReportRed(head, dir, since, why, GateJob.Failures(result.Output), found, logPath, ct, GateJob.DetailOf(ctx.Texts, result.Output, dir));
         if (!result.TimedOut) await ctx.Repo.SetStatus(head, Markers.GateContext, "failure", $"main's gate red on {ctx.Options.Machine}", ct);
         // Not idle: an idle ending backs main's gate off on this machine (HarnessLoop.BackoffKey), the newer head's with it.
         return left
-            ? new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed")
-            : new JobOutcome($"main {why} at {head[..8]}", Failed: true);
+            ? new JobOutcome($"main {why} at {head[..8]}, green at a later head since — nothing filed", OutOfTime: late)
+            : new JobOutcome($"main {why} at {head[..8]}", Failed: true, OutOfTime: late);
     }
 
     // Whether the gate found green a commit newer than the head: the marks come newest commit first

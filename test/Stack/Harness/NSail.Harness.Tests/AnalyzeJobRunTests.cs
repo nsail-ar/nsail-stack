@@ -676,6 +676,27 @@ public class AnalyzeJobRunTests : IDisposable
         Assert.DoesNotContain(Markers.AnalysisDied, thread);
     }
 
+    [Fact]
+    public async Task AnAnalysisItsClockEndedIsOutOfTimeAndCountsAsADeath()
+    {
+        static Analyst Late()
+        {
+            return new Analyst(null, null, ended: new AgentResult(-1, true, null, false, null));
+        }
+
+        var (board, first) = await Run(Late(), "a story", _ => { });
+        var held = board.Cards[1].Labels.Intersect([Labels.Stalled, Labels.Ruling]).Any();
+        var (_, second) = await Again(board, Late());
+
+        Assert.Same(JobEnding.AnalysisOutOfTime, JobEnding.Of(first, WorkKind.Analyze));
+        Assert.Same(JobEnding.AnalysisOutOfTime, JobEnding.Of(second, WorkKind.Analyze));
+        Assert.Equal(EndingHold.StalledAndRulingAtSecond, JobEnding.AnalysisOutOfTime.Holds);
+        Assert.False(held);
+        Assert.Contains(Labels.Stalled, board.Cards[1].Labels);
+        Assert.Contains(Labels.Ruling, board.Cards[1].Labels);
+        Assert.Contains(Markers.AnalysisDied, board.Cards[1].Comments[0].Body);
+    }
+
     // An analysis whose seat's process left no result, as the stream reads it.
     static Analyst Silent()
     {

@@ -48,6 +48,8 @@ public sealed partial class ReleaseJob
     int _steps;
     // Where this job last found the fix still red.
     string? _still;
+    // Whether the red this job last found was its suite out of time.
+    bool _late;
     // The fix the step at hand read on the default branch.
     Merge? _fix;
 
@@ -72,7 +74,7 @@ public sealed partial class ReleaseJob
     {
         if (!await ctx.Take(Item, red))
         {
-            return found is null ? new JobOutcome($"#{red}'s lock is another job's", Idle: true) : new JobOutcome($"{found}; #{red}'s lock is another job's, which goes on with it", Failed: true);
+            return found is null ? new JobOutcome($"#{red}'s lock is another job's", Idle: true) : new JobOutcome($"{found}; #{red}'s lock is another job's, which goes on with it", Failed: true, OutOfTime: _late);
         }
         _red = red;
         // A product another repository releases is fixed there.
@@ -88,8 +90,8 @@ public sealed partial class ReleaseJob
         {
             await Unlabel(red);
         }
-        if (ended is null && _still is not null) return new JobOutcome(_still, Failed: true);
-        if (ended is null) return found is null ? new JobOutcome($"#{red}: this harness runs no worker its next step needs", Idle: true) : new JobOutcome(found, Failed: true);
+        if (ended is null && _still is not null) return new JobOutcome(_still, Failed: true, OutOfTime: _late);
+        if (ended is null) return found is null ? new JobOutcome($"#{red}: this harness runs no worker its next step needs", Idle: true) : new JobOutcome(found, Failed: true, OutOfTime: _late);
         return found is null ? await Waited(red, ended, ct) : ended with { Summary = $"{found}; {ended.Summary}", Idle = false };
     }
 

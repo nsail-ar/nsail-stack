@@ -227,7 +227,7 @@ public sealed class ReviewJob(WorkItem item, JobContext ctx, JobHistory history)
                 throw new AgentApiException(failure, result.Result);
             }
             if (n is { } s) await Stall(s, HarnessTexts.Fill(ctx.Texts.ReviewNoVerdict, ("pr", prNumber)), log, ct);
-            return new Ending("no verdict — stalled", Failed: true);
+            return new Ending("no verdict — stalled", Failed: true, OutOfTime: result.TimedOut);
         }
 
         // A green that lapsed stands as an approval: the head is gated again and lands with no second read.

@@ -1363,13 +1363,13 @@ public sealed class DevJob(WorkItem item, JobContext ctx, JobHistory history) : 
         if (await MovedUnder(null) is { } movedDead)
         {
             await Say(HeadMoved(movedDead));
-            return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head");
+            return new Ending($"voyage ended ({why}) with nothing pushed, PR #{movedDead.Pr} moved under the round — the gate judges its new head", OutOfTime: result.TimedOut);
         }
-        if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null);
+        if (await OnMainsRed(null) is { } mainsDead) return await WaitsOnMain(mainsDead, null) with { OutOfTime = result.TimedOut };
         var next = silent.Length > 0 ? $"{ctx.Texts.SeatSilentTwice} {await Next()}" : await Next();
         await Say(Said(HarnessTexts.Fill(ctx.Texts.DeadVoyage, ("why", why), ("pushed", pushed ? ctx.Texts.WorkPushed : ""), ("next", next)), claimedAt) + silent);
         if ((await ctx.Repos.PrsOf(n, "open", ct)).Count == 0) await ctx.Fire(Item, "Unfinished", n, log, ct);
-        return new Ending($"dead voyage ({why})", Failed: true);
+        return new Ending($"dead voyage ({why})", Failed: true, OutOfTime: result.TimedOut);
     }
 
     // The story rides main: nothing open on its branches and a merge (since `since`, if given) in the
