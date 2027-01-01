@@ -19,6 +19,10 @@ public abstract class NsComponent : ComponentBase, IRunHost, IDisposable
     [Inject]
     protected ILogger<Runner> RunLog { get; init; } = default!;
 
+    // The provider and not a ProblemManager: a host that registers none still renders.
+    [Inject]
+    IServiceProvider FloorServices { get; init; } = default!;
+
     protected Runner Runner => field ??= new(this, RunLog);
 
     protected bool IsRunning => Runner.IsRunning;
@@ -92,7 +96,11 @@ public abstract class NsComponent : ComponentBase, IRunHost, IDisposable
         if (Surface is not null)
         {
             await Surface.Report(args);
+
+            return;
         }
+
+        await ProblemFloor.Answer(args, form: null, FloorServices);
     }
 
     public void Dispose()

@@ -1,0 +1,37 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Tests.Fixtures
+
+@using NSail.Icons
+
+@inherits NsPartial
+
+@* A dialog with no page, whose act stands inside the form it is about. The submit runs the same
+   act, so one body shows both refusals a form in a dialog can draw. *@
+
+<div class="dialog-act-body">
+    <NsForm TModel="FormProblemModel" Model="_model" Untracked OnSubmit="Submit">
+        <NsTextField @bind-Value="context.Name" />
+        <NsAction Action="@GetAction(Probe, NsIcons.Sync, writes: false)" Class="probe-act" />
+        <NsSubmit Class="probe-submit" />
+    </NsForm>
+</div>
+
+@code {
+
+    readonly FormProblemModel _model = new();
+
+    [Parameter, EditorRequired]
+    public Func<CancellationToken, Task> Act { get; set; } = default!;
+
+    Task Probe()
+    {
+        return Act(CancellationToken);
+    }
+
+    Task Submit(SubmitEventArgs<FormProblemModel> args)
+    {
+        return Act(args.CancellationToken);
+    }
+}

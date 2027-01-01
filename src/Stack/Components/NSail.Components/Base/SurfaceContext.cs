@@ -31,6 +31,7 @@ public sealed class SurfaceContext
     readonly Action? _close;
     readonly Func<Task<bool>>? _leaves;
     readonly Type? _pageType;
+    readonly IServiceProvider? _services;
     string? _title;
     Glyph? _icon;
     RenderFragment? _utilities;
@@ -60,7 +61,8 @@ public sealed class SurfaceContext
         SurfaceHistory history,
         Action? close = null,
         Type? pageType = null,
-        Func<Task<bool>>? leaves = null)
+        Func<Task<bool>>? leaves = null,
+        IServiceProvider? services = null)
     {
         _name = name;
         _navigation = navigation;
@@ -70,6 +72,7 @@ public sealed class SurfaceContext
         _close = close;
         _pageType = pageType;
         _leaves = leaves;
+        _services = services;
     }
 
     public Surface? Name => _name;
@@ -1588,6 +1591,8 @@ public sealed class SurfaceContext
         return source is not IFormDocument || ReferenceEquals(source, document);
     }
 
+    /// <summary>Hands a problem to whoever listens to this surface. With no listener the surface
+    /// answers it itself: the form holding the act draws it, or the error toast says it.</summary>
     public async Task Report(ProblemEventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -1596,6 +1601,8 @@ public sealed class SurfaceContext
 
         if (handler is null)
         {
+            await ProblemFloor.Answer(args, HostedAct, _services);
+
             return;
         }
 

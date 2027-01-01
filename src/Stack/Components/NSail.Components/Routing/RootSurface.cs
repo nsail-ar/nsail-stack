@@ -20,8 +20,20 @@ public sealed class RootSurface
         RouteTable routeTable,
         IJSRuntime js,
         SurfaceHistory history)
+        : this(navigation, routeTable, js, history, null)
     {
-        Surface = new SurfaceContext(null, navigation, routeTable, js, history);
+    }
+
+    /// <summary>The one DI builds: the provider is where the surface finds the toast for a
+    /// problem nobody listens to.</summary>
+    public RootSurface(
+        NavigationManager navigation,
+        RouteTable routeTable,
+        IJSRuntime js,
+        SurfaceHistory history,
+        IServiceProvider? services)
+    {
+        Surface = new SurfaceContext(null, navigation, routeTable, js, history, services: services);
     }
 
     public SurfaceContext Surface { get; }

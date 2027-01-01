@@ -242,15 +242,7 @@ public abstract class NsPage : NsPartial
         // a refusal). Asked here, last before the toast, so a page that answers its own problems
         // still answers first — and a page with no form on it keeps the toast, which is the only
         // place a refusal can go when there is nothing on screen to carry it.
-        if (!args.Handled && Surface?.HostedAct is { } form && form.Place(args.Problem))
-        {
-            args.Handled = true;
-        }
-
-        if (!args.Handled && Problems is not null)
-        {
-            await Problems.Report(args);
-        }
+        await ProblemFloor.Answer(args, Surface?.HostedAct, Problems);
     }
 
     protected override void Dispose(bool disposing)

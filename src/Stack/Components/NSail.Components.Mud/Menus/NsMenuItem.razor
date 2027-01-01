@@ -204,10 +204,9 @@
         // drew it — this component included — so a Runner belonging to any of it is already
         // disposed when the handler starts, and the command would vanish without a word. The
         // host below is not the render tree's, so the work outlives the menu; the bar still
-        // shows it while it runs (Enter/Exit need no subscriber), but Anchored falls back to
-        // the root surface here, and nobody's OnProblem answers that one — a refusal reaches
-        // no screen. A command whose handler can be refused catches its own
-        // BusinessException and answers with an Alert (ui/fields.md).
+        // shows it while it runs (Enter/Exit need no subscriber), and a refusal falls to the
+        // surface's own toast: Anchored is the root surface here, which nobody listens to
+        // (ui/surfaces.md, Who answers a problem).
         using var runner = new Runner(new Detached(Anchored), RunLog);
 
         await runner.Run(Action.OnClick);

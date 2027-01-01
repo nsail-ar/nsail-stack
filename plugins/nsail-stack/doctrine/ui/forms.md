@@ -456,8 +456,10 @@ which is the silence the placement exists to prevent (`RefusalPlacement.Forget`)
   is where the press and the form around it are known at once: standing in a form is a cascade
   (`IFormProblems`). The surface carries that claim for the length of the call
   (`SurfaceContext.BeginAct`) — the one object both ends hold, as it already is for the word a
-  dialog's X reads — and `NsPage` offers the problem to the claimant last, just before the toast,
-  so a page that answers its own problems still answers first. The form places it with the single
+  dialog's X reads — and the problem is offered to the claimant last, just before the toast
+  ([surfaces.md](surfaces.md), *Who answers a problem*), so a page that answers its own problems
+  still answers first and a dialog with no page is answered the same way. A form that has left the
+  screen places nothing, so the refusal of an act that outlived it goes on to the toast. The form places it with the single
   copy of the placement and takes none of a submit's other meanings: a hosted act edited no
   document, so no report is handed back and no wizard step reads it as a verdict. **The last one
   comes down at the next press of an ACT, not at the end of the act that worked** — an act that is
