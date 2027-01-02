@@ -233,10 +233,13 @@ public sealed class NsAutocompleteScanBrowserTests(BrowserHost host) : IClassFix
         await _page.Keyboard.PressAsync("Enter");
     }
 
-    // The box still shows the text, and the page has been told that the next key replaces it.
+    // The box still shows the text and the list says nothing matched it, or draws its rows. Then the
+    // pause before the next gesture, which no reader and no hand goes under.
     async Task Missed(string code)
     {
-        await Assertions.Expect(_page.Locator(".ns-lookup-keys")).ToHaveAttributeAsync("data-ns-unanswered", code);
+        await Assertions.Expect(_page.Locator(".ns-lookup-none, .mud-list-item").First).ToBeVisibleAsync();
+        await Assertions.Expect(Box).ToHaveValueAsync(code);
+        await _page.EvaluateAsync("async () => { for (let left = 20; left > 0; left--) await new Promise(requestAnimationFrame); }");
         await Assertions.Expect(Box).ToHaveValueAsync(code);
     }
 
