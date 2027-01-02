@@ -369,14 +369,27 @@ holds. The industry's own name for it is the companion pane.
   content is not addressed at all.
 - **It is not in the URL**: no route, no `?name=`, no size token, and no link may target it. Open
   or closed is the layout's own answer, remembered per browser (`DeviceMemory`) so a person who
-  works with it open finds it open — a browser that cannot be read answers *closed*.
-- **The `Companion` service is the only way to drive it** — `Open()`, `Close()`, `Toggle()`, and
-  `Open(text)` for a door that carries words in for the content to start from. Whatever fills the
+  works with it open finds it open — a browser that cannot be read answers *closed*. Its larger
+  size is never remembered: a reload, or a close and an open, finds it at the side.
+- **The `Companion` service is the only way to drive it** — `Open()`, `Close()`, `Toggle()`,
+  `Open(text)` for a door that carries words in for the content to start from, and `Fill()` and
+  `Dock()` for its two sizes, read on `FillsScreen`. Whatever fills the
   region and whatever door opens it both inject that one service, and nothing reads or writes the
   answer any other way.
 - **Docked on the right edge it NARROWS the content instead of covering it**, and the aside goes
   on opening over the page, to the companion's left. Below the drawer's own breakpoint it fills
   the screen, with an X and Escape back to the page.
+- **From that breakpoint up it fills the screen only while its content asks for it**, for a long
+  conversation or a table. The region draws no control for it: the button, its icon and its words
+  stand in the content's own header, and the content hides them below the breakpoint, where there
+  is one size. It is the same region with the same content, its state and the focus where they
+  were, and the page under it is out of Tab's and the keyboard's reach with its scroll and what
+  was typed in it standing.
+- **Escape there returns it to the side, and the next one closes it.** So does any change of the
+  address — another page, a write on the query, an aside or a modal — because what the person was
+  taken to has to be seen; a move the unsaved-changes guard stops changes nothing (`NsRouter`).
+- **Filling the screen, what is read keeps a measure**: `.ns-bubble` and `NsComposer` stand in one
+  centred column, and a table grows past it ([ui/styling.md](ui/styling.md)).
 - **The door is the app's, and it goes on the drawer's header row** (`NsNavMenu.Tools`), beside
   the search box; the drawer's no-match entry (`NsNavMenu.NoMatch`) is the other way in,
   carrying what was typed — [ui/navigation.md](ui/navigation.md).

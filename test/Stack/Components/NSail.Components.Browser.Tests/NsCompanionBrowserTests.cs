@@ -38,29 +38,37 @@ public sealed class NsCompanionBrowserTests(BrowserHost host) : IClassFixture<Br
     [InlineData(1280)]
     public async Task Asked_ItCoversTheWholeWindow_AndAskedAgainItReturnsToTheSide(int width)
     {
-        await Open(width, "/companion?aside=companion%2Fcard");
-
-        var aside = _page.Locator(".ns-drawer.mud-drawer--open");
-        await Assertions.Expect(aside).ToBeVisibleAsync();
-        await ExpectSide(width);
+        await Open(width);
 
         await Press("Size");
         await ExpectFilled(width);
         await Assertions.Expect(Button("Size")).ToBeFocusedAsync();
 
-        // Every corner and the middle answer with the region: the map and the aside are under it.
-        Assert.True(await _page.EvaluateAsync<bool>("""
-            () => [[2, 2], [innerWidth - 3, 2], [2, innerHeight - 3], [innerWidth - 3, innerHeight - 3], [innerWidth / 2, innerHeight / 2], [140, 300]]
-                .every(([x, y]) => document.elementFromPoint(x, y)?.closest('.ns-companion'))
-            """));
+        Assert.True(await CoversEverything());
 
         await Press("Size");
         await ExpectSide(width);
         await Assertions.Expect(Button("Size")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task AnOpenAside_IsCoveredToo_AndStandsToItsLeftAfterwards()
+    {
+        await Open(1280, "/companion?aside=companion%2Fcard");
+
+        var aside = _page.Locator(".ns-drawer.mud-drawer--open");
+        await Assertions.Expect(aside).ToBeVisibleAsync();
+
+        await Press("Size");
+        await ExpectFilled(1280);
+        Assert.True(await CoversEverything());
+
+        await Press("Size");
+        await ExpectSide(1280);
         await Assertions.Expect(aside).ToBeVisibleAsync();
 
         var box = (await aside.BoundingBoxAsync())!;
-        Assert.Equal(width - Side, box.X + box.Width, 1.0);
+        Assert.Equal(1280 - Side, box.X + box.Width, 1.0);
     }
 
     [Theory]
@@ -248,6 +256,9 @@ public sealed class NsCompanionBrowserTests(BrowserHost host) : IClassFixture<Br
         await _page.SetViewportSizeAsync(390, 720);
         await ExpectFilled(390);
 
+        // The map folds when the vendor reports the new width, which is what the region reads too.
+        await Assertions.Expect(_page.Locator(".ns-nav-drawer.mud-drawer--closed")).ToHaveCountAsync(1);
+
         var exit = _page.Locator(".ns-companion-exit").GetByRole(AriaRole.Button);
         await Assertions.Expect(exit).ToBeVisibleAsync();
 
@@ -327,12 +338,32 @@ public sealed class NsCompanionBrowserTests(BrowserHost host) : IClassFixture<Br
 
     async Task ExpectBox(double left, double width)
     {
-        await _page.WaitForFunctionAsync("""
-            ([left, width]) => {
-                const box = document.querySelector('.ns-companion')?.getBoundingClientRect();
-                return box && Math.abs(box.left - left) < 1 && Math.abs(box.width - width) < 1 && box.top === 0 && Math.abs(box.height - innerHeight) < 1;
-            }
-            """, new[] { left, width }, new() { Timeout = 10000 });
+        var box = "";
+
+        try
+        {
+            await _page.WaitForFunctionAsync("""
+                ([left, width]) => {
+                    const box = document.querySelector('.ns-companion')?.getBoundingClientRect();
+                    return box && Math.abs(box.left - left) < 1 && Math.abs(box.width - width) < 1 && box.top === 0 && Math.abs(box.height - innerHeight) < 1;
+                }
+                """, new[] { left, width }, new() { Timeout = 10000 });
+        }
+        catch (TimeoutException)
+        {
+            box = await _page.EvaluateAsync<string>("() => JSON.stringify(document.querySelector('.ns-companion')?.getBoundingClientRect() ?? 'closed')");
+        }
+
+        Assert.True(box.Length == 0, $"the region should stand at {left}px, {width}px wide, and is {box}");
+    }
+
+    // The corners, the middle and the map's own place all answer with the region.
+    Task<bool> CoversEverything()
+    {
+        return _page.EvaluateAsync<bool>("""
+            () => [[2, 2], [innerWidth - 3, 2], [2, innerHeight - 3], [innerWidth - 3, innerHeight - 3], [innerWidth / 2, innerHeight / 2], [140, 300]]
+                .every(([x, y]) => document.elementFromPoint(x, y)?.closest('.ns-companion'))
+            """);
     }
 
     Task<double> PageWidth()

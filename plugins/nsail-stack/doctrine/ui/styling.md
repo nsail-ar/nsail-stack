@@ -680,7 +680,12 @@ Which channel a screen is in — state versus condition — is the core doc's
   the thread's own, not either speaker's. The warning wash says a hand is owed, which is what
   both of its uses are: a note the staff wrote on a ticket and nobody said out loud
   (`TicketPage`), and the card the assistant draws for an action it will not carry out until
-  the person clicks (`AssistantPage`, the product's assistant page).
+  the person clicks (`AssistantPage`, the product's assistant page). **In a companion that fills
+  the screen** the sides and the `NsComposer` under them stand in one centred column of the
+  reading measure (`--ns-companion-measure`), and a bubble holding a table grows past it to both
+  sides while its markdown keeps the column. The rules are scoped to `.ns-companion-filled`, so a
+  thread on a page is not touched; words beside a table are drawn by `.ns-markdown` or `NsText`,
+  since a bare text node has no box to cap.
 - **`NsText` wraps an unbroken string anywhere** (`.ns-text`, `overflow-wrap: anywhere`): a pasted
   link must never widen what holds it. **A table's body cell breaks only a word its row has no room
   for**, whatever draws the text in it (see [hosts.md](hosts.md)): `anywhere` counts in min-content

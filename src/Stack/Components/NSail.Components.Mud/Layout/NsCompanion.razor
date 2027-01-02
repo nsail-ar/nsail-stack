@@ -32,7 +32,9 @@
                       OnClick="Region.Close" />
         </div>
 
-        @ChildContent
+        <CascadingValue Value="true" Name="@NsMenu.HoldsEscapeKey" IsFixed="true">
+            @ChildContent
+        </CascadingValue>
     </NsCloseOnEscape>
 }
 

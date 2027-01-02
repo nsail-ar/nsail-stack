@@ -3,7 +3,9 @@
 
 @namespace NSail.Components.Browser.Tests.Fixtures
 
+@using Microsoft.AspNetCore.Components.Web
 @using NSail.Components
+@using NSail.Text
 
 @inject Companion Region
 @inject NavigationManager Navigation
@@ -25,9 +27,9 @@
     </Header>
     <Content>
         <NsPaper Class="ns-bubble ns-bubble-ours pa-3"><NsText>@Long</NsText></NsPaper>
-        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@Markdown.ToHtml(Long)</div></NsPaper>
-        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@Markdown.ToHtml(Long + "\n\n" + Table(14))</div></NsPaper>
-        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@Markdown.ToHtml(Long + "\n\n" + Table(2))</div></NsPaper>
+        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@NSail.Components.Markdown.ToHtml(Long)</div></NsPaper>
+        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@NSail.Components.Markdown.ToHtml(Long + "\n\n" + Table(14), _tables)</div></NsPaper>
+        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@NSail.Components.Markdown.ToHtml(Long + "\n\n" + Table(2), _tables)</div></NsPaper>
         <NsPaper Class="ns-bubble ns-bubble-note pa-3"><NsText>A note</NsText></NsPaper>
     </Content>
     <Footer>
@@ -41,6 +43,8 @@
 
     readonly Said _said = new();
     readonly ActionItem _option = new() { Name = "Option", OnClick = () => Task.CompletedTask };
+
+    static readonly MarkdownOptions _tables = new() { Tables = true };
 
     static readonly string Long = string.Join(' ', Enumerable.Repeat("An answer long enough to run past any column it is read in.", 12));
 

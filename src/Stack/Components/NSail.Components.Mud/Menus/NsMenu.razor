@@ -20,14 +20,14 @@
    ns.js, on its first control), so a menu opened by a click keeps the cursor on its trigger —
    where every ancestor is the trigger's own and neither key is answered, and the list stood
    over the screen through both. Read here because keydown
-   BUBBLES and this is the first ancestor the house owns. Nothing is stopped here, the one
-   exception to the innermost open thing winning Escape: the vendor publishes no open state to
-   bind a stop to, and a flag of our own would drift from it, so the same Escape still reaches
-   the surface behind.
+   BUBBLES and this is the first ancestor the house owns. Nothing is stopped here on a surface, the
+   one exception to the innermost open thing winning Escape, so the same key still reaches the
+   surface behind. The companion region asks for the stop (HoldsEscape): there the key that closed
+   the list would also take the region's size, or the region itself.
    display:contents (ns-mud.css), so no menu's placement moves for the span. *@
 @if (Offers(Writes))
 {
-    <span class="ns-menu-keys" @onkeydown="OnKeyDown">
+    <span class="ns-menu-keys" @onkeydown="OnKeyDown" @onkeydown:stopPropagation="Stops">
         <MudMenu @ref="_menu"
                  Class="@GetClasses()"
                  ListClass="ns-menu-list"
@@ -42,6 +42,7 @@
                  AnchorOrigin="@(Beside ? Origin.TopRight : null)"
                  MaxHeight="Measure"
                  Disabled="Disabled"
+                 OpenChanged="@(HoldsEscape ? EventCallback.Factory.Create<bool>(this, SetOpen) : default)"
                  Dense="true">
             @* The body renders where the vendor's popover renders — a sibling of the router — so
                the form's word never reaches a row on its own. This is the one component standing
@@ -70,6 +71,18 @@
     // The menu this one is a submenu of; null at the top.
     [CascadingParameter]
     MudMenu? Holder { get; set; }
+
+    bool _open;
+
+    /// <summary>Whether an open menu keeps Escape from what it stands in: the companion region's
+    /// ask (<see cref="NsCompanion"/>).</summary>
+    [CascadingParameter(Name = HoldsEscapeKey)]
+    bool HoldsEscape { get; set; }
+
+    internal const string HoldsEscapeKey = "MenuHoldsEscape";
+
+    // A submenu stands in its parent's popover, whose own list has to hear the key.
+    bool Stops => _open && HoldsEscape && Holder is null;
 
     // The vendor draws a submenu's row with its words and its arrow only while its Icon is unset;
     // StartIcon is the glyph it puts before them.
@@ -181,17 +194,27 @@
 
     // Tab belongs here beside Escape because leaving the trigger IS a dismissal: the next field
     // takes the cursor and a list still standing over it answers for nothing. A key arriving
-    // while the menu is closed asks the vendor to close a closed menu, which it absorbs — the
-    // open state is the vendor's own and it publishes none this side can read, and a flag kept
-    // here would be a second answer to drift from it.
-    Task OnKeyDown(KeyboardEventArgs args)
+    // while the menu is closed asks the vendor to close a closed menu, which it absorbs, so
+    // the close asks no flag of this side's.
+    async Task OnKeyDown(KeyboardEventArgs args)
     {
         if (_menu is null || args.Key is not ("Escape" or "Tab"))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return _menu.CloseMenuAsync();
+        // Blazor reads the bound stop once this returns, so the close that lifts it waits a turn.
+        if (Stops)
+        {
+            await Task.Yield();
+        }
+
+        await _menu.CloseMenuAsync();
+    }
+
+    void SetOpen(bool open)
+    {
+        _open = open;
     }
 
     protected override void Dispose(bool disposing)

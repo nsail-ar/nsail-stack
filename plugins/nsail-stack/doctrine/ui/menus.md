@@ -202,9 +202,10 @@ opens a list of withheld rows is a button that does nothing.
   open ([actions.md](actions.md)). Over unanswered changes the key is the house's
   `NsCloseOnEscape` around the dialog's content, a Blazor ancestor the stop does reach — so the
   yield holds there exactly as on a routed surface, and the open state reported up is the second
-  bar. **A menu the pointer opened is the one exception**: the vendor
-  publishes no open state to bind the stop to and a flag of the house's own would drift from it,
-  so its Escape closes the list and still reaches the surface behind. **On a page** the layer in
+  bar. **A menu the pointer opened is the one exception**: on a surface its Escape closes the list
+  and still reaches what is behind. In the companion region it does not: `NsCompanion` asks the
+  menus in it to hold the key while open, or one Escape would close the list and take the region's
+  size with it. **On a page** the layer in
   `ns.js` presses a control declaring Esc only when nothing is open and no wrapper around the
   cursor owns the key, so an open list, menu or bubble — the pointer's menu included — keeps the
   key from the page's own cancel ([cases: shell](../intentional-ui-cases-shell.md), *Esc on a

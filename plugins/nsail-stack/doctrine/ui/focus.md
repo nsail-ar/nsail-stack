@@ -149,7 +149,8 @@ to the screen's name — the exact place the link was pressed to get away from.
 - **The companion region recalled open on load is not a door opening.** Above the drawer's own
   breakpoint the page stands beside it, so this page's own arrival focus is left to settle;
   below it the region IS the screen, and takes focus the way a drawer that opened for a reason
-  does. A door's own `Toggle`/`Open` always takes it, docked or not. Reference: `NsCompanion`.
+  does. A door's own `Toggle`/`Open` always takes it, docked or not. A change of its size moves no
+  focus: the control that asked for it keeps the cursor. Reference: `NsCompanion`.
 - **A read-only page, a dashboard** — nothing declares the marker, so the router's fallback is
   the arrival focus: the screen's own name, the `h1` its title row draws. A screen with no field
   to mark still announces itself to a screen reader, which is the whole point of the fallback;

@@ -90,7 +90,7 @@ browser's own `localStorage`. Whoever signs in at that counter gets the counter'
 - **Keys are the caller's**, explicit and never derived from the control: the point of sale
   rides one key (`"point-of-sale"`, held by `PointOfSaleSelect`) so every screen that asks
   offers the same drawer. A per-screen filter picks a per-screen key, and the FRAME has one key
-  of its own: whether the companion region stands open (`NsCompanion`, the region's own
+  of its own: whether the companion region stands open, never its size (`NsCompanion`, the region's own
   component, recalled on its first interactive render — it fills no field, but does await a
   second thing, the viewport's breakpoint, before deciding whether its own open takes focus;
   see the rule below for what that second await owes).

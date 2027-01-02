@@ -426,6 +426,27 @@ public sealed class EscapeInnermostTests : BunitContext, IAsyncLifetime
         Assert.Equal(1, _closes);
     }
 
+    /// <summary>In the companion region, which asks for it, the same menu holds the key: the list
+    /// closes and the region hears only the next Escape.</summary>
+    [Fact]
+    public async Task InTheCompanionRegion_AMenuOpenedByThePointerTakesEscape()
+    {
+        var cut = Render<EscapeNestHost>(p => p
+            .AddCascadingValue(NsMenu.HoldsEscapeKey, true)
+            .Add(x => x.Inner, "menu")
+            .Add(x => x.Closes, EventCallback.Factory.Create(this, () => _closes++)));
+
+        await cut.Find(".mud-menu button").ClickAsync(new MouseEventArgs());
+        Assert.Contains("Alpha", cut.Markup, StringComparison.Ordinal);
+
+        await cut.Find(".mud-menu button").KeyDownAsync(Escape);
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Alpha", cut.Markup, StringComparison.Ordinal));
+        Assert.Equal(0, _closes);
+
+        await cut.Find(".mud-menu button").KeyDownAsync(Escape);
+        Assert.Equal(1, _closes);
+    }
+
     // nsail#4601: a page's own Escape control answers only the key nothing else does, and ns.js
     // tells which from the document alone, so what it reads is pinned here: the wrapper that
     // owns the key wears its mark, and each open thing wears one while open.

@@ -343,10 +343,10 @@ does, and a second Esc answering that confirmation no. It writes no character, s
 closed). Open anywhere: a popover (a lookup's list, a menu, a dropdown, a help bubble), a hosted
 dialog, a routed modal, the camera — a menu the pointer opened keeps the cursor on its trigger,
 outside its list. Covering the page: a drawer whose backdrop is drawn (an overlay aside, the app's
-map below its breakpoint) and the companion region below its breakpoint, where it is fixed over
-the frame — a click on a modal's backdrop leaves the cursor on the body, the hamburger keeps it on
-the bar and a window narrowed past the breakpoint leaves it on the page, and the page under any of
-them is out of reach. Around the cursor: a wrapper that owns the key (`NsCloseOnEscape` writes
+map below its breakpoint) and the companion region while it is fixed over the frame, below its
+breakpoint or filling the screen — a click on a modal's backdrop leaves the cursor on the body, the
+hamburger keeps it on the bar and a window narrowed past the breakpoint leaves it on the page, and
+the page under any of them is out of reach. Around the cursor: a wrapper that owns the key (`NsCloseOnEscape` writes
 `data-ns-escape` while it does, never on Main), an open expander, the docked map.
 
 **A control standing inside an around-the-cursor wrapper is never the page's** (`chordTarget`),

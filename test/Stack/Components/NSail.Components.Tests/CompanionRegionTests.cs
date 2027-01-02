@@ -384,15 +384,14 @@ public sealed class CompanionRegionTests : BunitContext, IAsyncLifetime
         await app.InvokeAsync(Region.Open);
         await app.InvokeAsync(Region.Fill);
 
-        await app.InvokeAsync(() => Region.Open("lentes de contacto"));
-        Assert.True(Region.FillsScreen);
-        Assert.Equal("lentes de contacto", app.Find(".probe-text").TextContent);
-
         var handed = new List<string?>();
         Region.Changed += () => handed.Add(Region.Text);
 
+        await app.InvokeAsync(() => Region.Open("lentes de contacto"));
+        Assert.True(Region.FillsScreen);
+
         await app.InvokeAsync(Region.Dock);
-        Assert.Equal([null], handed);
+        Assert.Equal(["lentes de contacto", null], handed);
     }
 
     /// <summary>Filling the screen, Escape is the way back to the side, and the next one closes.</summary>
