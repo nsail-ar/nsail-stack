@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace NSail.Harness.Tests;
 
-// nsail-stack's ci.yml opens the monorepo's story with .github/react-packages-behind.sh: these run
+// nsail-stack's publish.yml opens the monorepo's story with .github/react-packages-behind.sh: these run
 // it with a `gh` and an `npm` of their own first on the PATH, which answer from files and keep every
 // call that writes.
 public sealed class ReactPackagesBehindTests : IDisposable

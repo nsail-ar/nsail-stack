@@ -5,8 +5,9 @@
 # Opens a story in the monorepo, in Ready, when its Site names an older version of the React
 # packages than it could take: the newest npm holds that is not newer than the monorepo's Stack
 # pin. One story at a time, and only once npm has held the named version for more than DAYS days,
-# so the Site moves at most about once a week. ci.yml runs this file after its `publish` job; the
-# tests call it the same way (NSail.Harness.Tests, ReactPackagesBehindTests).
+# so the Site moves at most about once a week however often publish.yml is dispatched. publish.yml
+# runs this file after its `publish` job; the tests call it the same way (NSail.Harness.Tests,
+# ReactPackagesBehindTests).
 #
 #   react-packages-behind.sh      (GH_TOKEN: a token that reads the monorepo and writes its board)
 #       prints the story it opened, or why none is due. Exits non-zero, with nothing opened, when

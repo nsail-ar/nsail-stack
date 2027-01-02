@@ -166,11 +166,11 @@ its `src/`, and everything else with `dist/`. This workspace asks for the condit
 nothing here builds a package before using it; an app outside the repository gets `dist/` from
 npm. `npm run build` writes `dist/` — `@nsail/stack`'s `build.mjs` also copies the Stack's own
 catalog from `NSail.Components.Mud` into it, so the tarball needs nothing outside itself.
-`ci.yml` packs both on every run, at the NuGet version, and its `publish` job puts a version on
-npm once a product has released on it, by npm's Trusted Publishing; the checkout's own `0.1.0`
-never reaches npm. A client that takes them from npm is not moved by the Stack's pin, which moves
-the NuGet packages alone: after `publish`, `ci.yml` opens a story in the monorepo when its Site has
-fallen behind (`.github/react-packages-behind.sh` says when).
+A release packs both at the NuGet version and attaches them to its page, and `publish.yml` puts
+a version on npm once a product has released on it, by npm's Trusted Publishing; the checkout's
+own `0.1.0` never reaches npm. A client that takes them from npm is not moved by the Stack's pin,
+which moves the NuGet packages alone: after its `publish` job, `publish.yml` opens a story in the
+monorepo when its Site has fallen behind (`.github/react-packages-behind.sh` says when).
 
 A kit or app package imports both; nothing below `@nsail/ui` names a component.
 

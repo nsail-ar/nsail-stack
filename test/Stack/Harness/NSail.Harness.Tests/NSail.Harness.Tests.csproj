@@ -30,14 +30,7 @@
     <None Include="harness-settings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Which PRs nsail-stack's review.yml reads and what verdict it decides on: the tests run the
-       script and read the workflow as they ship. -->
-  <ItemGroup>
-    <None Include="..\..\..\..\.github\review-reads.sh" Link="review-reads.sh" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\..\..\.github\workflows\review.yml" Link="review.yml" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
-  <!-- When nsail-stack's ci.yml opens the story that moves the Site's React packages. -->
+  <!-- When nsail-stack's publish.yml opens the story that moves the Site's React packages. -->
   <ItemGroup>
     <None Include="..\..\..\..\.github\react-packages-behind.sh" Link="react-packages-behind.sh" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

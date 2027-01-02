@@ -8,7 +8,6 @@
 # NSail Stack
 
 [![NuGet](https://img.shields.io/nuget/vpre/NSail.Messaging.svg)](https://www.nuget.org/profiles/NSail)
-[![CI](https://github.com/nsail-ar/nsail-stack/actions/workflows/ci.yml/badge.svg)](https://github.com/nsail-ar/nsail-stack/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A framework for modular monoliths on .NET 11. You declare an operation once, as a message, and
@@ -20,7 +19,7 @@ underneath, never in your API) and React packages that speak the same messages.
 It is the foundation of the [NSail](https://github.com/nsail-ar) products, published here as MIT
 NuGet packages.
 
-> **Status: pre-release (0.x).** Every merge to `main` ships a new version. The API still moves;
+> **Status: pre-release (0.x).** New versions ship often. The API still moves;
 > pin a version and read the changes before you bump it.
 
 ## Start here
@@ -152,8 +151,8 @@ your consumers:
 </ItemGroup>
 ```
 
-Every merge to `main` is tagged `v<version>`, and nuget.org and npm take a version once a
-product has released on it: pin the one the badge shows, which may trail the newest tag. The
+Every release is tagged `v<version>`, and nuget.org and npm take a version once a product has
+released on it: pin the one the badge shows, which may trail the newest tag. The
 React packages are on npm at the
 same version as the NuGet packages; pin them together. They ship ES modules for a bundler (Vite,
 webpack), with their types.
@@ -273,10 +272,11 @@ The data tests need PostgreSQL as above (`PGHOST` and `PGPORT` override the host
 Chromium they drive.
 Read the doctrine page for the area before you change it, and change the page in the same pull
 request as the code: [CLAUDE.md](CLAUDE.md) holds the rules every change keeps, including the
-license header each source file opens with. Pull requests build, test and pack, and publish
-nothing; a merge to `main` publishes every package to the organization's GitHub Packages feed as
-the next `0.1.<n>` and tags the commit, and nuget.org and npm take that version once a product
-has released on it ([ci.yml](.github/workflows/ci.yml)).
+license header each source file opens with. A pull request is gated by the Harness (build,
+tests, npm typecheck and tests, the plugin's validation, the workflow lint) and read by Vigía,
+and publishes nothing; a release puts every package on the organization's GitHub Packages feed as the next
+`0.1.<n>` and tags the commit, and nuget.org and npm take that version once a product has
+released on it ([publish.yml](.github/workflows/publish.yml)).
 
 ## License
 
