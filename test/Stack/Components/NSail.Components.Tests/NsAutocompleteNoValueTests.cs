@@ -642,6 +642,41 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await Spent(cut);
     }
 
+    /// <summary>The box is written with what the cut left, and the next report opens with the
+    /// unanswered code again: it is the new text that goes on, never cut a second time. A report
+    /// that beat that render still carries the old code, and is cut.</summary>
+    [Theory]
+    [InlineData("777771", null, "7777712", "7777712")]
+    [InlineData("777771", null, "77777" + "7777712", "7777712")]
+    [InlineData("77777", null, "777772", "777772")]
+    [InlineData("777771", "77777", "777772", "777772")]
+    public async Task ATextThatReplacedTheUnansweredOneIsContinued(string next, string? erased, string reported, string asked)
+    {
+        var cut = Mount(Gate);
+
+        foreach (var term in new[] { "77777", next, asked, reported, "1", "12", "2" })
+        {
+            Held(term).TrySetResult();
+        }
+
+        await Miss(cut, "77777", "after");
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "77777" + next }));
+
+        cut.WaitForAssertion(() => Assert.Equal(next, cut.Find("input").GetAttribute("value")));
+
+        if (erased is not null)
+        {
+            await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Backspace" }));
+            await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = erased }));
+        }
+
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = reported }));
+
+        cut.WaitForAssertion(() => Assert.Equal(asked, cut.Find("input").GetAttribute("value")));
+        cut.WaitForAssertion(() => Assert.Contains(asked, cut.Instance.Asked));
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is "1" or "12" or "2");
+    }
+
     [Theory]
     [InlineData("after")]
     [InlineData("before")]

@@ -378,6 +378,10 @@
     // races the render that writes the cut.
     string? _unanswered;
 
+    // The box's text is what a cut left and no Enter has ended it: once a render writes it, the box
+    // carries no spent text, though the text itself can open with one (Written).
+    bool _left;
+
     // Somebody has moved in the text since the last Enter: an answer that lands after that leaves
     // it theirs to edit.
     bool _editing;
@@ -1156,6 +1160,11 @@
             Free();
         }
 
+        if (Written(text))
+        {
+            _spent = null;
+        }
+
         text = Unspent(text);
 
         if (text != _unanswered || reported != text)
@@ -1213,6 +1222,7 @@
 
         _typed = text;
         _boxText = reported;
+        _left = text.Length > 0 && reported != text;
     }
 
     Task OnInserted(string text)
@@ -1240,6 +1250,17 @@
         }
 
         return rest;
+    }
+
+    // Whether the box reports on from what the cut left, and not from what it reported before the
+    // cut, which a key that beat the render still carries.
+    bool Written(string? text)
+    {
+        return _left
+            && !string.IsNullOrEmpty(text)
+            && !string.IsNullOrEmpty(_typed)
+            && !text.StartsWith(_boxText!, StringComparison.Ordinal)
+            && (text.StartsWith(_typed, StringComparison.Ordinal) || _typed.StartsWith(text, StringComparison.Ordinal));
     }
 
     // The vendor searches its own text, which still carries the spent ones: the term it asks is cut
@@ -1305,6 +1326,8 @@
     {
         string[] shown = [.. texts.Where(text => !string.IsNullOrEmpty(text)).Select(text => text!).Distinct(StringComparer.Ordinal).OrderByDescending(text => text.Length)];
 
+        _left = false;
+
         if (shown.Length > 0)
         {
             (_spent ??= []).Add(shown);
@@ -1331,6 +1354,8 @@
     // reader and a fast hand look the same; an editing gesture does (Edits).
     void Keep(string text)
     {
+        _left = false;
+
         if (_editing)
         {
             _spent = null;
@@ -1351,16 +1376,17 @@
         _unanswered = text;
     }
 
-    // The kept text is the person's again. Every entry before it has been answered by now, so no
-    // spent text is left for the box to carry.
+    // The kept text, or the one that replaced it, is the person's again: no spent text is left for
+    // the box to carry.
     void Free()
     {
-        if (_unanswered is null)
+        if (_unanswered is null && !_left)
         {
             return;
         }
 
         _unanswered = null;
+        _left = false;
         _spent = null;
     }
 
@@ -2146,6 +2172,7 @@
 
         _reopenIsStale = true;
         _refocusIsStale = true;
+        _left = false;
         Free();
         Cut(_typed, GetItemText(item));
 

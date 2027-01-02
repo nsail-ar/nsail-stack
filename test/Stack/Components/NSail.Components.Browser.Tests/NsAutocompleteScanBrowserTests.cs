@@ -128,6 +128,35 @@ public sealed class NsAutocompleteScanBrowserTests(BrowserHost host) : IClassFix
         await Assertions.Expect(Box).ToHaveValueAsync(next);
     }
 
+    // The inserted code opens with the one nothing answered, so once the box is written with it, what
+    // is typed after it looks like that one's own continuation.
+    [Theory]
+    [InlineData("scan", "777771", "", "7777712")]
+    [InlineData("scan", "77777", "", "777772")]
+    [InlineData("scan", "777771", "Backspace", "777772")]
+    [InlineData("held", "777771", "", "7777712")]
+    [InlineData("held", "77777", "", "777772")]
+    [InlineData("held", "777771", "Backspace", "777772")]
+    public async Task ATextInsertedOverTheUnansweredOneIsContinued(string kind, string next, string gesture, string reads)
+    {
+        await Open(kind);
+
+        await Scan("77777");
+        await Missed("77777");
+        await _page.Keyboard.InsertTextAsync(next);
+        await Missed(next);
+
+        if (gesture.Length > 0)
+        {
+            await _page.Keyboard.PressAsync(gesture);
+        }
+
+        await _page.Keyboard.TypeAsync("2");
+
+        await Assertions.Expect(Asked).ToHaveTextAsync(new System.Text.RegularExpressions.Regex($",{reads}$"));
+        await Assertions.Expect(Box).ToHaveValueAsync(reads);
+    }
+
     [Fact]
     public async Task TheNextScanReplacesATermWithSeveralAnswers()
     {
@@ -166,6 +195,7 @@ public sealed class NsAutocompleteScanBrowserTests(BrowserHost host) : IClassFix
     [InlineData("held", "Backspace", "8", "7622201761288")]
     [InlineData("held", "End", "8", "76222017612898")]
     [InlineData("held", "ArrowLeft", "8", "76222017612889")]
+    [InlineData("held", "Home", "8", "87622201761289")]
     [InlineData("held", "click", "8", "76222017612898")]
     public async Task AGestureInTheTextEditsIt(string kind, string gesture, string typed, string reads)
     {
