@@ -17,7 +17,7 @@ namespace NSail.Harness;
 // Posts this Harness's state to its Ops every so often, with the ended jobs it owes (OpsLedger),
 // oldest first, as many as fit under Ops:MaxBytes; what is left goes with the next reports. Ops down
 // or refusing costs one warning and the next report goes on time: nothing here may touch a pass.
-// The report also carries the stories waiting on a ruling; the reply hands back answers, each posted
+// The report also carries how each product's versions stand, and the stories waiting on a ruling; the reply hands back answers, each posted
 // only if its story still waits on the question it answers, and its outcome rides the next report. It
 // also hands back the settings Ops changes here and its last pause or resume, which the report names.
 public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions options, IHttpClientFactory clients, OpsLedger ledger, IBoard board, OpsSettings settings, HarnessLoop loop, ILogger<OpsReporter> log) : BackgroundService
@@ -29,6 +29,8 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
     internal const int MinBytes = 16 * 1024;
     // The settings' own fields around their tables and refusals.
     const int SettingsFrame = 200;
+    // The name and the brackets the versions ride in.
+    const int ReleasesFrame = 20;
     // A ruling's question is cut on the wire like an outcome.
     internal const int QuestionChars = 4000;
     // Times the lift of `ruling` is tried once an answer is posted, and the wait between two.
@@ -89,6 +91,32 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
             log.LogWarning("the rulings for {Url} could not be read: {Why}", options.Ops.Url, e.Message);
             return null;
         }
+    }
+
+    // Every version a release issue names, by product. A board that cannot be read costs the report this, never the report.
+    async Task<IReadOnlyList<ProductReleases>?> Releases(CancellationToken stop)
+    {
+        if (options.Board.ReleaseLabel is not { Length: > 0 } label) return null;
+        try
+        {
+            var prefixes = ReleaseIssues.PrefixesOf(options.Workers.Values.Where(w => string.Equals(w.Type, "Release", StringComparison.OrdinalIgnoreCase)));
+            return ReleaseStandings.Of(await board.Labelled(label, stop), prefixes, DateTimeOffset.UtcNow) is { Count: > 0 } standing ? standing : null;
+        }
+        catch (Exception e) when (!stop.IsCancellationRequested)
+        {
+            log.LogWarning("the releases for {Url} could not be read: {Why}", options.Ops.Url, e.Message);
+            return null;
+        }
+    }
+
+    // The products whose entry fits what is left of the report. One that does not is left out whole: cut to fewer versions
+    // it would say of the others that nobody judged them.
+    List<ProductReleases>? Carried(IReadOnlyList<ProductReleases>? releases, int budget)
+    {
+        if (releases is null) return null;
+        var fit = Fit(releases, budget);
+        foreach (var left in releases.Except(fit)) log.LogWarning("the versions of {Product} do not fit the report to {Url}: it says nothing of them", left.Product, options.Ops.Url);
+        return fit.Count > 0 ? fit : null;
     }
 
     async Task<IReadOnlyList<RulingAsk>> ReadRulings(HarnessReport report, CancellationToken stop)
@@ -278,6 +306,7 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         var answered = Fit(outcomes, limit / 4);
         var rulings = await Rulings(report, stop);
         var asked = rulings is null ? null : Fit(Rotate(rulings), limit / 4);
+        var releases = report.Releases ?? await Releases(stop);
         report = new HarnessReport { Machine = report.Machine, Version = report.Version, Status = Wire(report.Status), Stats = report.Stats, Rulings = asked, Answered = answered };
         if (asked is not null)
         {
@@ -289,6 +318,9 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
         // The settings have a quarter too, what the rest leaves of it, and never the oldest ended job's room.
         var room = limit - With(report, []).Length - SettingsFrame - (owed.Count > 0 ? Cost(Ended(owed[0])) : 0);
         report = Riding(report, [], settings.Report(loop.TakeNewStands, Math.Clamp(room, 0, limit / 4)));
+        // The versions come last, in what the settings leave: never in the oldest ended job's room either.
+        room = limit - With(report, []).Length - ReleasesFrame - (owed.Count > 0 ? Cost(Ended(owed[0])) : 0);
+        report = Riding(report, [], report.Settings, Carried(releases, Math.Clamp(room, 0, limit / 4)));
         var (body, sent) = Piece(report, owed, limit);
         if (sent.Count == 0 && owed.Count > 0) log.LogWarning("{Owed} ended jobs are owed to {Url} and none fits a report under {Limit} bytes", owed.Count, ops.Url, limit);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{ops.Url!.TrimEnd('/')}/{Route}") { Content = new ByteArrayContent(body) };
@@ -380,12 +412,12 @@ public sealed class OpsReporter(IServiceScopeFactory scopes, HarnessOptions opti
 
     static byte[] With(HarnessReport report, IReadOnlyList<EndedJob> jobs)
     {
-        return JsonSerializer.SerializeToUtf8Bytes(Riding(report, jobs, report.Settings), Json);
+        return JsonSerializer.SerializeToUtf8Bytes(Riding(report, jobs, report.Settings, report.Releases), Json);
     }
 
-    static HarnessReport Riding(HarnessReport report, IReadOnlyList<EndedJob> jobs, HarnessSettings? settings)
+    static HarnessReport Riding(HarnessReport report, IReadOnlyList<EndedJob> jobs, HarnessSettings? settings, IReadOnlyList<ProductReleases>? releases = null)
     {
-        return new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs, Rulings = report.Rulings, Answered = report.Answered, Settings = settings };
+        return new HarnessReport { Machine = report.Machine, Version = report.Version, Status = report.Status, Stats = report.Stats, Jobs = jobs, Rulings = report.Rulings, Answered = report.Answered, Settings = settings, Releases = releases };
     }
 
     static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
