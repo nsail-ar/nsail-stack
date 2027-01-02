@@ -6282,9 +6282,9 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-tabs .mud-tab {
     display: grid;
-    grid-template-columns: minmax(0, 5px) auto minmax(0, 5px);
+    grid-template-columns: minmax(3px, 8px) auto minmax(2px, 7px);
     justify-content: center;
-    padding-inline: 7px;
+    padding-inline: 4px 5px;
     white-space: nowrap;
 }
 
@@ -6293,15 +6293,20 @@ div.mud-input-slot.mud-input-root::placeholder {
     content: "";
 }
 
-/* The dot is 9px, drawn from 4px before its own column: 10px after the words hold it whole. */
+/* The dot is 9px, drawn from 4px before its own column: 10px after the words hold it whole. The
+   padding is the unmarked tab's, because the vendor watches the box inside it. */
 .ns-tabs .mud-tab:has(> .mud-tab-badge) {
     grid-template-columns: minmax(0, 8px) auto minmax(5px, 8px) 0 minmax(0, 7px);
-    padding-inline: 4px 5px;
 }
 
 .ns-tabs .mud-tab > .mud-tab-badge {
     grid-column: 4;
     margin: 0;
+}
+
+/* The accent's line lies over the foot of the tab that shows, which takes the press there too. */
+.ns-tabs .mud-tab-slider {
+    pointer-events: none;
 }
 
 /* NsTabs' own act slot, drawn after the last tab (Actions → MudTabs' Header): the vendor seats

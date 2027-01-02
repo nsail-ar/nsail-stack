@@ -4,6 +4,7 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
+using MudBlazor.Services;
 
 namespace NSail.Components;
 
@@ -49,7 +50,7 @@ sealed class TabStrip : MudTabs
         return TabsWidth?.GetValue(this) is double tabs
             && tabs > 0
             && Row?.GetValue(this) is ElementReference row
-            && (Sizes?.GetValue(this) as IResizeObserver)?.GetSizeInfo(row) is { } room
-            && (int)tabs <= (int)room.Width;
+            && Sizes?.GetValue(this) is IResizeObserver sizes
+            && (int)tabs <= (int)sizes.GetWidth(row);
     }
 }

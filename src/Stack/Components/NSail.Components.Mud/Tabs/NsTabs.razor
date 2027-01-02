@@ -4,6 +4,7 @@
 @namespace NSail.Components
 
 @using System.Globalization
+@using Microsoft.AspNetCore.Components.Rendering
 @using Microsoft.AspNetCore.Components.Routing
 
 @implements IDisposable
@@ -17,26 +18,7 @@
    class: .mud-tab-panel is display:none and .mud-tab-panel-active is display:contents, so the
    hiding is a class the panel lacks and no attribute a rendered panel carries (measured,
    cases) — validation and dirty state survive the switch. *@
-<TabStrip @ref="_strip"
-          Class="@GetClasses()"
-          TabPanelsClass="@GetPanelsClasses()"
-          Elevation="0"
-          Rounded="false"
-          Border="false"
-          ApplyEffectsToContainer="true"
-          MinimumTabWidth="0"
-          KeepPanelsAlive="true"
-          Header="@GetHeader()"
-          HeaderPosition="@(Actions is null ? TabHeaderPosition.None : TabHeaderPosition.After)"
-          ActivePanelIndex="ActiveIndex"
-          ActivePanelIndexChanged="OnActiveIndexChanged">
-    @* Each NsTab registers itself here as it renders, in the order the panels are laid out,
-       so the strip can name a position — the query value is a tab's Name, and a Name only
-       means anything against the list it belongs to. *@
-    <CascadingValue Value="this" IsFixed="true">
-        @ChildContent
-    </CascadingValue>
-</TabStrip>
+@((RenderFragment)Strip)
 
 @code {
 
@@ -125,6 +107,39 @@
             @<div class="ns-tabs-actions">
                 @Actions
             </div>;
+    }
+
+    // Drawn from here because TabStrip is internal, and markup finds only public components.
+    void Strip(RenderTreeBuilder builder)
+    {
+        builder.OpenComponent<TabStrip>(0);
+        builder.AddComponentParameter(1, nameof(TabStrip.Class), GetClasses());
+        builder.AddComponentParameter(2, nameof(TabStrip.TabPanelsClass), GetPanelsClasses());
+        builder.AddComponentParameter(3, nameof(TabStrip.Elevation), 0);
+        builder.AddComponentParameter(4, nameof(TabStrip.Rounded), false);
+        builder.AddComponentParameter(5, nameof(TabStrip.Border), false);
+        builder.AddComponentParameter(6, nameof(TabStrip.ApplyEffectsToContainer), true);
+        builder.AddComponentParameter(7, nameof(TabStrip.MinimumTabWidth), "0");
+        builder.AddComponentParameter(8, nameof(TabStrip.KeepPanelsAlive), true);
+        builder.AddComponentParameter(9, nameof(TabStrip.Header), GetHeader());
+        builder.AddComponentParameter(10, nameof(TabStrip.HeaderPosition), Actions is null ? TabHeaderPosition.None : TabHeaderPosition.After);
+        builder.AddComponentParameter(11, nameof(TabStrip.ActivePanelIndex), ActiveIndex);
+        builder.AddComponentParameter(12, nameof(TabStrip.ActivePanelIndexChanged), EventCallback.Factory.Create<int>(this, OnActiveIndexChanged));
+        builder.AddComponentParameter(13, nameof(TabStrip.ChildContent), (RenderFragment)Panels);
+        builder.AddComponentReferenceCapture(14, strip => _strip = (TabStrip)strip);
+        builder.CloseComponent();
+    }
+
+    // Each NsTab registers itself here as it renders, in the order the panels are laid out, so
+    // the strip can name a position — the query value is a tab's Name, and a Name only means
+    // anything against the list it belongs to.
+    void Panels(RenderTreeBuilder builder)
+    {
+        builder.OpenComponent<CascadingValue<NsTabs>>(0);
+        builder.AddComponentParameter(1, nameof(CascadingValue<NsTabs>.Value), this);
+        builder.AddComponentParameter(2, nameof(CascadingValue<NsTabs>.IsFixed), true);
+        builder.AddComponentParameter(3, nameof(CascadingValue<NsTabs>.ChildContent), ChildContent);
+        builder.CloseComponent();
     }
 
     internal void Register(NsTab tab)
