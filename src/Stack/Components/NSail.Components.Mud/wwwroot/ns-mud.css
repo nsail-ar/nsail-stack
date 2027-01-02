@@ -6572,6 +6572,13 @@ div.mud-input-slot.mud-input-root::placeholder {
         width: 100%;
     }
 
+    /* A table wider than the region scrolls in here, where it would stretch this box past the edge
+       and take the words beside it along. */
+    .ns-companion-filled .ns-bubble:has(table) .ns-markdown {
+        min-width: 0;
+        overflow-x: auto;
+    }
+
     .ns-companion-filled .ns-bubble:has(table) .ns-markdown > :not(table) {
         width: 100%;
         max-width: calc(var(--ns-companion-measure) - 80px);
