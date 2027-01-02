@@ -8,7 +8,9 @@
 @implements IFieldTracker
 @implements IDisposable
 
-<MudTabPanel Text="@Title" BadgeDot="HasProblem" BadgeColor="Color.Error">
+@* onnsreveal is what ns.js raises on a hidden panel whose field the form refused. *@
+<MudTabPanel @ref="_panel" Text="@Title" BadgeDot="HasProblem" BadgeColor="Color.Error"
+             onnsreveal="@_reveal">
     @* Every field rendered inside this tab tracks itself here (NsFieldBase.FieldTracker), so
        HasProblem is read from the surrounding EditContext rather than configured by the
        consumer — a tab never says which of its own fields might be wrong. *@
@@ -21,6 +23,8 @@
 
     readonly HashSet<FieldIdentifier> _fields = [];
     EditContext? _subscribed;
+    MudTabPanel? _panel;
+    EventCallback _reveal;
 
     [CascadingParameter]
     EditContext? EditContext { get; set; }
@@ -66,6 +70,8 @@
 
     protected override void OnInitialized()
     {
+        _reveal = EventCallback.Factory.Create(this, Reveal);
+
         Tabs?.Register(this);
     }
 
@@ -82,6 +88,14 @@
         {
             EditContext.OnValidationStateChanged += HandleValidationStateChanged;
             _subscribed = EditContext;
+        }
+    }
+
+    void Reveal()
+    {
+        if (_panel is not null)
+        {
+            Tabs?.Reveal(this, _panel);
         }
     }
 

@@ -2502,6 +2502,26 @@
 
         if (!again)
             requestAnimationFrame(function () { focusRefused(formId, true); });
+        else
+            revealTab(root);
+    }
+
+    // Every refused field stands on a tab that does not show, and the mark on that tab's header is
+    // the whole answer: the first one comes into view. The header is the one drawn, so where strips
+    // nest it is the outermost hidden panel's. Where the strip scrolls to is its component's to
+    // keep (NsTab), which hears the event on the panel; the boxes around the strip are moved here.
+    function revealTab(root) {
+        for (const mark of root.querySelectorAll(REFUSED)) {
+            for (let panel = mark.closest('[role="tabpanel"]'); panel; panel = panel.parentElement.closest('[role="tabpanel"]')) {
+                const header = document.getElementById(panel.getAttribute("aria-labelledby"));
+                if (!header || header.offsetParent === null || header.getAttribute("aria-selected") === "true")
+                    continue;
+
+                reveal(header);
+                panel.dispatchEvent(new CustomEvent("nsreveal", { bubbles: true }));
+                return;
+            }
+        }
     }
 
     // Scrolls every box between the element and the first fixed-position ancestor, and the page

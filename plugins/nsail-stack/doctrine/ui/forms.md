@@ -481,7 +481,9 @@ which is the silence the placement exists to prevent (`RefusalPlacement.Forget`)
   scrolls, and where they do not fit together the box keeps its place in view. Which field is the browser's to say: the input
   marked `aria-invalid`, or the error mark of a field with no input of its own, which is scrolled
   to and not focused. A field on a tab not showing is skipped — its badged header is that
-  refusal's answer. A refusal drawn only at the foot moves nothing, and neither does a submit that
+  refusal's answer. **Where every refused field stands on such tabs, the first badged header comes
+  into view in its strip**, or the press reads as doing nothing once the strip has scrolled; the tab
+  that shows stays, and the cursor too ([hosts.md](hosts.md), `NsTabs`). A refusal drawn only at the foot moves nothing, and neither does a submit that
   took. **The scroll stops at the first fixed-position box**: a form in a dialog scrolls the box
   that holds the hosted panel's content and never the page behind it, which `scrollIntoView` and
   a plain `focus()` do not promise. A lookup in error takes the cursor without opening its list,

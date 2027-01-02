@@ -474,6 +474,15 @@ Actualizar) are ordinary header actions, disabled while `Selection.IsEmpty`.
   rendered inside it, never wired per page.
 - **A tab header is label text and that mark, nothing else**: no icon, no per-tab toolbar, no
   lazy-load knob. **Pages name tabs, never tab mechanics.**
+- **A strip tightens before it scrolls.** Tabs that do not fit at their usual room share out the
+  room there is, each word whole and on one line, and only tabs too wide at the narrowest scroll
+  behind the vendor's arrows: an arrow hides which tabs a screen has, and the air around a word
+  says nothing. A word is never shortened to fit. A mark takes its place from that same air, so a
+  tab is no wider at its narrowest marked than unmarked and a refusal never brings arrows. One set
+  of rules in `ns-mud.css` (`.ns-tabs .mud-tab`).
+- **A refused submit whose fields all stand on tabs not showing brings the first marked tab into
+  the strip**, and the tab that shows stays the one showing: the mark is the answer, so it has to
+  be seen, and the person chooses when to go ([forms.md](forms.md), *Placing a refusal*).
 - **The tab a reader is on is marked by the accent as INK and underlined by the accent itself**:
   the word reads `--ns-accent-ink` and the slider under it keeps the accent at full strength,
   which is a ground and what the accent is for ([branding.md](branding.md), The accent as ink).
@@ -489,8 +498,9 @@ Actualizar) are ordinary header actions, disabled while `Selection.IsEmpty`.
   into a scroller.** A reader who cannot see which tabs a screen has cannot reach them, and a
   tab bar only scrolls when its tabs alone are wider than it (Material's tabs; WCAG 1.4.10
   Reflow). So the acts take a line of their own under the tabs, at the far end, and every tab
-  reads whole; tabs too wide by themselves still scroll, with the acts below their arrows. One
-  rule in `ns-mud.css` (`.ns-tabs-acted`, which `NsTabs` writes when it carries `Actions`).
+  reads whole; tabs too wide by themselves, even tightened, still scroll, with the acts below
+  their arrows. One rule in `ns-mud.css` (`.ns-tabs-acted`, which `NsTabs` writes when it carries
+  `Actions`).
 - `NsTab` takes `Title`, content, and an optional invariant `Name` — the word this tab answers
   to in an address, which never renders.
 - **The shown tab reaches the query only when the screen asks: `NsTabs BindQuery`.** Key is the

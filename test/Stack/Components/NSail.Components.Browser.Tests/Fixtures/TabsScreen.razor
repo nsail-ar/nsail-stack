@@ -1,0 +1,92 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using System.ComponentModel.DataAnnotations
+@using MudBlazor
+@using NSail.Components
+
+@* A document whose tabs fill a panel, with a required field on its first tab and one on its
+   last. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Content>
+        <NsContainer>
+            <NsForm TModel="Fields" Model="_model" FocusFirstField="false" OnSubmit="@(() => { _saves++; })">
+                <NsPanel>
+                    <Content>
+                        <NsTabs ActiveIndex="Shows" Actions="@(Acted ? Act : null)">
+                            @foreach (var title in _titles)
+                            {
+                                <NsTab @key="title" Title="@title">
+                                    @if (title == _titles[0])
+                                    {
+                                        <NsTextField @bind-Value="context.First" Label="First" />
+                                    }
+                                    else if (title == _titles[^1])
+                                    {
+                                        <NsTextField @bind-Value="context.Last" Label="Last" />
+                                    }
+                                    else
+                                    {
+                                        <p>@title</p>
+                                    }
+                                </NsTab>
+                            }
+                        </NsTabs>
+                        <output>@_saves</output>
+                    </Content>
+                    <Footer>
+                        <NsSubmit Label="Save" />
+                    </Footer>
+                </NsPanel>
+            </NsForm>
+        </NsContainer>
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    static readonly string[] Three = ["Detalles", "Documentos", "Dependencias"];
+    static readonly string[] Many = ["Detalles", "Documentos", "Dependencias", "Datos del cliente", "Movimientos", "Comentarios", "Historial", "Adjuntos"];
+
+    readonly Brand _brand = new();
+    readonly Fields _model = new();
+    string[] _titles = Three;
+    int _saves;
+
+    /// <summary>three: words that fit a phone once tightened. many: a strip wider than it.</summary>
+    [Parameter]
+    public string Kind { get; set; } = "";
+
+    [Parameter]
+    public int Shows { get; set; }
+
+    /// <summary>The required fields left empty: first, last or both.</summary>
+    [Parameter]
+    public string? Empty { get; set; }
+
+    [Parameter]
+    public bool Acted { get; set; }
+
+    RenderFragment Act => @<NsButton Label="Agregar" />;
+
+    protected override void OnInitialized()
+    {
+        _titles = Kind == "many" ? Many : Three;
+        _model.First = Empty is "first" or "both" ? null : "a";
+        _model.Last = Empty is "last" or "both" ? null : "b";
+    }
+
+    public sealed class Fields
+    {
+        [Required]
+        public string? First { get; set; }
+
+        [Required]
+        public string? Last { get; set; }
+    }
+}

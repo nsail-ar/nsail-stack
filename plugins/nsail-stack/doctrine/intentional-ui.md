@@ -671,7 +671,8 @@ over a popup:
   the strip names what is missing (a one-word message is lowercased after the colon, a longer one keeps its capital); a member with no translated label keeps the sender's words.
 
 **Being where the user is looking means an anchored refusal out of view comes into view**: a
-refused submit brings the first field in error to the screen and hands it the cursor
+refused submit brings the first field in error to the screen and hands it the cursor, and where
+every one stands on tabs not showing, the first badged header
 ([ui/forms.md](ui/forms.md), *Placing a refusal*), so a "no" below the fold is never a press that
 seems to do nothing.
 

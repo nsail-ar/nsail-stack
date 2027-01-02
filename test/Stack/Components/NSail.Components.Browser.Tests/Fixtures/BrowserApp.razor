@@ -51,6 +51,11 @@
             <ProvidersScreen Ways="@Providers"
                              @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
+        else if (Tabs is not null)
+        {
+            <TabsScreen Kind="@Tabs" Shows="@(Shows ?? 0)" Empty="@Empty" Acted="Acted"
+                        @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
@@ -163,4 +168,18 @@
     /// <summary>Opens the sign-in providers' screen, and says which ways in it is handed.</summary>
     [SupplyParameterFromQuery]
     string? Providers { get; set; }
+
+    /// <summary>Opens the tabs' screen, and says which tabs its strip holds.</summary>
+    [SupplyParameterFromQuery]
+    string? Tabs { get; set; }
+
+    /// <summary>The position of the tab the screen opens on.</summary>
+    [SupplyParameterFromQuery]
+    int? Shows { get; set; }
+
+    [SupplyParameterFromQuery]
+    string? Empty { get; set; }
+
+    [SupplyParameterFromQuery]
+    bool Acted { get; set; }
 }
