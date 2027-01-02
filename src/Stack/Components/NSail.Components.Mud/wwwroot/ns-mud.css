@@ -6556,8 +6556,9 @@ div.mud-input-slot.mud-input-root::placeholder {
     }
 
     /* A bubble holding a table grows from the column's middle to both sides, never narrower than the
-       column; what is read beside the table keeps the measure and the column's place, short of the
-       bubble's own inset (its padding and its tail's room). */
+       column; what is read beside the table keeps the measure and the column's place, short of what
+       stands around it: the tail's room, the sheet's padding up to pa-4 and .ns-markdown's own,
+       16px a side each but the first, 8px. */
     .ns-companion-filled .ns-bubble:has(table) {
         align-self: center;
         margin-inline: auto;
@@ -6573,7 +6574,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 
     .ns-companion-filled .ns-bubble:has(table) .ns-markdown > :not(table) {
         width: 100%;
-        max-width: calc(var(--ns-companion-measure) - 48px);
+        max-width: calc(var(--ns-companion-measure) - 80px);
         margin-inline: auto;
     }
 
