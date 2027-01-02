@@ -6215,6 +6215,14 @@ div.mud-input-slot.mud-input-root::placeholder {
     display: inline;
 }
 
+/* In a list where some row has an icon, the vendor indents the words of a row without one by
+   its own 24px icon and the 12px after it; the icon here is the scale's medium step
+   (.mud-icon-size-medium), so the words start past it. The second class outranks the vendor's
+   rule. */
+.mud-menu-list.ns-menu-list:has(.mud-menu-item-icon) .mud-menu-item:not(:has(.mud-menu-item-icon)) .mud-menu-item-text {
+    margin-inline-start: calc(1.25rem + 12px);
+}
+
 /* NsMenuDivider: the rule between two families of rows. It is drawn on the element itself and
    not by position like a block's, because this one stands between items and its whole job is
    to be there; the caller that emits it is the one that already knows it has neighbours on

@@ -1,0 +1,46 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using MudBlazor
+@using NSail.Components
+
+@* A menu whose rows are every kind there is: a command and a submenu, each with an icon and
+   without, and the chosen one of a choice. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Content>
+        <NsContainer>
+            <NsMenu Icon="@NsIcons.More" Label="Session">
+                <NsMenuItem Action="@Command(Iconed ? NsIcons.Home : null)" Label="Home" />
+                <NsMenuItem Action="@Command(null)" Label="Sign out" />
+                <NsMenuItem Action="@Command(null)" Label="Chosen" Selected="true" />
+                <NsMenu Icon="@(Iconed ? NsIcons.Person : null)" Label="My account">
+                    <NsMenuItem Action="@Command(null)" Label="Password" />
+                </NsMenu>
+                <NsMenu Label="Language">
+                    <NsMenuItem Action="@Command(null)" Label="Spanish" />
+                </NsMenu>
+            </NsMenu>
+        </NsContainer>
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    readonly Brand _brand = new();
+
+    /// <summary>mixed: some rows carry an icon. plain: none does.</summary>
+    [Parameter]
+    public string Kind { get; set; } = "";
+
+    bool Iconed => Kind == "mixed";
+
+    static ActionItem Command(Glyph? icon)
+    {
+        return new() { Name = "Probe", Icon = icon, OnClick = () => Task.CompletedTask };
+    }
+}

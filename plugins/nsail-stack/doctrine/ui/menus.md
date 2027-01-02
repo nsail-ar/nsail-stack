@@ -61,8 +61,12 @@ rows is drawn by position in `ns-mud.css`, so neither end needs a divider a call
   list never offers an option that does nothing; a field it holds keeps its own stop. That is
   what makes "the version is fine print at the foot" a shape the component enforces instead of
   a caller's discipline.
+- **Every row's words start on one line.** Where some row of the list has an icon, a row without
+  one is indented by the icon's width and its gap, a submenu's row included (`ns-mud.css`); where
+  none has, no row is indented.
 - **A nested `NsMenu` is a submenu.** The vendor reads the nesting; a caller writes no wiring
-  for the second level, and passing `Content` to a nested menu is what would cost it the arrow
+  for the second level. Its row draws its `Icon`, its `Label` and the arrow, where a trigger given
+  an `Icon` draws it alone; passing `Content` to a nested menu is what would cost it the arrow
   that says it opens one. Its row stands on a line of its own like any other: the vendor's rule
   for a nested menu reads it as a child of the list, and the span `NsMenu` wraps every menu in
   stands between them, so `ns-mud.css` restates that rule past the span — without it several
