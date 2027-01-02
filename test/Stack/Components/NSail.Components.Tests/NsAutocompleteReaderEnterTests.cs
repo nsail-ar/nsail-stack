@@ -742,10 +742,12 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
         await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
     }
 
-    // The next scan as the box reports it, typed at the end of the text it still shows.
+    // The next scan as the box reports it, typed at the end of the text it still shows. The
+    // joined text is answered too, so one asked as a single code fails the case instead of holding it.
     async Task Scan(IRenderedComponent<SearchLookupHost> cut, string shown, string code)
     {
         Release(code);
+        Release(shown + code);
 
         _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = shown + code }));
 

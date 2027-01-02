@@ -576,6 +576,15 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         await Press(cut, "Enter");
     }
 
+    // The next scan as the box reports it, typed at the end of the text it shows. The joined text is
+    // answered too, so one asked as a single code fails the case instead of holding it.
+    Task Next(IRenderedComponent<SearchLookupHost> cut, string shown, string code)
+    {
+        Held(shown + code).TrySetResult();
+
+        return Burst(cut, shown + code, answered: code);
+    }
+
     static void Alone(IRenderedComponent<SearchLookupHost> cut, string first, string second)
     {
         Assert.DoesNotContain(cut.Instance.Asked, term => term is not null && term.Contains(first + second, StringComparison.Ordinal));
@@ -594,7 +603,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => Assert.Equal(Unknown, cut.Find("input").GetAttribute("value")));
         Assert.Equal(Unknown, cut.Find(".ns-lookup-keys").GetAttribute("data-ns-unanswered"));
 
-        await Burst(cut, Unknown + "7790000000002", answered: "7790000000002");
+        await Next(cut, Unknown, "7790000000002");
 
         cut.WaitForAssertion(() => Assert.Equal([Case], _picked));
         Alone(cut, Unknown, "7790000000002");
@@ -609,11 +618,11 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
         var cut = Mount(Gate);
 
         await Miss(cut, Unknown, way);
-        await Burst(cut, Unknown + Unknown, answered: Unknown);
+        await Next(cut, Unknown, Unknown);
 
         cut.WaitForAssertion(() => Assert.Equal(Unknown, cut.Find("input").GetAttribute("value")));
 
-        await Burst(cut, Unknown + "7790000000002", answered: "7790000000002");
+        await Next(cut, Unknown, "7790000000002");
 
         cut.WaitForAssertion(() => Assert.Equal([Case], _picked));
         Assert.DoesNotContain(cut.Instance.Asked, term => term?.Length > 13);
@@ -626,7 +635,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         // Two answers and none picked.
         await Miss(cut, "100", "after");
-        await Burst(cut, "100" + "1001", answered: "1001");
+        await Next(cut, "100", "1001");
 
         cut.WaitForAssertion(() => Assert.Equal([Nut], _picked));
         Assert.DoesNotContain("1", cut.Instance.Asked);
@@ -679,7 +688,7 @@ public sealed class NsAutocompleteNoValueTests : BunitContext, IAsyncLifetime
 
         Assert.Empty(_picked);
 
-        await Burst(cut, "Vulk" + "7790000000002", answered: "7790000000002");
+        await Next(cut, "Vulk", "7790000000002");
 
         cut.WaitForAssertion(() => Assert.Equal([Case], _picked));
         Alone(cut, "Vulk", "7790000000002");
