@@ -6265,7 +6265,7 @@ div.mud-input-slot.mud-input-root::placeholder {
 }
 
 /* A STRIP TIGHTENS BEFORE IT SCROLLS. The room around a tab's words is a track of its own on each
-   side, which has no width in the strip's narrowest measure and all of it in its widest: a strip
+   side, at its least in the strip's narrowest measure and at its most in its widest: a strip
    that fits wears the vendor's 12px a side, one that does not shares out the room there is, and
    only past the narrowest do the vendor's arrows appear. The words are never the part that gives.
 

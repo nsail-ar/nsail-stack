@@ -499,8 +499,8 @@ Actualizar) are ordinary header actions, disabled while `Selection.IsEmpty`.
   tab bar only scrolls when its tabs alone are wider than it (Material's tabs; WCAG 1.4.10
   Reflow). So the acts take a line of their own under the tabs, at the far end, and every tab
   reads whole; tabs too wide by themselves, even tightened, still scroll, with the acts below
-  their arrows. One
-  rule in `ns-mud.css` (`.ns-tabs-acted`, which `NsTabs` writes when it carries `Actions`).
+  their arrows. One rule in `ns-mud.css` (`.ns-tabs-acted`, which `NsTabs` writes when it carries
+  `Actions`).
 - `NsTab` takes `Title`, content, and an optional invariant `Name` — the word this tab answers
   to in an address, which never renders.
 - **The shown tab reaches the query only when the screen asks: `NsTabs BindQuery`.** Key is the

@@ -23,7 +23,7 @@ sealed class TabStrip : MudTabs
     static readonly FieldInfo? Row = typeof(MudTabs).GetField("_tabsInnerSize", Private);
     static readonly FieldInfo? Sizes = typeof(MudTabs).GetField("_resizeObserver", Private);
 
-    /// <summary>Scrolls the strip to a tab without showing its panel.</summary>
+    // Scrolls the strip to a tab without showing its panel.
     public void Reveal(MudTabPanel tab)
     {
         ScrollToItem?.Invoke(this, [tab, false]);
