@@ -617,7 +617,7 @@ public sealed class GitHubBoard(GitHubClient gh, string repo, GitHubBoardOptions
             .Select(i => new FiledStory(i.GetProperty("number").GetInt32(), i.GetProperty("title").GetString() ?? "",
                 i.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : "",
                 i.TryGetProperty("closed_at", out var c) && c.ValueKind == JsonValueKind.String ? c.GetDateTimeOffset() : null,
-                i.TryGetProperty("state_reason", out var r) && r.GetString() == "not_planned"))
+                i.TryGetProperty("state_reason", out var r) && r.GetString() == "not_planned") { Milestone = RestMilestoneIn(i) })
             .ToList();
     }
 

@@ -8,4 +8,7 @@ namespace NSail.Harness.Board;
 public sealed record FiledStory(int Number, string Title, string Body, DateTimeOffset? ClosedAt, bool Muted = false)
 {
     public bool Open => ClosedAt is null;
+
+    // The milestone it wears, where the board said.
+    public Milestone? Milestone { get; init; }
 }

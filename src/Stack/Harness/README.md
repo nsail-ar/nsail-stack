@@ -2011,6 +2011,12 @@ list no longer is. The jobs go oldest first, as many as keep the body under `Max
 reports, and a report that owes jobs and fits none costs a warning. The token travels only in the header. Ops
 down or refusing costs one warning per report and never touches a pass.
 
+The report also carries `releases`, where `Board:ReleaseLabel` is set: per product (`ProductReleases`: its tag's lowercase
+segment, and when it was read), every version a release issue's milestone names, with that issue and whether it was walked —
+the issue is closed, and not as not planned. It is what Ops asks before a version is promoted: one the report does not name
+is one nobody judged. A product whose entry does not fit what the rest of the report leaves goes out whole, with a warning;
+with no version judged, or a board that cannot be read, `releases` is null.
+
 The report also carries `rulings`: each story the last pass saw open on `ruling` and holding a
 comment (`RulingAsk`: story, title, and the id and body of its newest comment, the body cut to
 `OpsReporter.QuestionChars` and stripped of story markers), read from the pass's own board plus a

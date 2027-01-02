@@ -475,7 +475,7 @@ sealed class MemoryBoard : IBoard
     public Task<IReadOnlyList<FiledStory>> Labelled(string label, CancellationToken ct = default)
     {
         return Task.FromResult<IReadOnlyList<FiledStory>>(Cards.Where(c => c.Value.Labels.Contains(label))
-            .Select(c => new FiledStory(c.Key, c.Value.Title, c.Value.Body, c.Value.ClosedAt, c.Value.Muted)).ToList());
+            .Select(c => new FiledStory(c.Key, c.Value.Title, c.Value.Body, c.Value.ClosedAt, c.Value.Muted) { Milestone = Worn(c.Value) }).ToList());
     }
 
     public Task<IReadOnlyList<int>> BlockedBy(int story, CancellationToken ct = default)
