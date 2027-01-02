@@ -56,6 +56,11 @@
             <TabsScreen Kind="@Tabs" Shows="@(Shows ?? 0)" Empty="@Empty" Acted="Acted"
                         @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
+        else if (Menu is not null)
+        {
+            <MenuScreen Kind="@Menu"
+                        @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
@@ -182,4 +187,8 @@
 
     [SupplyParameterFromQuery]
     bool Acted { get; set; }
+
+    /// <summary>Opens the menu's screen, and says whether its rows carry icons.</summary>
+    [SupplyParameterFromQuery]
+    string? Menu { get; set; }
 }

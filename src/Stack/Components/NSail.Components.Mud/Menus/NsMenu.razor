@@ -32,8 +32,9 @@
                  Class="@GetClasses()"
                  ListClass="ns-menu-list"
                  PopoverClass="ns-menu-popover"
-                 Icon="@(Content is null ? Icon?.Markup : null)"
-                 Label="@(Icon is null && Content is null ? Label : null)"
+                 Icon="@(Content is null && !IsRow ? Icon?.Markup : null)"
+                 StartIcon="@(Content is null && IsRow ? Icon?.Markup : null)"
+                 Label="@(Content is null && (Icon is null || IsRow) ? Label : null)"
                  AriaLabel="@Label"
                  Size="@GetSize()"
                  Color="Color.Inherit"
@@ -70,8 +71,13 @@
     [CascadingParameter]
     MudMenu? Holder { get; set; }
 
-    /// <summary>The trigger's glyph. Unset with Content unset too leaves the trigger a plain
-    /// labelled button — the shape a nested NsMenu takes, where the label is the row.</summary>
+    // The vendor draws a submenu's row with its words and its arrow only while its Icon is unset;
+    // StartIcon is the glyph it puts before them.
+    bool IsRow => Holder is not null;
+
+    /// <summary>The trigger's glyph, drawn alone. Unset with Content unset too leaves the trigger
+    /// a plain labelled button. A nested NsMenu draws it before its label, as any row
+    /// does.</summary>
     [Parameter]
     public Glyph? Icon { get; set; }
 
@@ -82,7 +88,7 @@
     public RenderFragment? Content { get; set; }
 
     /// <summary>The trigger's accessible name, and its visible text when the menu carries
-    /// neither Icon nor Content — always set it.</summary>
+    /// neither Icon nor Content, or is nested and carries no Content — always set it.</summary>
     [Parameter]
     public string? Label { get; set; }
 
