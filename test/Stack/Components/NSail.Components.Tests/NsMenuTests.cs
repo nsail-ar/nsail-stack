@@ -169,20 +169,23 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
     /// <summary>The two sites nsail#1281 could not reach from here, both the vendor's own now: a
     /// submenu's activator is a row of the list it stands in AND a thing that opens a second one,
     /// and it has to say both or a screen reader offers the rows behind it to nobody.</summary>
-    [Fact]
-    public async Task ASubmenusActivatorIsARowThatAnnouncesTheMenuItOpens()
+    [Theory]
+    [InlineData("Change organization")]
+    [InlineData("My account")]
+    public async Task ASubmenusActivatorIsARowThatAnnouncesTheMenuItOpens(string label)
     {
         var cut = await Open();
 
-        var activator = Row(cut, "Change organization");
+        var activator = Row(cut, label);
 
         Assert.Equal("menuitem", activator.GetAttribute("role"));
+        Assert.Equal(label, activator.GetAttribute("aria-label"));
         Assert.Equal("menu", activator.GetAttribute("aria-haspopup"));
         Assert.Equal("false", activator.GetAttribute("aria-expanded"));
 
         await activator.ClickAsync(new MouseEventArgs());
 
-        activator = Row(cut, "Change organization");
+        activator = Row(cut, label);
 
         Assert.Equal("true", activator.GetAttribute("aria-expanded"));
         Assert.Equal(cut.FindAll(".ns-menu-list")[1].GetAttribute("id"), activator.GetAttribute("aria-controls"));
@@ -200,6 +203,8 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
         Assert.Equal("menu", trigger.GetAttribute("aria-haspopup"));
         Assert.Equal("false", trigger.GetAttribute("aria-expanded"));
         Assert.Equal("Session", trigger.GetAttribute("aria-label"));
+        Assert.Equal("", trigger.TextContent.Trim());
+        Assert.Single(trigger.QuerySelectorAll(".mud-icon-root"));
 
         await trigger.ClickAsync(new MouseEventArgs());
 
@@ -254,6 +259,20 @@ public sealed class NsMenuTests : BunitContext, IAsyncLifetime
         var nested = Row(cut, "Change organization");
 
         Assert.Contains("mud-menu-sub-menu-activator", nested.ClassName, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ANestedMenusRowDrawsItsIconItsWordsAndItsArrow()
+    {
+        var cut = await Open();
+
+        var row = Row(cut, "My account");
+        var icon = Assert.Single(row.QuerySelectorAll(".mud-menu-item-icon"));
+
+        Assert.Equal(Render<NsIcon>(parameters => parameters.Add(glyph => glyph.Icon, NsIcons.Person)).Find("svg").InnerHtml, icon.InnerHtml);
+        Assert.Equal("My account", row.TextContent.Trim());
+        Assert.Single(row.QuerySelectorAll(".mud-menu-submenu-icon"));
+        Assert.Empty(Row(cut, "Change organization").QuerySelectorAll(".mud-menu-item-icon"));
     }
 
     [Fact]
