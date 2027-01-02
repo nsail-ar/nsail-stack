@@ -26,8 +26,8 @@ namespace NSail.Components.Tests;
 ///
 /// <para>So the field answers that one itself, and answers it the way the scan box over the grid
 /// does (ProductScanField): one answer is taken, several are left in the list to choose from, and
-/// none leaves the box exactly as it was — which is what the caller's own offer quotes. The
-/// search is gated here rather than timed: what makes it a burst is that the Enter is pressed
+/// none leaves the text in the box, which is what the caller's own offer quotes, until the next
+/// text typed at its end replaces it. The search is gated here rather than timed: what makes it a burst is that the Enter is pressed
 /// while the answer is still out, never a sleep.</para></summary>
 public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetime
 {
@@ -698,5 +698,196 @@ public sealed class NsAutocompleteReaderEnterTests : BunitContext, IAsyncLifetim
 
         Assert.Equal(Guid.Empty, _picked);
         Assert.Equal(["Vulk", "Vulkan"], cut.Instance.Asked);
+    }
+
+    const string Unknown = "2990000501011";
+
+    static readonly Guid Tostado = Guid.Parse("33333333-3333-3333-3333-333333333333");
+
+    IRenderedComponent<SearchLookupHost> MountHolding(Guid held)
+    {
+        Release(string.Empty);
+        Release("Armazón Vulk tostado");
+
+        return Render<SearchLookupHost>(p => p
+            .Add(x => x.Rows, Shelf)
+            .Add(x => x.Lazy, true)
+            .Add(x => x.Gate, Gate)
+            .Add(x => x.Value, held)
+            .Add(x => x.ValueChanged, EventCallback.Factory.Create<Guid>(this, value => _picked = value)));
+    }
+
+    // An Enter that answers nothing, its answer landing after the key, or before it.
+    async Task Miss(IRenderedComponent<SearchLookupHost> cut, string code, string way)
+    {
+        if (way == "after")
+        {
+            var entered = await Burst(cut, code);
+
+            Release(code);
+
+            await entered;
+
+            return;
+        }
+
+        Release(code);
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = code }));
+
+        cut.WaitForAssertion(() => Assert.Contains(code, cut.Instance.Asked));
+        cut.WaitForAssertion(() => Assert.Contains("mud-popover-open", cut.Markup));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+    }
+
+    // The next scan as the box reports it, typed at the end of the text it still shows. The
+    // joined text is answered too, so one asked as a single code fails the case instead of holding it.
+    async Task Scan(IRenderedComponent<SearchLookupHost> cut, string shown, string code)
+    {
+        Release(code);
+        Release(shown + code);
+
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = shown + code }));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+    }
+
+    [Theory]
+    [InlineData("after", false)]
+    [InlineData("before", false)]
+    [InlineData("after", true)]
+    [InlineData("before", true)]
+    public async Task TheNextScanReplacesACodeNothingAnswered(string way, bool holds)
+    {
+        var cut = MountHolding(holds ? Tostado : Guid.Empty);
+
+        await Miss(cut, Unknown, way);
+
+        cut.WaitForAssertion(() => Assert.Equal(Unknown, cut.Find("input").GetAttribute("value")));
+
+        await Scan(cut, Unknown, "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
+        Assert.Contains("7798123456789", cut.Instance.Asked);
+        Assert.DoesNotContain(Unknown + "7798123456789", cut.Instance.Asked);
+    }
+
+    /// <summary>The Escape that closes the list gives the box back to the value it holds, whose
+    /// reading is nobody's typed text: an Enter on it marks nothing to replace.</summary>
+    [Fact]
+    public async Task AnEscapeGivesTheBoxBackToTheHeldReading()
+    {
+        var cut = MountHolding(Tostado);
+
+        await Miss(cut, Unknown, "after");
+
+        Assert.Equal(Unknown, cut.Find(".ns-lookup-keys").GetAttribute("data-ns-unanswered"));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyUpAsync(new KeyboardEventArgs { Key = "Escape" }));
+
+        cut.WaitForAssertion(() => Assert.Equal("Armazón Vulk tostado", cut.Find("input").GetAttribute("value")));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+
+        Assert.Null(cut.Find(".ns-lookup-keys").GetAttribute("data-ns-unanswered"));
+
+        await Scan(cut, string.Empty, "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
+    }
+
+    [Fact]
+    public async Task TheSameUnansweredCodeScannedAgainReadsOnce()
+    {
+        var cut = Mount();
+
+        await Miss(cut, Unknown, "after");
+        await Scan(cut, Unknown, Unknown);
+
+        cut.WaitForAssertion(() => Assert.Equal(Unknown, cut.Find("input").GetAttribute("value")));
+
+        await Scan(cut, Unknown, "7798123456789");
+
+        cut.WaitForAssertion(() => Assert.Equal(Scanned, _picked));
+        Assert.DoesNotContain(cut.Instance.Asked, term => term?.Length > 13 && term.All(char.IsDigit));
+    }
+
+    /// <summary>The next code opens with the one nothing answered: the box, written with it, is
+    /// asked whole by the vendor's own interval too, never cut down to its tail.</summary>
+    [Fact]
+    public async Task ACodeThatOpensWithTheUnansweredOneIsAskedWhole()
+    {
+        var clock = new HandWoundClock();
+
+        Services.AddSingleton<TimeProvider>(clock);
+
+        var cut = Mount();
+
+        Release("77777");
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "77777" }));
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "77777" + "777771" }));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        cut.WaitForAssertion(() => Assert.Contains("777771", cut.Instance.Asked));
+        Assert.DoesNotContain("1", cut.Instance.Asked);
+    }
+
+    /// <summary>The box is written with what the cut left, and the next report opens with the
+    /// unanswered code again: it is the new text that goes on, never cut a second time. A report
+    /// that beat that render still carries the old code, and is cut.</summary>
+    [Theory]
+    [InlineData("777771", null, "7777712", "7777712")]
+    [InlineData("777771", null, "77777" + "7777712", "7777712")]
+    [InlineData("77777", null, "777772", "777772")]
+    [InlineData("777771", "77777", "777772", "777772")]
+    public async Task ATextThatReplacedTheUnansweredOneIsContinued(string next, string? erased, string reported, string asked)
+    {
+        var cut = Mount();
+
+        foreach (var term in new[] { "77777", next, asked, reported, "1", "12", "2" })
+        {
+            Release(term);
+        }
+
+        await Miss(cut, "77777", "after");
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "77777" + next }));
+
+        cut.WaitForAssertion(() => Assert.Equal(next, cut.Find("input").GetAttribute("value")));
+
+        if (erased is not null)
+        {
+            await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Backspace" }));
+            await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = erased }));
+        }
+
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = reported }));
+
+        cut.WaitForAssertion(() => Assert.Equal(asked, cut.Find("input").GetAttribute("value")));
+        cut.WaitForAssertion(() => Assert.Contains(asked, cut.Instance.Asked));
+        Assert.DoesNotContain(cut.Instance.Asked, term => term is "1" or "12" or "2");
+    }
+
+    [Fact]
+    public async Task ATermWithSeveralAnswersIsRefinedByWhatIsTypedNext()
+    {
+        var cut = Mount();
+
+        await Miss(cut, "Vulk", "after");
+
+        cut.WaitForAssertion(() => Assert.Equal(2, Options(cut).Length));
+
+        Release("Vulk neg");
+
+        await cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "Vulk neg" }));
+
+        cut.WaitForAssertion(() => Assert.Equal(["Armazón Vulk negro"], Options(cut)));
+        Assert.Contains("Vulk neg", cut.Instance.Asked);
     }
 }
