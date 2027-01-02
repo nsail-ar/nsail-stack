@@ -1315,7 +1315,7 @@ public sealed class HarnessLoop(
     {
         var walks = Walks(plan, snapshot.Issues, jobs.Options);
         if (walks.Count == 0) return plan;
-        var releases = jobs.Options.WalksReleases ? WorkerPlanner.Released(snapshot, snapshot.Issues, _workers, PlannerOptionsOf(jobs.Options)) : null;
+        var releases = jobs.Options.Board.ReleaseLabel is { Length: > 0 } ? WorkerPlanner.Released(snapshot, snapshot.Issues, _workers, PlannerOptionsOf(jobs.Options)) : null;
         return HoldWalks(plan, walks, await Tenants.Of(walks, snapshot.Published, snapshot.LastCutAt, DateTimeOffset.UtcNow, stop, releases));
     }
 

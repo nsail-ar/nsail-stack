@@ -564,8 +564,9 @@ the files it leaves.
     the nearest epic's above it, names the ring's address and the build it was given (`<!-- harness:ring {url} {tag} -->`,
     the newest this harness's own login wrote: `MarkerAuthors` does not count for this one, and each login of a fleet says its own), that build is the
     newest of what the issue asks for, its product's `Ring` is `Own`, and the story is walked for that product: it wears its
-    label or, wearing no product's or several, is in its release (with a `Ring` of any mode such a story is walked for its release's product
-    alone, and not for the `Default` one). The
+    label or, wearing no product's or several, is in its release. A story that wears no product's label, or several, is walked for the
+    product of the version that places it alone, with a `Ring` or without: its release issue's, else the one its milestone names. One
+    no version places is walked for every product it names, or for the `Default` one. The
     product is then read and walked at that address — `Tenant`, `Live.Url` and `Live.SignIn.Url` move to it, each with its
     path — with the same sign-in, in the pass and in the job alike, and a `Live.TagOnly` one is taken at the build the
     issue names; every other product the story names, and every other story, is walked on the test tenant. A story

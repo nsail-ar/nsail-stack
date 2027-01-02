@@ -1752,13 +1752,14 @@ public partial class ReleaseIssueTests
     }
 
     // What a build brought and wears no product's label, or two, is walked for its release's product, there where the release
-    // is and not on the default product; one of another product alone is that one's.
+    // is and not on the default product, whether its releases have rings or not; one of another product alone is that one's.
     [TheoryOn("linux")]
     [InlineData("area:kit", RingMode.Own, true)]
     [InlineData("area:shop area:clinic", RingMode.Own, true)]
     [InlineData("area:kit", RingMode.None, true)]
     [InlineData("area:clinic", RingMode.Own, false)]
-    [InlineData("area:kit", null, false)]
+    [InlineData("area:kit", null, true)]
+    [InlineData("area:shop area:clinic", null, true)]
     public async Task AStoryOfNoOneProductIsWalkedForItsReleases(string labels, RingMode? mode, bool shops)
     {
         using var rig = await RingedRig(new RingOptions { Mode = mode ?? RingMode.Own });

@@ -19,14 +19,17 @@ internal sealed record ReleaseRing(int Release, string Url, string Tag)
         return issues.ReleaseOf(story) is { } release && product.Labels.Any(release.Has) ? release : null;
     }
 
-    // The labels a story is walked by. One that names no product, or several, is walked for the product of the release it
-    // is in, where that product's releases are walked before their version; any other by what it wears.
+    // The labels a story is walked by. One that names no product, or several, is walked for the product of the version that
+    // places it — its release issue's, else the one its milestone names —, which is where its work is published; any other
+    // by what it wears.
     public static IReadOnlySet<string> LabelsOf(ReleaseIssues issues, Issue story, HarnessOptions options)
     {
         var products = ReleaseIssues.Products(options);
-        if (!options.WalksReleases || ReleaseIssues.ProductOf(story.Labels, products) is not null || issues.ReleaseOf(story) is not { } release
-            || ReleaseIssues.ProductOf(release.Labels, products) is not { } product || options.RingOf(product) is null) return story.Labels;
-        return story.Labels.Except(products.Values.SelectMany(l => l)).Concat(products[product].Where(release.Has)).ToHashSet();
+        if (ReleaseIssues.ProductOf(story.Labels, products) is not null) return story.Labels;
+        var release = issues.ReleaseOf(story);
+        var product = release is null ? issues.VersionOf(issues.PlacedIn(story))?.Product : ReleaseIssues.ProductOf(release.Labels, products);
+        if (product is null || !products.TryGetValue(product, out var own)) return story.Labels;
+        return story.Labels.Except(products.Values.SelectMany(l => l)).Concat(release is null ? own : own.Where(release.Has)).ToHashSet();
     }
 
     // The ring as this harness's own login last said it on the issue, at an address its product allows (RingOptions.Allows); null with none, one
@@ -45,7 +48,7 @@ internal sealed record ReleaseRing(int Release, string Url, string Tag)
     public static async Task<(IReadOnlySet<string> Labels, IReadOnlyDictionary<ProductOptions, ReleaseRing> Rings)> Of(JobContext ctx, int story, IReadOnlySet<string> labels, CancellationToken ct)
     {
         var rings = new Dictionary<ProductOptions, ReleaseRing>();
-        if (!ctx.Options.WalksReleases || await ReleaseIssues.Around(ctx.Board, ctx.Repo, ctx.Options, story, ct) is not var (issues, issue)) return (labels, rings);
+        if (await ReleaseIssues.Around(ctx.Board, ctx.Repo, ctx.Options, story, ct) is not var (issues, issue)) return (labels, rings);
         foreach (var p in ctx.Options.Products.Values)
         {
             if (WalkedOn(issues, issue, p, ctx.Options) is { } release && await Read(ctx, release, p, ct) is { } ring) rings[p] = ring;
