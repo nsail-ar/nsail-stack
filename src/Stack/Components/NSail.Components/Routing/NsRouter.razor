@@ -11,6 +11,8 @@
 @inject IEnumerable<IRouteContributor> RouteContributors
 @inject IServiceProvider Services
 
+@implements IDisposable
+
 @* The product's name reaches every title under the router, the NotFound face's included. *@
 <CascadingValue Name="@NsDocumentTitle.ProductNameKey" Value="ProductName" IsFixed="true">
     <Router AppAssembly="_appAssembly" AdditionalAssemblies="_additionalAssemblies" NotFoundPage="NotFoundPage">
@@ -80,8 +82,24 @@
     [Parameter]
     public RenderFragment? NotFound { get; set; }
 
+    // Subscribed here and not in the region: this runs before the vendor's Router below exists, so
+    // the page is back on screen by the time it draws the next one, and an arrival's focus never
+    // lands on a page still covered. LocationChanged is raised only by a navigation that
+    // committed, so one the unsaved-changes guard stopped leaves the region as it was.
+    void DockCompanion(object? sender, LocationChangedEventArgs args)
+    {
+        (Services.GetService(typeof(Companion)) as Companion)?.Dock();
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= DockCompanion;
+    }
+
     protected override void OnInitialized()
     {
+        Navigation.LocationChanged += DockCompanion;
+
         _appAssembly = AppAssembly
             ?? DefaultLayout?.Assembly
             ?? throw new ArgumentNullException("AppAssembly", "AppAssembly or DefaultLayout must be provided.");

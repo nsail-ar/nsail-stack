@@ -19,10 +19,11 @@
    and is asked for neither. The layout is its only composer. *@
 @if (Region.IsOpen)
 {
-    <NsCloseOnEscape Class="@GetClasses()" Closes="Region.Close" Focuses="@_focuses">
+    <NsCloseOnEscape Class="@GetClasses()" Closes="Leave" Focuses="@_focuses">
         @* Below the drawer's breakpoint the region IS the screen, so it owes a way back: the X is
            drawn there and nowhere else — docked, the page beside it was never covered and the
-           door that opened the region is still on screen to close it. *@
+           door that opened the region is still on screen to close it; filling the window from the
+           breakpoint up, the way back is the content's own control and Escape. *@
         <div class="@GetExitClasses()">
             <NsButton As="NsAs.Inline"
                       Breakpoint="NsBreakpoint.Never"
@@ -154,6 +155,23 @@
         _recalling = false;
     }
 
+    // Escape's way back: from the whole window to the side, and from there closed. Below the
+    // drawer's breakpoint there is no side to go back to, so it closes at once. The size is read
+    // after the await, where an Escape pressed right before this one has already moved it.
+    async Task Leave()
+    {
+        var docks = Region.FillsScreen && await Viewport.GetCurrentBreakpointAsync() >= Breakpoint.Md;
+
+        if (docks && Region.FillsScreen)
+        {
+            Region.Dock();
+        }
+        else
+        {
+            Region.Close();
+        }
+    }
+
     // ns-no-appbar for the same reason the main content carries it: the bar's height is reserved
     // by a variable, not by the bar, so a layout that mounts no Header would start this region
     // below a gap nothing draws. A bar is assumed where there is no layout to ask (NsDrawer's own
@@ -161,6 +179,7 @@
     string GetClasses()
     {
         return new NsClassBuilder("ns-companion d-flex flex-column min-h-0")
+            .Add("ns-companion-filled", Region.FillsScreen)
             .Add("ns-no-appbar", LayoutState?.HasHeader == false)
             .ToString();
     }

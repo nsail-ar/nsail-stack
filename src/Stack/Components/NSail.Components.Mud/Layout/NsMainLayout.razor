@@ -56,7 +56,7 @@
            the right edge and IN FLOW after the content, which is what narrows the page instead of
            covering it (ns-mud.css); the aside is a fixed overlay and keeps opening over the
            content, to this region's left. Everything the region needs of the app's services is
-           NsCompanion's, so a layout that declares no agent asks for none of them. *@
+           NsCompanion's — the size that covers the window on its content's ask included — so a layout that declares no agent asks for none of them. *@
         @if (Companion is not null)
         {
             <NsCompanion>
@@ -112,7 +112,8 @@
 
     /// <summary>Slot for an agent that accompanies the person while they work — on screen
     /// whatever page the content shows, and never a place: it has no route, and <see
-    /// cref="NSail.Components.Companion"/> is the only way to open or close it. A page goes to
+    /// cref="NSail.Components.Companion"/> is the only way to open it, close it or give it the
+    /// whole window. A page goes to
     /// Aside or to Main.</summary>
     [Parameter]
     public RenderFragment? Companion { get; set; }

@@ -8,6 +8,8 @@
 @using NSail.BaseServices.WebApp
 @using NSail.Components
 
+@inject NavigationManager Navigation
+
 @* The document every product serves, with the stylesheets and the script the packages ship.
    Nothing is prerendered: a screen on the page is a screen that answers. *@
 <NsApp>
@@ -15,7 +17,11 @@
         <NsAssets />
     </Head>
     <Body>
-        @if (Grid is not null)
+        @if (Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("companion", StringComparison.Ordinal))
+        {
+            <CompanionApp @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
+        else if (Grid is not null)
         {
             <TimeGridScreen Kind="@Grid" Fits="Fits"
                             Clock="@DateTime.Parse(Now ?? "2027-01-11T02:00", System.Globalization.CultureInfo.InvariantCulture)"

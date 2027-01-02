@@ -1,0 +1,34 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+@inherits LayoutComponentBase
+
+@using Microsoft.AspNetCore.Components
+@using NSail.Components
+
+<NsMainLayout>
+    <Drawer>
+        <NsNavMenu />
+    </Drawer>
+    <Content>
+        <NsContainer>
+            @Body
+        </NsContainer>
+        <NsSurface Name="@Surfaces.Modal" Context="routeData">
+            <NsDialog>
+                <RouteView RouteData="@routeData" />
+            </NsDialog>
+        </NsSurface>
+    </Content>
+    <Aside>
+        <NsSurface Name="@Surfaces.Aside" Context="routeData">
+            <NsDrawer Mode="NsDrawerMode.Docked">
+                <RouteView RouteData="@routeData" />
+            </NsDrawer>
+        </NsSurface>
+    </Aside>
+    <Companion>
+        <CompanionTalk />
+    </Companion>
+</NsMainLayout>

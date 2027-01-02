@@ -314,6 +314,138 @@ public sealed class CompanionRegionTests : BunitContext, IAsyncLifetime
         Assert.False(Region.IsOpen);
     }
 
+    void Docks(Breakpoint breakpoint)
+    {
+        Services.AddScoped<IBrowserViewportService>(_ => new FixedBreakpointViewportService(breakpoint));
+    }
+
+    /// <summary>The second size is the same region: what reads it is told, and its content is the
+    /// same component with what it held, both ways.</summary>
+    [Fact]
+    public async Task ItsContentAsksForTheWholeWindowAndForTheWayBack_AndStaysTheSame()
+    {
+        var app = RenderApp();
+        await app.InvokeAsync(Region.Open);
+
+        var before = app.FindComponent<CompanionProbe>().Instance;
+        app.Find(".probe-said").Click();
+
+        var told = new List<bool>();
+        Region.Changed += () => told.Add(Region.FillsScreen);
+
+        await app.InvokeAsync(Region.Fill);
+        Assert.Single(app.FindAll(".ns-companion.ns-companion-filled"));
+        Assert.Same(before, app.FindComponent<CompanionProbe>().Instance);
+        Assert.Equal("1", app.Find(".probe-count").TextContent);
+
+        await app.InvokeAsync(Region.Dock);
+        Assert.Empty(app.FindAll(".ns-companion-filled"));
+        Assert.True(Region.IsOpen);
+        Assert.Same(before, app.FindComponent<CompanionProbe>().Instance);
+        Assert.Equal("1", app.Find(".probe-count").TextContent);
+
+        await app.InvokeAsync(Region.Dock);
+        Assert.Equal([true, false], told);
+    }
+
+    [Fact]
+    public async Task AClosedRegionHasNoSizeToAskFor()
+    {
+        var app = RenderApp();
+
+        await app.InvokeAsync(Region.Fill);
+
+        Assert.False(Region.FillsScreen);
+        Assert.Empty(app.FindAll(".ns-companion"));
+    }
+
+    /// <summary>The size is never remembered: a region closed while it covered the window opens at
+    /// the side, and what storage holds is open or closed alone.</summary>
+    [Fact]
+    public async Task ClosedWhileItFillsTheScreen_ItOpensAtTheSide()
+    {
+        var app = RenderApp();
+        await app.InvokeAsync(Region.Open);
+        await app.InvokeAsync(Region.Fill);
+        await app.InvokeAsync(Region.Close);
+        await app.InvokeAsync(Region.Open);
+
+        Assert.False(Region.FillsScreen);
+        Assert.Empty(app.FindAll(".ns-companion-filled"));
+        app.WaitForAssertion(() => Assert.Equal([new(Key, "true")], _storage.Items));
+    }
+
+    /// <summary>A door's words reach the content in either size and leave the size alone; a change
+    /// of size hands over nothing again.</summary>
+    [Fact]
+    public async Task ADoorsWordsReachItWhileItFillsTheScreen_AndOnlyOnce()
+    {
+        var app = RenderApp();
+        await app.InvokeAsync(Region.Open);
+        await app.InvokeAsync(Region.Fill);
+
+        await app.InvokeAsync(() => Region.Open("lentes de contacto"));
+        Assert.True(Region.FillsScreen);
+        Assert.Equal("lentes de contacto", app.Find(".probe-text").TextContent);
+
+        var handed = new List<string?>();
+        Region.Changed += () => handed.Add(Region.Text);
+
+        await app.InvokeAsync(Region.Dock);
+        Assert.Equal([null], handed);
+    }
+
+    /// <summary>Filling the screen, Escape is the way back to the side, and the next one closes.</summary>
+    [Fact]
+    public async Task FillingTheScreen_EscapeReturnsItToTheSide_AndASecondOneClosesIt()
+    {
+        Docks(Breakpoint.Lg);
+        var app = RenderApp();
+        await app.InvokeAsync(Region.Open);
+        await app.InvokeAsync(Region.Fill);
+
+        await app.Find(".ns-companion").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+        Assert.True(Region.IsOpen);
+        Assert.False(Region.FillsScreen);
+
+        await app.Find(".ns-companion").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+        Assert.False(Region.IsOpen);
+    }
+
+    /// <summary>In a window narrowed past the breakpoint there is no side to go back to.</summary>
+    [Fact]
+    public async Task FillingTheScreenBelowTheBreakpoint_EscapeClosesIt()
+    {
+        Docks(Breakpoint.Xs);
+        var app = RenderApp();
+        await app.InvokeAsync(Region.Open);
+        await app.InvokeAsync(Region.Fill);
+
+        await app.Find(".ns-companion").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        Assert.False(Region.IsOpen);
+    }
+
+    /// <summary>Any change of the address shows the screen it leads to: another page, or a write on
+    /// the query of the same one.</summary>
+    [Theory]
+    [InlineData("/probe/other")]
+    [InlineData("/probe?filter=on")]
+    [InlineData("/probe?aside=probe%2Fother")]
+    public async Task ANavigation_ReturnsItToTheSide_Open(string address)
+    {
+        var app = RenderApp();
+        await app.InvokeAsync(Region.Open);
+        await app.InvokeAsync(Region.Fill);
+
+        await app.InvokeAsync(() => Navigation.NavigateTo(address));
+
+        Assert.True(Region.IsOpen);
+        Assert.False(Region.FillsScreen);
+        Assert.Empty(app.FindAll(".ns-companion-filled"));
+        Assert.Single(app.FindAll(".ns-companion"));
+    }
+
     /// <summary>And the X beside it, drawn below the drawer's own breakpoint and nowhere else:
     /// docked, the page was never covered and the door that opened the region is still on
     /// screen. The gate is the WINDOW's width, the same edge the nav drawer docks on.</summary>

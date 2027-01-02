@@ -1,0 +1,78 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using NSail.Components
+
+@inject Companion Region
+@inject NavigationManager Navigation
+
+@* What fills the region in a product: a header with the control that asks for the size, a thread
+   of the two sides, and the composer under it. *@
+<NsPanel>
+    <Header>
+        <NsStack Horizontal Gap="NsSize.Sm" Wrap>
+            <button type="button" @onclick="Resize">Size</button>
+            <button type="button" @onclick="@(() => Go("/companion/second"))">Second</button>
+            <button type="button" @onclick="@(() => Go("/companion?filter=on"))">Filter</button>
+            <button type="button" @onclick="@(() => Go("/companion?modal=companion%2Fcard"))">Modal</button>
+            <button type="button" @onclick="@(() => Go("/companion?aside=companion%2Fcard"))">Aside</button>
+            <NsMenu Icon="@NsIcons.More" Label="Options">
+                <NsMenuItem Action="@_option" Label="Option" />
+            </NsMenu>
+        </NsStack>
+    </Header>
+    <Content>
+        <NsPaper Class="ns-bubble ns-bubble-ours pa-3"><NsText>@Long</NsText></NsPaper>
+        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@Markdown.ToHtml(Long)</div></NsPaper>
+        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@Markdown.ToHtml(Long + "\n\n" + Table(14))</div></NsPaper>
+        <NsPaper Class="ns-bubble ns-bubble-theirs pa-3"><div class="ns-markdown">@Markdown.ToHtml(Long + "\n\n" + Table(2))</div></NsPaper>
+        <NsPaper Class="ns-bubble ns-bubble-note pa-3"><NsText>A note</NsText></NsPaper>
+    </Content>
+    <Footer>
+        <NsForm TModel="Said" Model="_said" Untracked>
+            <NsComposer @bind-Text="context.Text" Label="Message" />
+        </NsForm>
+    </Footer>
+</NsPanel>
+
+@code {
+
+    readonly Said _said = new();
+    readonly ActionItem _option = new() { Name = "Option", OnClick = () => Task.CompletedTask };
+
+    static readonly string Long = string.Join(' ', Enumerable.Repeat("An answer long enough to run past any column it is read in.", 12));
+
+    static string Table(int columns)
+    {
+        string Row(string cell)
+        {
+            return "| " + string.Join(" | ", Enumerable.Range(0, columns).Select(i => $"{cell} {i}")) + " |";
+        }
+
+        return string.Join('\n', Row("Column"), "|" + string.Concat(Enumerable.Repeat(" --- |", columns)), Row("Value"), Row("Value"));
+    }
+
+    void Resize()
+    {
+        if (Region.FillsScreen)
+        {
+            Region.Dock();
+        }
+        else
+        {
+            Region.Fill();
+        }
+    }
+
+    void Go(string url)
+    {
+        Navigation.NavigateTo(url);
+    }
+
+    sealed class Said
+    {
+        public string Text { get; set; } = "";
+    }
+}

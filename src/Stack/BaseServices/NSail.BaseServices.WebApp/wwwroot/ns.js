@@ -1426,8 +1426,8 @@
     // menu, a dropdown, a help bubble), a hosted dialog, the camera -- because a list a pointer
     // opened keeps the cursor on its trigger, outside it. Covering the page -- a routed modal, a
     // drawer standing over it (the app's map below its breakpoint, an overlay aside) whose
-    // backdrop is shown, and the companion region below its breakpoint, where it is fixed over the
-    // whole frame -- because a click on the backdrop leaves the cursor on the body, the hamburger
+    // backdrop is shown, and the companion region while it is fixed over the whole frame (below
+    // its breakpoint, and above it while it fills the screen) -- because a click on the backdrop leaves the cursor on the body, the hamburger
     // keeps it on the bar, and a window narrowed past the breakpoint leaves it on the page: the
     // page under them is out of reach either way. Around the cursor -- a surface that owns the
     // key (NsCloseOnEscape writes the mark), an open expander and a lookup holding a value, whose
@@ -1449,7 +1449,7 @@
             return true;
 
         // The companion stands in flow beside the page and covers it only where ns-mud.css fixes
-        // it over the frame.
+        // it over the frame: below its breakpoint, and wherever it fills the screen.
         if (Array.from(document.querySelectorAll(ESCAPE_FIXED)).some(el => getComputedStyle(el).position === "fixed"))
             return true;
 
@@ -1502,7 +1502,8 @@
     // does, so what the click cannot do the key must not either. offsetParent for focusFirst's
     // reason -- a control on a tab NsTabs has not switched to is display:none and still in the
     // DOM -- and aria-disabled beside the attribute because the vendor's own buttons mark a
-    // refusal both ways.
+    // refusal both ways. Visibility because the page under a companion that fills the screen is
+    // hidden and keeps its boxes (ns-mud.css): its Guardar must not answer Ctrl+S unseen.
     //
     // A CLOSED DRAWER is the one surface none of those three answer for: it is not taken out of
     // the document and not hidden, it is slid off the side of the screen, so the map's own
@@ -1512,6 +1513,7 @@
     // is that this one is kept in step by hand.
     function live(el) {
         return el.offsetParent !== null
+            && getComputedStyle(el).visibility !== "hidden"
             && !el.disabled
             && el.getAttribute("aria-disabled") !== "true"
             && el.closest(".mud-drawer--closed") === null;

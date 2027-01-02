@@ -452,17 +452,20 @@ public sealed class KeyChordClaimTests : BunitContext, IAsyncLifetime
     }
 
     // The layer reads the companion as covering the page by its computed position, so the one
-    // rule that fixes it over the frame is the fact the read stands on: below the breakpoint, and
-    // only there.
+    // rules that fix it over the frame are the fact the read stands on: below the breakpoint, and
+    // from it up only while it fills the screen.
     [Fact]
-    public void TheCompanion_IsFixedOverTheFrame_OnlyBelowItsBreakpoint()
+    public void TheCompanion_IsFixedOverTheFrame_BelowItsBreakpointOrFillingTheScreen()
     {
         var css = Regex.Replace(ReadSource("src/Stack/Components/NSail.Components.Mud/wwwroot/ns-mud.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
 
         var fixedRule = Regex.Match(css, @"@media \(max-width: 959\.98px\)\s*\{\s*\.ns-companion\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;");
         Assert.True(fixedRule.Success, "ns-mud.css no longer fixes .ns-companion over the frame below md");
 
-        Assert.Single(Regex.Matches(css, @"\.ns-companion\s*\{[^}]*position:\s*fixed"));
+        var filledRule = Regex.Match(css, @"@media \(min-width: 960px\)\s*\{\s*\.ns-companion\.ns-companion-filled\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;");
+        Assert.True(filledRule.Success, "ns-mud.css no longer fixes a filling .ns-companion over the frame from md up");
+
+        Assert.Equal(2, Regex.Matches(css, @"\.ns-companion[\w.-]*\s*\{[^}]*position:\s*fixed").Count);
     }
 
     // A control on a page declaring Esc publishes it like every other claim: the layer presses it

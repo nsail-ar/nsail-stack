@@ -29,7 +29,7 @@
 
     /// <summary>What Escape does in place of this wrapper's own <c>Surface.Close()</c>, for a host
     /// that decides it: the layout's companion region, which has no route and so no
-    /// <c>Surface.Close()</c> to reach, and a hosted dialog, which answers the key here only while
+    /// <c>Surface.Close()</c> to reach, and which goes back to the side before it closes, and a hosted dialog, which answers the key here only while
     /// its surface holds changes and leaves it to the vendor otherwise. Named, never derived: the
     /// surface around the companion region is the MAIN one, and Escape on a page is not "leave the
     /// app".</summary>

@@ -2082,8 +2082,8 @@
 }
 
 /* THE COMPANION: the frame's fourth region (NsMainLayout's Companion slot), where an agent
-   accompanies the person while they work. In FLOW after the main content and never positioned,
-   which is the whole difference between this region and the aside: the content is the row's
+   accompanies the person while they work. In FLOW after the main content at the side, which is
+   the whole difference between this region and the aside: the content is the row's
    flex:1 1 auto, so a fixed strip at the end of it NARROWS the page instead of covering it.
 
    The width is declared on the layout root and not on this box, because the aside's own cap has
@@ -2152,6 +2152,33 @@
         padding-top: 0;
         border-left: 0;
         z-index: calc(var(--mud-zindex-appbar) + 3);
+    }
+}
+
+/* And from that breakpoint up it covers the window too, while its content asks for it
+   (Companion.FillsScreen), on the same tier for the same reason.
+
+   The page under it keeps the strip the region left, so nothing reflows and its scroll stays
+   where it was; and it is hidden, not only covered, which is what takes it out of Tab's way with
+   its boxes and what was typed in them still standing. The skip link leads to that page, so it
+   goes with it. */
+@media (min-width: 960px) {
+    .ns-companion.ns-companion-filled {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        padding-top: 0;
+        border-left: 0;
+        z-index: calc(var(--mud-zindex-appbar) + 3);
+    }
+
+    .mud-layout:has(> .ns-companion-filled) {
+        padding-right: var(--ns-companion-width);
+    }
+
+    .mud-layout:has(> .ns-companion-filled) > :not(.ns-companion),
+    .ns-skip:has(+ .mud-layout > .ns-companion-filled) {
+        visibility: hidden;
     }
 }
 
@@ -6494,6 +6521,71 @@ div.mud-input-slot.mud-input-root::placeholder {
 
 .ns-bubble-note::after {
     display: none;
+}
+
+/* IN A COMPANION THAT FILLS THE SCREEN the two sides, and the composer under them, stand in one
+   centred column of the reading measure, and a table takes the width past it. The column is the
+   room each box leaves at either side of itself, so the thread's own scroller stays as wide as
+   the region; its scrollbar is matched on the far side, or the thread would centre off the
+   composer by half a bar. */
+@media (min-width: 960px) {
+    .ns-companion-filled {
+        --ns-companion-measure: 42rem;
+    }
+
+    .ns-companion-filled .overflow-y-auto:has(.ns-bubble) {
+        scrollbar-gutter: stable both-edges;
+    }
+
+    .ns-companion-filled .ns-bubble {
+        --ns-companion-side: max(0px, (100% - var(--ns-companion-measure)) / 2);
+        max-width: calc(min(var(--ns-companion-measure), 100%) - 8px);
+    }
+
+    .ns-companion-filled .ns-bubble-ours {
+        margin-right: calc(var(--ns-companion-side) + 8px);
+    }
+
+    .ns-companion-filled .ns-bubble-theirs {
+        margin-left: calc(var(--ns-companion-side) + 8px);
+    }
+
+    .ns-companion-filled .ns-bubble-note {
+        margin-inline: var(--ns-companion-side);
+        max-width: none;
+    }
+
+    /* A bubble holding a table grows from the column's middle to both sides, never narrower than the
+       column; what is read beside the table keeps the measure and the column's place, short of the
+       bubble's own inset (its padding and its tail's room). */
+    .ns-companion-filled .ns-bubble:has(table) {
+        align-self: center;
+        margin-inline: auto;
+        width: fit-content;
+        min-width: calc(min(var(--ns-companion-measure), 100%) - 16px);
+        max-width: calc(100% - 16px);
+    }
+
+    /* NsTable measures itself as a container, which gives fit-content nothing to read. */
+    .ns-companion-filled .ns-bubble:has(.ns-table) {
+        width: 100%;
+    }
+
+    .ns-companion-filled .ns-bubble:has(table) .ns-markdown > :not(table) {
+        width: 100%;
+        max-width: calc(var(--ns-companion-measure) - 48px);
+        margin-inline: auto;
+    }
+
+    .ns-companion-filled .ns-bubble:has(table) .ns-text:not(table *) {
+        max-width: var(--ns-companion-measure);
+    }
+
+    .ns-companion-filled .ns-send {
+        width: 100%;
+        max-width: var(--ns-companion-measure);
+        margin-inline: auto;
+    }
 }
 
 .ns-bubble::after {

@@ -1,0 +1,38 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@page "/companion"
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using NSail.Components
+
+@inject Companion Region
+
+@* A page with everything the region must leave as it was: a scroll, a typed box, a control on
+   Escape and one on Ctrl+S, and changes nobody saved. *@
+<NsPanel>
+    <Header>
+        <NsPageHeader Title="First" />
+    </Header>
+    <Content>
+        <NsStack Horizontal Gap="NsSize.Sm">
+            <button type="button" @onclick="Region.Toggle">Door</button>
+            <input aria-label="Typed" />
+            <NsButton Label="Discard" Chord="@NsKeys.Close" OnClick="Press" />
+            <NsButton Label="Keep" Chord="@NsKeys.Save" OnClick="Press" />
+            <CompanionChange />
+            <output>@_pressed</output>
+        </NsStack>
+        @FramePanel.Text(60)
+    </Content>
+</NsPanel>
+
+@code {
+
+    int _pressed;
+
+    void Press()
+    {
+        _pressed++;
+    }
+}

@@ -1,0 +1,20 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using MudBlazor
+@using NSail.Components
+
+@* A product's own frame under the router, because what is walked here is a region that stands
+   while the address under it moves. *@
+<NsTheme Brand="@_brand" />
+<MudDialogProvider />
+<MudPopoverProvider />
+
+<NsRouter AppAssembly="typeof(CompanionApp).Assembly" AdditionalAssemblies="[]" DefaultLayout="typeof(CompanionLayout)" />
+
+@code {
+
+    readonly Brand _brand = new();
+}
