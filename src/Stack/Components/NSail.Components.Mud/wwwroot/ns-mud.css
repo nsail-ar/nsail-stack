@@ -6264,6 +6264,46 @@ div.mud-input-slot.mud-input-root::placeholder {
     color: var(--ns-accent-ink, var(--mud-palette-text-primary));
 }
 
+/* A STRIP TIGHTENS BEFORE IT SCROLLS. The room around a tab's words is a track of its own on each
+   side, which has no width in the strip's narrowest measure and all of it in its widest: a strip
+   that fits wears the vendor's 12px a side, one that does not shares out the room there is, and
+   only past the narrowest do the vendor's arrows appear. The words are never the part that gives.
+
+   A tab with a mark is no wider at its narrowest than without: the dot takes its room from both
+   sides, so a mark neither brings arrows nor makes the vendor lay its strip out again, which would
+   scroll it back to the tab that shows. */
+.ns-tabs .mud-tabs-tabbar-wrapper {
+    width: fit-content;
+}
+
+.ns-tabs .mud-tabs-tabbar-wrapper > .mud-tooltip-root {
+    flex: 0 1 auto;
+}
+
+.ns-tabs .mud-tab {
+    display: grid;
+    grid-template-columns: minmax(0, 5px) auto minmax(0, 5px);
+    justify-content: center;
+    padding-inline: 7px;
+    white-space: nowrap;
+}
+
+.ns-tabs .mud-tab::before,
+.ns-tabs .mud-tab::after {
+    content: "";
+}
+
+/* The dot is 9px, drawn from 4px before its own column: 10px after the words hold it whole. */
+.ns-tabs .mud-tab:has(> .mud-tab-badge) {
+    grid-template-columns: minmax(0, 8px) auto minmax(5px, 8px) 0 minmax(0, 7px);
+    padding-inline: 4px 5px;
+}
+
+.ns-tabs .mud-tab > .mud-tab-badge {
+    grid-column: 4;
+    margin: 0;
+}
+
 /* NsTabs' own act slot, drawn after the last tab (Actions → MudTabs' Header): the vendor seats
    the header in the toolbar's flex row, where a button handed over bare is stretched to the
    strip's whole height and reads as a second tab. The box centers what it holds and keeps a

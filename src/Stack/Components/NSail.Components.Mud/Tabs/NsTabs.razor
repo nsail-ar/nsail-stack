@@ -17,25 +17,26 @@
    class: .mud-tab-panel is display:none and .mud-tab-panel-active is display:contents, so the
    hiding is a class the panel lacks and no attribute a rendered panel carries (measured,
    cases) — validation and dirty state survive the switch. *@
-<MudTabs Class="@GetClasses()"
-         TabPanelsClass="@GetPanelsClasses()"
-         Elevation="0"
-         Rounded="false"
-         Border="false"
-         ApplyEffectsToContainer="true"
-         MinimumTabWidth="0"
-         KeepPanelsAlive="true"
-         Header="@GetHeader()"
-         HeaderPosition="@(Actions is null ? TabHeaderPosition.None : TabHeaderPosition.After)"
-         ActivePanelIndex="ActiveIndex"
-         ActivePanelIndexChanged="OnActiveIndexChanged">
+<TabStrip @ref="_strip"
+          Class="@GetClasses()"
+          TabPanelsClass="@GetPanelsClasses()"
+          Elevation="0"
+          Rounded="false"
+          Border="false"
+          ApplyEffectsToContainer="true"
+          MinimumTabWidth="0"
+          KeepPanelsAlive="true"
+          Header="@GetHeader()"
+          HeaderPosition="@(Actions is null ? TabHeaderPosition.None : TabHeaderPosition.After)"
+          ActivePanelIndex="ActiveIndex"
+          ActivePanelIndexChanged="OnActiveIndexChanged">
     @* Each NsTab registers itself here as it renders, in the order the panels are laid out,
        so the strip can name a position — the query value is a tab's Name, and a Name only
        means anything against the list it belongs to. *@
     <CascadingValue Value="this" IsFixed="true">
         @ChildContent
     </CascadingValue>
-</MudTabs>
+</TabStrip>
 
 @code {
 
@@ -96,6 +97,8 @@
 
     readonly List<NsTab> _tabs = [];
 
+    TabStrip? _strip;
+
     // The last query value the strip answered: the query moves it only when it CHANGES, never
     // merely because it was read. A switch writes the address through NavigationManager, which
     // in the browser reports the new address a JS round trip later — and a page bound to
@@ -139,6 +142,15 @@
     internal void Unregister(NsTab tab)
     {
         _tabs.Remove(tab);
+    }
+
+    // The tab that shows keeps the strip where it is.
+    internal void Reveal(NsTab tab, MudTabPanel panel)
+    {
+        if (_tabs.IndexOf(tab) != ActiveIndex)
+        {
+            _strip?.Reveal(panel);
+        }
     }
 
     protected override void OnInitialized()

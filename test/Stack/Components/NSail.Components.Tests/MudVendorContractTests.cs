@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Resources;
 using System.Text.Json;
+using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
 namespace NSail.Components.Tests;
@@ -143,5 +144,29 @@ public sealed class MudVendorContractTests
 
         Assert.NotNull(field);
         Assert.Equal(type, field.FieldType);
+    }
+
+    [Theory]
+    [InlineData("_showScrollButtons", typeof(bool))]
+    [InlineData("_allTabsSize", typeof(double))]
+    [InlineData("_tabsInnerSize", typeof(ElementReference))]
+    [InlineData("_resizeObserver", typeof(IResizeObserver))]
+    public void MudTabs_still_has_the_sizes_TabStrip_reads(string name, Type type)
+    {
+        var field = typeof(MudTabs).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+
+        Assert.NotNull(field);
+        Assert.Equal(type, field.FieldType);
+    }
+
+    [Theory]
+    [InlineData("ScrollToItem", new[] { typeof(MudTabPanel), typeof(bool) })]
+    [InlineData("SetScrollabilityStates", new Type[0])]
+    public void MudTabs_still_has_the_scroll_TabStrip_asks_for(string name, Type[] parameters)
+    {
+        var method = typeof(MudTabs).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic);
+
+        Assert.NotNull(method);
+        Assert.Equal(parameters, method.GetParameters().Select(p => p.ParameterType));
     }
 }
