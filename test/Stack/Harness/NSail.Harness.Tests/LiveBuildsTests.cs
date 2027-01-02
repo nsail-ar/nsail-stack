@@ -214,6 +214,32 @@ public sealed class LiveBuildsTests : IDisposable
         Assert.Equal([2, 4], (await Planned()).Items.Select(i => i.Story!.Value).Order());
     }
 
+    // A piece every product shares wears no product's label, or several: it is walked where the version that places it was
+    // published, and not held by the default product, or by another it names, that has not taken it yet.
+    [Theory]
+    [InlineData("clinic/v1.1.0", true, true)]
+    [InlineData("clinic/v1.1.0", false, true)]
+    [InlineData("clinic/v1.1.0", false, true, "area:shop", "area:clinic")]
+    [InlineData("1.0", true, false)]
+    [InlineData(null, true, false)]
+    [InlineData("clinic/v1.1.0", true, false, "area:shop")]
+    public async Task AStoryOfNoOneProductIsWalkedOnTheProductOfItsVersion(string? milestone, bool open, bool walked, params string[] labels)
+    {
+        await Live(clinic: true, configure: o =>
+        {
+            o.Board.ReleaseLabel = "release";
+            o.Workers["release-clinic"] = new WorkerOptions { Type = "Release", Product = "Clinic", Workflow = "release-clinic.yml", Paths = "clinic.paths" };
+        });
+        _board.Add(1, stage: Stages.Released, labels: ["area:kit", .. labels]).Milestone = milestone is null ? null : _board.Plan(milestone, open).Number;
+        _tenants.Serve["shop.test"] = "1.0.0";
+        _tenants.Serve["clinic.test"] = "1.1.0";
+
+        var plan = await Planned();
+
+        Assert.Equal(walked ? [1] : [], plan.Items.Select(i => i.Story!.Value));
+        Assert.Equal(walked ? [] : ["Shop: 1 story waits, `shop.test` runs `shop/v1.0.0`, they need `shop/v1.1.0`"], plan.Notes);
+    }
+
     [Fact]
     public void ARingIsReadFromAWholeLineThatNamesAnAddressAndABuild()
     {

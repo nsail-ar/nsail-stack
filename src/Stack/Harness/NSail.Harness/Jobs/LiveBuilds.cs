@@ -48,7 +48,7 @@ public sealed class LiveBuilds(JobContext ctx, JobHistory history, HttpMessageHa
 
     // The stories the plan would walk, each with the Test worker that walks it, and the newest cut's time;
     // releases are the code host's newest published ones, read by the pass, and issues the board's release
-    // issues as it read them, where some product's releases are walked before their version.
+    // issues as it read them, where an issue may be a release.
     public async Task<Read> Of(IReadOnlyList<(Issue Story, string Worker)> walks, IReadOnlyList<Release> releases, DateTimeOffset? lastCut, DateTimeOffset now, CancellationToken ct, ReleaseIssues? issues = null)
     {
         if (walks.Count == 0 || ctx.Options.Products.Count == 0) return Read.None;
