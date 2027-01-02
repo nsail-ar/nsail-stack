@@ -170,4 +170,25 @@ public sealed class NsAutocompleteCameraTests : BunitContext, IAsyncLifetime
             () => Assert.Equal("Ningún resultado para «77981234567890».", cut.Find(".ns-lookup-none").TextContent.Trim()));
         Assert.Equal([Frame], _picked);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACodeReadThatNothingAnsweredIsReplacedByTheNextScan(bool noValue)
+    {
+        var cut = Mount(noValue: noValue);
+
+        await Read(cut, "2990000501011");
+
+        cut.WaitForAssertion(() => Assert.Equal("2990000501011", cut.Find("input").GetAttribute("value")));
+
+        await cut.InvokeAsync(() => cut.Find("input").FocusAsync(new FocusEventArgs()));
+
+        _ = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "29900005010117798123456789" }));
+
+        await cut.InvokeAsync(() => cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" }));
+
+        cut.WaitForAssertion(() => Assert.Equal([Frame.Id], noValue ? _picked.Select(item => item.Id) : _values));
+        Assert.DoesNotContain("29900005010117798123456789", cut.Instance.Asked);
+    }
 }

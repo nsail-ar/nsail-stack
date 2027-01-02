@@ -61,7 +61,7 @@
    Tab is stopped with the rest, and inside a menu's block it is handed to the block
    (OnSpanKeyDown): the list closes on it, and so does the menu the cursor leaves.
    display:contents keeps the field the box its parent sized (.ns-menu-keys). *@
-<span @ref="_keys" class="@SpanClass" style="@SpanStyle" data-ns-held="@HeldReading" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)" @onkeyup="OnSpanKeyUp"
+<span @ref="_keys" class="@SpanClass" style="@SpanStyle" data-ns-held="@HeldReading" data-ns-unanswered="@_unanswered" @onkeydown="OnSpanKeyDown" @onkeydown:stopPropagation="@(_open || Clears)" @onkeyup="OnSpanKeyUp"
       @onfocusin="OnFocusIn" @onfocusout="OnFocusOut">
     <MudAutocomplete T="TItem"
                      RelativeWidth="DropdownWidth.Adaptive"
@@ -91,11 +91,11 @@
                      OpenOnFocus="@(!_refocusIsStale)"
                      OpenChanged="OnOpenChanged"
                      OnKeyDown="OnBoxKeyDown"
-                     Text="@_typed"
+                     Text="@(_rewrites ? string.Empty : _typed)"
                      TextChanged="OnBoxText"
                      Error="@HasError()"
                      ErrorText="@GetErrorText()"
-                     UserAttributes="InputAttributes"
+                     UserAttributes="BoxAttributes"
                      ListClass="@ListClass"
                      ItemDisabledFunc="@ItemDisabledFunc"
                      NoItemsTemplate="@CreateContent"
@@ -370,6 +370,41 @@
     // for it, until the box is seen without them (Unspent). Kept by place, not by text: the same
     // code scanned twice is two entries, and a code that starts with another is cut once.
     List<string[]>? _spent;
+
+    // The text an Enter left in the box with nothing taken: no row answered it, or, in the no-value
+    // mode, several did. It is the last of the spent texts, so what is typed at its end is cut off it
+    // and replaces it, until a gesture of somebody editing it (Edits) makes it typed text again.
+    // ns.js reads it off the span and empties the box under the next character, so a burst never
+    // races the render that writes the cut.
+    string? _unanswered;
+
+    // Somebody has moved in the text since the last Enter: an answer that lands after that leaves
+    // it theirs to edit.
+    bool _editing;
+
+    // The cut left the same text the box was already given, which the vendor takes for no change
+    // and does not write: the box is given nothing for one render, and the text in the next.
+    bool _rewrites;
+
+    Dictionary<string, object>? _boxAttributes;
+    Dictionary<string, object>? _boxAttributesFrom;
+
+    // The press is heard on the input itself: one on the (x) or the camera is not in the text.
+    Dictionary<string, object> BoxAttributes
+    {
+        get
+        {
+            var attributes = InputAttributes;
+
+            if (_boxAttributes is null || _boxAttributesFrom != attributes)
+            {
+                _boxAttributesFrom = attributes;
+                _boxAttributes = new(attributes) { ["onpointerdown"] = EventCallback.Factory.Create<PointerEventArgs>(this, Edit) };
+            }
+
+            return _boxAttributes;
+        }
+    }
 
     // The no-value mode's own hand on a text inserted with a line break: a one-line box turns the
     // break into a space before it reports its text, so the page reads the insertion first and
@@ -907,6 +942,8 @@
         }
 
         _spent = null;
+        _unanswered = null;
+        _editing = false;
 
         OnBoxText(code);
 
@@ -1114,7 +1151,19 @@
     {
         var reported = text;
 
+        if (string.IsNullOrEmpty(text))
+        {
+            Free();
+        }
+
         text = Unspent(text);
+
+        if (text != _unanswered || reported != text)
+        {
+            _unanswered = null;
+        }
+
+        _rewrites = text.Length > 0 && text == _typed && reported != text;
 
         // No key types a line break into the box: one inside the text is a reader that inserts
         // its codes whole or a pasted list (OnInserted), and in the no-value mode every line of it
@@ -1262,9 +1311,8 @@
         }
     }
 
-    // An entry that stayed the box's own text: answered with no row to hand, it is the term the
-    // list and the offer quote, and what is typed onto it next refines it; answered with one, the
-    // pick cuts it again with the reading the vendor writes for it (Hand).
+    // An entry answered with the one row the box still shows it for: the pick cuts it again, with
+    // the reading the vendor writes for it (Hand).
     void Uncut(string text)
     {
         if (_spent?.FindLastIndex(shown => shown is [var only] && only == text) is >= 0 and var at)
@@ -1276,6 +1324,59 @@
                 _spent = null;
             }
         }
+    }
+
+    // The Enter took nothing and its text stays in the box, the term the list and the offer quote:
+    // the next text typed at its end replaces it. How fast that comes never decides, since a slow
+    // reader and a fast hand look the same; an editing gesture does (Edits).
+    void Keep(string text)
+    {
+        if (_editing)
+        {
+            _spent = null;
+
+            return;
+        }
+
+        if (_unanswered == text)
+        {
+            return;
+        }
+
+        if (!Spends(text))
+        {
+            Cut(text);
+        }
+
+        _unanswered = text;
+    }
+
+    // The kept text is the person's again. Every entry before it has been answered by now, so no
+    // spent text is left for the box to carry.
+    void Free()
+    {
+        if (_unanswered is null)
+        {
+            return;
+        }
+
+        _unanswered = null;
+        _spent = null;
+    }
+
+    void Edit()
+    {
+        _editing = true;
+
+        Free();
+    }
+
+    // The keys that move in the text or take from it, and the one that selects it whole. ns.js
+    // reads the same ones (editsText).
+    static bool Edits(KeyboardEventArgs args)
+    {
+        return args.Key is "Backspace" or "Delete" or "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown" or "Home" or "End"
+            || ((args.CtrlKey || args.MetaKey) && args.Key is ("a" or "A"));
     }
 
     // A task no caller awaits: a fault of the caller's own OnPick reaches the error boundary as any
@@ -1328,6 +1429,7 @@
         }
         else if (_typed != HeldReading)
         {
+            Free();
             _typed = HeldReading;
 
             StateHasChanged();
@@ -1353,6 +1455,8 @@
         _selectedItem = item;
         _typed = item is null ? null : GetItemText(item);
         _emptied = false;
+        _unanswered = null;
+        _spent = null;
     }
 
     // THE READER'S OWN KEYSTROKE. A reader is a keyboard: it types the whole code and ends it
@@ -1364,7 +1468,7 @@
     // the scan box over the grid reads it — ONE answer is taken,
     // several are left in the list to choose from, and none leaves the box exactly as it was,
     // which is what the caller's own offer and the create entry are about, and which the list
-    // says (NoMatchContent).
+    // says (NoMatchContent), until the next text typed at its end replaces it (Keep).
     //
     // Only where the list is not already this text's own answer: a hand typing at its own speed
     // leaves the vendor a settled list, and that Enter is the vendor's — it picks what the list
@@ -1382,6 +1486,13 @@
     // itself, and the second close is absorbed.
     Task OnSpanKeyDown(KeyboardEventArgs args)
     {
+        // Heard here because the vendor can raise its own OnKeyDown only after an await, by when
+        // the character typed after this key may have been reported.
+        if (Edits(args))
+        {
+            Edit();
+        }
+
         if (Block is null || args.Key != "Tab")
         {
             return Task.CompletedTask;
@@ -1456,6 +1567,8 @@
             return;
         }
 
+        _editing = false;
+
         var typed = _typed;
 
         // Nothing to resolve, and the same read the mark on the box is written from, so the
@@ -1464,6 +1577,14 @@
         // screen is taking it on the key up, which leaves the row open for the next Enter.
         if (!Resolves(typed))
         {
+            // The answer landed before the key, so nothing waits for it. The held value's reading is
+            // no text of anybody's to replace.
+            if (Searches && !string.IsNullOrWhiteSpace(typed) && _answered == typed && LeavesText(_results.Count())
+                && (_selectedItem is null || GetItemText(_selectedItem) != typed))
+            {
+                Keep(typed);
+            }
+
             if (Searches && (_autocomplete is not { Open: true } || !_results.Any()))
             {
                 await ConfirmRow();
@@ -1473,6 +1594,13 @@
         }
 
         await ResolveTyped(typed);
+    }
+
+    // Several answers are a choice: a lookup that holds a value lets the next keys refine the term,
+    // and the no-value mode takes them for the next scan.
+    bool LeavesText(int rows)
+    {
+        return rows == 0 || (rows > 1 && OnPick.HasDelegate);
     }
 
     // The reader's Enter on the text it resolves, and a code the camera read: true where the one
@@ -1544,6 +1672,8 @@
                 // Nothing is highlighted to pick, so a key-up held or not changes nothing; lowered
                 // only so the flag does not outlive the answer.
                 SkipEnterKeyUp?.SetValue(_autocomplete, false);
+
+                Keep(typed);
             }
 
             return false;
@@ -1576,8 +1706,9 @@
     // (Strip) and keeps waiting, and each entry is handed only after the one before it. While the
     // box still shows the entry when its answer lands, it is answered as today's single code is:
     // one answer taken in place and the box emptied, several left in the open list, none left in
-    // the box. Once the box has moved on, one answer is handed aside and the rest are dropped, so
-    // an unknown code never merges into the next.
+    // the box, and either way the next scan replaces the text (Keep). Once the box has moved on,
+    // one answer is handed aside and the rest are dropped, so an unknown code never merges into the
+    // next.
     async Task<bool> ResolveEntry(string typed, bool ended = false)
     {
         var since = _typedSince;
@@ -1633,7 +1764,7 @@
                         SkipEnterKeyUp?.SetValue(_autocomplete, false);
                     }
 
-                    Uncut(typed);
+                    Keep(typed);
 
                     return false;
                 }
@@ -1840,6 +1971,13 @@
             await Js.InvokeVoidAsync("nsapp.lineEntries", _keys, _inserted);
         }
 
+        if (_rewrites)
+        {
+            _rewrites = false;
+
+            StateHasChanged();
+        }
+
         if (_handing && _autocomplete is not null)
         {
             _handing = false;
@@ -2008,6 +2146,7 @@
 
         _reopenIsStale = true;
         _refocusIsStale = true;
+        Free();
         Cut(_typed, GetItemText(item));
 
         _selectedItem = default;
@@ -2068,7 +2207,9 @@
 
         try
         {
-            return await Ask(Strip(text));
+            // The box already written with what the cut left carries nothing to cut, though the
+            // next code can open with the one before it.
+            return await Ask(text == _typed ? text : Strip(text));
         }
         finally
         {

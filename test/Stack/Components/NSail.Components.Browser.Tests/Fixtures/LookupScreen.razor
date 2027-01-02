@@ -1,0 +1,80 @@
+@* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 Leonardo Porro and Emmanuel Arias. https://github.com/nsail-ar/nsail-stack *@
+
+@namespace NSail.Components.Browser.Tests.Fixtures
+
+@using MudBlazor
+@using NSail.Components
+
+@* One searching lookup, and what it asked and handed over beside it. *@
+<NsTheme Brand="@_brand" />
+<MudPopoverProvider />
+
+<NsMainLayout>
+    <Content>
+        <NsPanel>
+            <Content>
+                @if (Kind == "scan")
+                {
+                    <NsAutocomplete TItem="string" TValue="string" Label="Article" Lazy OnSearch="Search" OnPick="Picked" />
+                }
+                else
+                {
+                    <NsAutocomplete TItem="string" TValue="string" Label="Article" Lazy OnSearch="Search" OnLoad="Load"
+                                    Value="@_held" ValueChanged="Held" />
+                }
+                <output id="asked">@string.Join(",", _asked)</output>
+                <output id="picked">@string.Join(",", _picked)</output>
+            </Content>
+        </NsPanel>
+    </Content>
+</NsMainLayout>
+
+@code {
+
+    static readonly string[] Shelf = ["7622201761288", "7790000000002", "Apple green", "Apple red"];
+
+    readonly Brand _brand = new();
+    readonly List<string> _asked = [];
+    readonly List<string> _picked = [];
+    string? _held = "Banana";
+
+    /// <summary>"scan" for the no-value mode, "held" for a lookup that opens holding a value.</summary>
+    [Parameter]
+    public string Kind { get; set; } = "scan";
+
+    /// <summary>How long a search takes to answer, in milliseconds.</summary>
+    [Parameter]
+    public int Wait { get; set; }
+
+    void Picked(string item)
+    {
+        _picked.Add(item);
+    }
+
+    void Held(string? item)
+    {
+        _held = item;
+
+        if (item is not null)
+        {
+            _picked.Add(item);
+        }
+    }
+
+    static void Load(LoadEventArgs<string, string> args)
+    {
+        args.Item = args.Value;
+    }
+
+    async Task Search(SearchEventArgs<string> args)
+    {
+        _asked.Add(args.Text ?? "");
+
+        await Task.Delay(Wait, args.CancellationToken);
+
+        args.Results = [.. Shelf.Where(item => item.Contains(args.Text ?? "", StringComparison.Ordinal))];
+
+        StateHasChanged();
+    }
+}

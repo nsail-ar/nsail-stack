@@ -2338,6 +2338,47 @@
             t.select();
     }, true);
 
+    // A text an Enter left in a lookup with nothing taken (NsAutocomplete, data-ns-unanswered) is
+    // replaced by the next character typed: the box is emptied under it, and says so, before the
+    // key's default action, so no render has to write over a burst. A gesture of somebody editing
+    // the text takes the mark off instead; the field hears the same ones (Edits) and stops
+    // rendering it.
+    const UNANSWERED = "data-ns-unanswered";
+
+    function unansweredAround(t) {
+        return t instanceof HTMLInputElement ? t.closest(`.ns-lookup-keys[${UNANSWERED}]`) : null;
+    }
+
+    function editsText(e) {
+        return ["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)
+            || ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A"));
+    }
+
+    document.addEventListener("pointerdown", e => {
+        unansweredAround(e.target)?.removeAttribute(UNANSWERED);
+    }, true);
+
+    document.addEventListener("keydown", e => {
+        const t = e.target;
+        const field = unansweredAround(t);
+
+        if (!field || e.defaultPrevented || e.isComposing || typeof e.key !== "string")
+            return;
+
+        if (editsText(e)) {
+            field.removeAttribute(UNANSWERED);
+
+            return;
+        }
+
+        if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || t.value !== field.getAttribute(UNANSWERED))
+            return;
+
+        field.removeAttribute(UNANSWERED);
+        t.value = "";
+        t.dispatchEvent(new Event("input", { bubbles: true }));
+    }, true);
+
     // A lookup in its no-value mode (NsAutocomplete, OnPick) ends an entry at every line break of
     // a text inserted or pasted into its box, as a reader's Enter ends one. A one-line input turns
     // the break into a space before the field reads its value, so the insertion is read here,

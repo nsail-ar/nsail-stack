@@ -56,6 +56,11 @@
             <TabsScreen Kind="@Tabs" Shows="@(Shows ?? 0)" Empty="@Empty" Acted="Acted"
                         @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         }
+        else if (Lookup is not null)
+        {
+            <LookupScreen Kind="@Lookup" Wait="@(Wait ?? 0)"
+                          @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        }
         else
         {
             <TimelineScreen Host="@(Host ?? "panel")" Rows="@(Rows ?? 30)" Now="@(Now ?? "2026-12-28")" Named="Named"
@@ -182,4 +187,12 @@
 
     [SupplyParameterFromQuery]
     bool Acted { get; set; }
+
+    /// <summary>Opens the lookup's screen, and says which mode it stands in.</summary>
+    [SupplyParameterFromQuery]
+    string? Lookup { get; set; }
+
+    /// <summary>How long a search of the lookup takes, in milliseconds.</summary>
+    [SupplyParameterFromQuery]
+    int? Wait { get; set; }
 }

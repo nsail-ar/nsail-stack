@@ -819,8 +819,8 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   gate (`NsTextField`'s `Camera`, above). The button is the vendor's adornment, which a `Lazy`
   field leaves free, so the end's passive mark stays beside it; a browsed lookup's adornment is
   its chevron and draws no camera. A code the camera reads is answered as a reader's code and
-  Enter (below): one answer is taken, several are left in the open list, none says so. A lookup
-  that does not ask draws no camera and asks the browser nothing.
+  Enter (below): one answer is taken, several are left in the open list, none says so and is
+  replaced by the next scan. A lookup that does not ask draws no camera and asks the browser nothing.
 - **A scan box is a lookup in its no-value mode (`OnPick`)**, never a second control. Set, the
   field holds nothing: every pick — Enter on one answer, a click, an arrow and Enter, a quick
   add, a code the camera read — is handed to `OnPick`, and the box comes back empty with the
@@ -841,8 +841,9 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   line of such a text is an entry, the last included. A one-line box turns the break into a
   space before it reports its text, so the page reads the insertion before it lands and hands
   the box's text, breaks included, to the field (`nsapp.lineEntries`, ns.js). An entry
-  the box still shows when its answer lands is answered as a single code is (below); one the box
-  has moved past is handed with one answer and dropped with none or several, so it never merges
+  the box still shows when its answer lands is answered as a single code is (below), and with
+  several answers and none picked the next scan replaces it, as it does a code with none; one the
+  box has moved past is handed with one answer and dropped with none or several, so it never merges
   into the next. A held lookup keeps the rule below: the key typed after its Enter abandons the
   wait.
 - **A lookup that is reading says so at its end, with the house's one spinner.** While a search,
@@ -1011,9 +1012,20 @@ a `*Select`, or a non-`Lazy` `NsAutocomplete` where typing to filter still helps
   so arrow-down walks it and Enter picks (the vendor takes its highlighted row on the Enter's key
   UP, so the field withholds that key-up from it, raising the withholding before it awaits the
   answer because the key-up does not wait), because an exact code that also spells other articles
-  is a choice and not a match; **none** leaves the box exactly as it was, which is what the
+  is a choice and not a match; **none** leaves the text in the box, which is what the
   caller's own offer and the create entry quote, and the open list says so (`Common.NoMatch`,
-  above). **The one answer it takes closes the list,
+  above). **That unanswered text stays until the next entry replaces it**: what is typed, scanned
+  or inserted at its end is a new text, searched alone, because a reader sends its next code with
+  no gesture of its own and two codes read as one find nothing. It holds whether the answer landed
+  before the Enter or after it, and for a code the camera read; an Esc that closes the list has
+  already given the box back, empty or reading the value it holds, so the next scan is alone in it.
+  **A gesture in the text edits it instead**: Backspace, Delete, an arrow, Home, End,
+  select-all or a press in the box, and what is typed next goes where the caret is. Typing speed
+  never decides, since a slow reader and a fast hand look the same. A text that was not ended with
+  Enter is continued, whatever its search answered, and in a lookup that holds a value so is one
+  with several answers, which the next keys refine. The page empties the box under the first
+  character (`data-ns-unanswered`, ns.js), so no render writes over a burst; text that lands with
+  no key down is cut by the field. **The one answer it takes closes the list,
   whichever side of the pick that list is on** — the pick promise above read on the one path the
   vendor cannot keep it on, since it was never told a selection happened. Where the key WAITED for its answer the list opened on the
   way in and is already up at the pick; where the key BEAT the vendor's interval nothing is open
